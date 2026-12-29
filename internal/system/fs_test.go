@@ -48,28 +48,60 @@ func TestFileSystem_CreateTempDir(t *testing.T) {
 	assert.ErrorIs(t, err, os.ErrNotExist)
 }
 
-func TestFileSystem_IsSymlinkToDir(t *testing.T) {
+func TestFileSystem_IsInDir(t *testing.T) {
 	t.Parallel()
 
 	fs := system.NewFileSystem()
 
 	tempDir := t.TempDir()
-	file := filepath.Join(tempDir, "file")
-	link := filepath.Join(tempDir, "link")
+	dir := filepath.Join(tempDir, "bin")
+	similarDir := filepath.Join(tempDir, "bin2")
+	inside := filepath.Join(dir, "file")
+	outside := filepath.Join(similarDir, "file")
+	for _, path := range []string{inside, outside} {
+		require.NoError(t, os.Mkdir(filepath.Dir(path), 0700))
+		require.NoError(t, os.WriteFile(path, nil, 0700))
+	}
 
-	err := os.WriteFile(file, []byte{}, 0755)
-	require.NoError(t, err)
+	link := filepath.Join(similarDir, "link")
+	require.NoError(t, os.Symlink(inside, link))
+	linkToLink := filepath.Join(tempDir, "link")
+	require.NoError(t, os.Symlink(link, linkToLink))
+	linkOutside := filepath.Join(dir, "link")
+	require.NoError(t, os.Symlink(outside, linkOutside))
+	linkedDir := filepath.Join(tempDir, "linked-bin")
+	require.NoError(t, os.Symlink(dir, linkedDir))
 
-	err = os.Symlink(file, link)
-	require.NoError(t, err)
+	missing := filepath.Join(tempDir, "missing")
 
-	isSymlink, err := fs.IsSymlinkToDir(link, tempDir)
-	require.NoError(t, err)
-	assert.True(t, isSymlink)
+	cases := map[string]struct {
+		path        string
+		dir         string
+		expected    bool
+		expectedErr error
+	}{
+		"success-file":                 {path: inside, dir: dir, expected: true},
+		"success-link":                 {path: link, dir: dir, expected: true},
+		"success-link-to-link":         {path: linkToLink, dir: dir, expected: true},
+		"success-file-in-linked-dir":   {path: filepath.Join(linkedDir, "file"), dir: dir, expected: true},
+		"success-linked-dir":           {path: inside, dir: linkedDir, expected: true},
+		"success-file-in-similar-dir":  {path: outside, dir: dir},
+		"success-link-to-outside-file": {path: linkOutside, dir: dir},
+		"success-same-dir":             {path: dir, dir: dir},
+		"success-parent-dir":           {path: tempDir, dir: dir},
+		"error-missing-path":           {path: missing, dir: dir, expectedErr: os.ErrNotExist},
+		"error-missing-dir":            {path: inside, dir: missing, expectedErr: os.ErrNotExist},
+	}
 
-	isSymlink, err = fs.IsSymlinkToDir(file, tempDir)
-	require.NoError(t, err)
-	assert.False(t, isSymlink)
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			actual, err := fs.IsInDir(tc.path, tc.dir)
+			require.ErrorIs(t, err, tc.expectedErr)
+			assert.Equal(t, tc.expected, actual)
+		})
+	}
 }
 
 func TestFileSystem_ListBinaries(t *testing.T) {
@@ -159,29 +191,62 @@ func TestFileSystem_Move(t *testing.T) {
 func TestFileSystem_MoveWithSymlink(t *testing.T) {
 	t.Parallel()
 
-	fs := system.NewFileSystem()
+	t.Run("success", func(t *testing.T) {
+		t.Parallel()
 
-	tempDir := t.TempDir()
+		fs := system.NewFileSystem()
 
-	err := os.Mkdir(filepath.Join(tempDir, "dir1"), 0700)
-	require.NoError(t, err)
+		source := filepath.Join(t.TempDir(), "bin")
+		target := filepath.Join(t.TempDir(), "bin@v1")
+		require.NoError(t, os.WriteFile(source, []byte("content"), 0700))
 
-	err = os.WriteFile(filepath.Join(tempDir, "dir1", "bin"), []byte{}, 0755)
-	require.NoError(t, err)
+		require.NoError(t, fs.MoveWithSymlink(source, target))
 
-	err = os.Mkdir(filepath.Join(tempDir, "dir2"), 0700)
-	require.NoError(t, err)
+		link, err := os.Readlink(source)
+		require.NoError(t, err)
+		assert.Equal(t, target, link)
 
-	err = fs.MoveWithSymlink(filepath.Join(tempDir, "dir1", "bin"), filepath.Join(tempDir, "dir2", "bin"))
-	require.NoError(t, err)
+		info, err := os.Lstat(target)
+		require.NoError(t, err)
+		assert.True(t, info.Mode().IsRegular())
+		if runtime.GOOS != "windows" {
+			assert.Equal(t, os.FileMode(0700), info.Mode().Perm())
+		}
 
-	info, err := os.Lstat(filepath.Join(tempDir, "dir1", "bin"))
-	require.NoError(t, err)
-	require.NotEqual(t, 0, info.Mode()&os.ModeSymlink)
+		content, err := os.ReadFile(target)
+		require.NoError(t, err)
+		assert.Equal(t, "content", string(content))
 
-	info, err = os.Stat(filepath.Join(tempDir, "dir2", "bin"))
-	require.NoError(t, err)
-	assert.True(t, info.Mode().IsRegular())
+		assertFiles(t, filepath.Dir(source), "bin")
+		assertFiles(t, filepath.Dir(target), "bin@v1")
+	})
+
+	t.Run("error-keeps-source", func(t *testing.T) {
+		t.Parallel()
+
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("directory permissions have no effect")
+		}
+
+		fs := system.NewFileSystem()
+
+		sourceDir, targetDir := t.TempDir(), t.TempDir()
+		source := filepath.Join(sourceDir, "bin")
+		require.NoError(t, os.WriteFile(source, []byte("content"), 0700))
+
+		// The copy works, but the original cannot be replaced by a link.
+		require.NoError(t, os.Chmod(sourceDir, 0500))
+		t.Cleanup(func() { _ = os.Chmod(sourceDir, 0700) })
+		require.ErrorIs(t, fs.MoveWithSymlink(source, filepath.Join(targetDir, "bin")), os.ErrPermission)
+
+		// The copy fails.
+		require.ErrorIs(t, fs.MoveWithSymlink(source, filepath.Join(targetDir, "missing", "bin")), os.ErrNotExist)
+
+		info, err := os.Lstat(source)
+		require.NoError(t, err)
+		assert.True(t, info.Mode().IsRegular())
+		assertFiles(t, targetDir)
+	})
 }
 
 func TestFileSystem_Remove(t *testing.T) {
@@ -213,25 +278,41 @@ func TestFileSystem_Remove(t *testing.T) {
 func TestFileSystem_ReplaceSymlink(t *testing.T) {
 	t.Parallel()
 
-	fs := system.NewFileSystem()
+	t.Run("success", func(t *testing.T) {
+		t.Parallel()
 
-	tempDir := t.TempDir()
+		fs := system.NewFileSystem()
 
-	err := os.WriteFile(filepath.Join(tempDir, "bin1"), []byte{}, 0755)
-	require.NoError(t, err)
+		sourceDir := t.TempDir()
+		dir := filepath.Join(t.TempDir(), "go", "bin")
+		link := filepath.Join(dir, "bin")
 
-	err = os.WriteFile(filepath.Join(tempDir, "bin2"), []byte{}, 0755)
-	require.NoError(t, err)
+		for _, name := range []string{"bin1", "bin2"} {
+			source := filepath.Join(sourceDir, name)
+			require.NoError(t, os.WriteFile(source, nil, 0700))
+			require.NoError(t, fs.ReplaceSymlink(source, link))
 
-	err = os.Symlink(filepath.Join(tempDir, "bin1"), filepath.Join(tempDir, "bin"))
-	require.NoError(t, err)
+			target, err := os.Readlink(link)
+			require.NoError(t, err)
+			assert.Equal(t, source, target)
+			assertFiles(t, dir, "bin")
+		}
+	})
 
-	err = fs.ReplaceSymlink(filepath.Join(tempDir, "bin2"), filepath.Join(tempDir, "bin"))
-	require.NoError(t, err)
+	t.Run("error-keeps-target", func(t *testing.T) {
+		t.Parallel()
 
-	target, err := os.Readlink(filepath.Join(tempDir, "bin"))
-	require.NoError(t, err)
-	require.Equal(t, filepath.Join(tempDir, "bin2"), target)
+		fs := system.NewFileSystem()
+
+		dir := t.TempDir()
+		target := filepath.Join(dir, "bin")
+		require.NoError(t, os.MkdirAll(filepath.Join(target, "content"), 0700))
+
+		require.Error(t, fs.ReplaceSymlink(filepath.Join(dir, "source"), target))
+
+		assertFiles(t, target, "content")
+		assertFiles(t, dir, "bin")
+	})
 }
 
 func TestFileSystem_GetSymlinkTarget(t *testing.T) {
@@ -250,4 +331,18 @@ func TestFileSystem_GetSymlinkTarget(t *testing.T) {
 	target, err := fs.GetSymlinkTarget(filepath.Join(tempDir, "bin"))
 	require.NoError(t, err)
 	require.Equal(t, filepath.Join(tempDir, "bin1"), target)
+}
+
+// assertFiles checks the names of all files in a directory.
+func assertFiles(t *testing.T, dir string, expected ...string) {
+	t.Helper()
+
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	assert.Equal(t, expected, names)
 }

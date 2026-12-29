@@ -17,36 +17,38 @@ func TestGobin(t *testing.T) {
 	s := newSuite(t)
 
 	for name, test := range map[string]func(*testing.T, *environment){
-		"install latest version":                   testInstallLatest,
-		"install version queries":                  testInstallVersionQueries,
-		"install with pin kinds":                   testInstallKinds,
-		"install multiple packages":                testInstallMultiple,
-		"install unknown package fails":            testInstallUnknown,
-		"list installed and managed binaries":      testList,
-		"info shows module and location":           testInfo,
-		"pin switches between versions":            testPin,
-		"pin unknown binary fails":                 testPinUnknown,
-		"outdated lists new versions":              testOutdated,
-		"outdated respects pinned versions":        testOutdatedPinned,
-		"upgrade to latest minor version":          testUpgrade,
-		"upgrade to latest major version":          testUpgradeMajor,
-		"upgrade respects pinned versions":         testUpgradePinned,
-		"upgrade all binaries":                     testUpgradeAll,
-		"upgrade follows a module to its new path": testUpgradeMovedModule,
-		"migrate unmanaged binary":                 testMigrate,
-		"uninstall keeps managed binary":           testUninstall,
-		"uninstall unknown binary fails":           testUninstallUnknown,
-		"prune removes only unpinned binaries":     testPrune,
-		"prune removes only the given version":     testPruneVersion,
-		"rebuild keeps the installed version":      testRebuild,
-		"rebuild skips local builds":               testRebuildLocalBuild,
-		"doctor finds no issues":                   testDoctorHealthy,
-		"doctor reports vulnerabilities":           testDoctorVulnerable,
-		"doctor reports old modules":               testDoctorOldModule,
-		"doctor reports local builds":              testDoctorLocalBuild,
-		"doctor reports binaries not in path":      testDoctorNotInPath,
-		"doctor reports duplicates in path":        testDoctorDuplicates,
-		"commands reject missing or invalid args":  testInvalidArgs,
+		"install latest version":                            testInstallLatest,
+		"install version queries":                           testInstallVersionQueries,
+		"install with pin kinds":                            testInstallKinds,
+		"install multiple packages":                         testInstallMultiple,
+		"install unknown package fails":                     testInstallUnknown,
+		"install creates the go bin directory":              testInstallCreatesGoBin,
+		"list installed and managed binaries":               testList,
+		"info shows module and location":                    testInfo,
+		"pin switches between versions":                     testPin,
+		"pin unknown binary fails":                          testPinUnknown,
+		"outdated lists new versions":                       testOutdated,
+		"outdated respects pinned versions":                 testOutdatedPinned,
+		"upgrade to latest minor version":                   testUpgrade,
+		"upgrade to latest major version":                   testUpgradeMajor,
+		"upgrade respects pinned versions":                  testUpgradePinned,
+		"upgrade all binaries":                              testUpgradeAll,
+		"upgrade follows a module to its new path":          testUpgradeMovedModule,
+		"migrate unmanaged binary":                          testMigrate,
+		"migrate accepts a binary from a similar directory": testMigrateSimilarDirectory,
+		"uninstall keeps managed binary":                    testUninstall,
+		"uninstall unknown binary fails":                    testUninstallUnknown,
+		"prune removes only unpinned binaries":              testPrune,
+		"prune removes only the given version":              testPruneVersion,
+		"rebuild keeps the installed version":               testRebuild,
+		"rebuild skips local builds":                        testRebuildLocalBuild,
+		"doctor finds no issues":                            testDoctorHealthy,
+		"doctor reports vulnerabilities":                    testDoctorVulnerable,
+		"doctor reports old modules":                        testDoctorOldModule,
+		"doctor reports local builds":                       testDoctorLocalBuild,
+		"doctor reports binaries not in path":               testDoctorNotInPath,
+		"doctor reports duplicates in path":                 testDoctorDuplicates,
+		"commands reject missing or invalid args":           testInvalidArgs,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -105,6 +107,13 @@ func testInstallUnknown(t *testing.T, e *environment) {
 	assert.Contains(t, res.stderr, "example.com/unknown")
 	assert.Empty(t, e.links(t))
 	assert.Empty(t, e.managed(t))
+}
+
+func testInstallCreatesGoBin(t *testing.T, e *environment) {
+	other := e.withGoBin(filepath.Join(t.TempDir(), "go", "bin"))
+	other.mustRun(t, "install", toolPackage)
+
+	assert.Equal(t, "v1.1.0", other.toolVersion(t))
 }
 
 func testList(t *testing.T, e *environment) {
@@ -240,6 +249,16 @@ func testMigrate(t *testing.T, e *environment) {
 	again := e.run(t, "migrate", exe("tool"))
 	assert.NotZero(t, again.exitCode)
 	assert.Contains(t, again.stderr, "already managed")
+}
+
+func testMigrateSimilarDirectory(t *testing.T, e *environment) {
+	similar := e.withGoBin(e.managedDir() + "2")
+	res := similar.exec(t, "go", "install", toolPackage+"@v1.0.0")
+	require.Zero(t, res.exitCode, res.stderr)
+
+	assert.Contains(t, similar.mustRun(t, "info", exe("tool")).stdout, "<unmanaged>")
+	similar.mustRun(t, "migrate", exe("tool"))
+	assert.Equal(t, map[string]string{"tool": "tool@v1.0.0"}, similar.links(t))
 }
 
 func testUninstall(t *testing.T, e *environment) {

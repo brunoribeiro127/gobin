@@ -147,8 +147,7 @@ func (m *GoBinaryManager) DiagnoseBinary(
 	}
 	diagnostic.NotInPath = len(locations) == 0
 
-	isSymlinkToDir, _ := m.fs.IsSymlinkToDir(path, m.workspace.GetInternalBinPath())
-	diagnostic.IsNotManaged = !isSymlinkToDir
+	diagnostic.IsNotManaged = !m.isManaged(path)
 
 	if buildInfo.Main.Sum != "" {
 		retracted, deprecated, modErr := m.diagnoseGoModFile(
@@ -224,7 +223,7 @@ func (m *GoBinaryManager) GetBinaryInfo(path string) (model.BinaryInfo, error) {
 		Module:      model.NewModule(info.Main.Path, model.NewVersion(info.Main.Version)),
 		ModuleSum:   info.Main.Sum,
 		GoVersion:   info.GoVersion,
-		IsManaged:   strings.HasPrefix(installPath, internalBinPath),
+		IsManaged:   m.isManaged(path),
 	}
 
 	if strings.HasPrefix(path, internalBinPath) {
@@ -433,11 +432,7 @@ func (m *GoBinaryManager) MigrateBinary(path string) error {
 		"go_bin_path", path, "internal_bin_path", internalBinPath,
 	)
 
-	if err = m.fs.MoveWithSymlink(path, internalBinPath); err != nil {
-		return err
-	}
-
-	return nil
+	return m.fs.MoveWithSymlink(path, internalBinPath)
 }
 
 // PinBinary pins a binary to the Go binary directory with the given kind. It
@@ -476,13 +471,9 @@ func (m *GoBinaryManager) PinBinary(bin model.Binary, kind model.Kind) error {
 
 	targetPath := filepath.Join(m.workspace.GetGoBinPath(), matchBin.GetTargetBinName(kind))
 
-	logger.Info("removing existing symlink for binary", "path", targetPath)
+	logger.Info("replacing existing symlink for binary", "path", targetPath)
 
-	if err = m.fs.ReplaceSymlink(matchPath, targetPath); err != nil {
-		return err
-	}
-
-	return nil
+	return m.fs.ReplaceSymlink(matchPath, targetPath)
 }
 
 // PruneBinary prunes binaries from the internal binary directory identified by
@@ -576,6 +567,13 @@ func (m *GoBinaryManager) UpgradeBinary(
 	}
 
 	return m.InstallPackage(ctx, binUpInfo.GetUpgradePackage(), binUpInfo.Binary.GetPinKind())
+}
+
+// isManaged checks if a binary is managed, which means that its real file is in
+// the internal binary directory.
+func (m *GoBinaryManager) isManaged(path string) bool {
+	managed, err := m.fs.IsInDir(path, m.workspace.GetInternalBinPath())
+	return err == nil && managed
 }
 
 // diagnoseGoModFile diagnoses the Go module file for a given module and

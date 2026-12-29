@@ -122,6 +122,15 @@ func (s *suite) newEnvironment(t *testing.T) *environment {
 	return e
 }
 
+// withGoBin returns the same environment with another Go binary directory.
+func (e *environment) withGoBin(goBin string) *environment {
+	other := *e
+	other.goBin = goBin
+	other.path = []string{goBin}
+
+	return &other
+}
+
 // result is the result of running a command.
 type result struct {
 	stdout   string

@@ -238,45 +238,45 @@ func (_c *FileSystem_GetSymlinkTarget_Call) RunAndReturn(run func(path string) (
 	return _c
 }
 
-// IsSymlinkToDir provides a mock function for the type FileSystem
-func (_mock *FileSystem) IsSymlinkToDir(path string, baseDir string) (bool, error) {
-	ret := _mock.Called(path, baseDir)
+// IsInDir provides a mock function for the type FileSystem
+func (_mock *FileSystem) IsInDir(path string, dir string) (bool, error) {
+	ret := _mock.Called(path, dir)
 
 	if len(ret) == 0 {
-		panic("no return value specified for IsSymlinkToDir")
+		panic("no return value specified for IsInDir")
 	}
 
 	var r0 bool
 	var r1 error
 	if returnFunc, ok := ret.Get(0).(func(string, string) (bool, error)); ok {
-		return returnFunc(path, baseDir)
+		return returnFunc(path, dir)
 	}
 	if returnFunc, ok := ret.Get(0).(func(string, string) bool); ok {
-		r0 = returnFunc(path, baseDir)
+		r0 = returnFunc(path, dir)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
 	if returnFunc, ok := ret.Get(1).(func(string, string) error); ok {
-		r1 = returnFunc(path, baseDir)
+		r1 = returnFunc(path, dir)
 	} else {
 		r1 = ret.Error(1)
 	}
 	return r0, r1
 }
 
-// FileSystem_IsSymlinkToDir_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'IsSymlinkToDir'
-type FileSystem_IsSymlinkToDir_Call struct {
+// FileSystem_IsInDir_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'IsInDir'
+type FileSystem_IsInDir_Call struct {
 	*mock.Call
 }
 
-// IsSymlinkToDir is a helper method to define mock.On call
+// IsInDir is a helper method to define mock.On call
 //   - path string
-//   - baseDir string
-func (_e *FileSystem_Expecter) IsSymlinkToDir(path any, baseDir any) *FileSystem_IsSymlinkToDir_Call {
-	return &FileSystem_IsSymlinkToDir_Call{Call: _e.mock.On("IsSymlinkToDir", path, baseDir)}
+//   - dir string
+func (_e *FileSystem_Expecter) IsInDir(path any, dir any) *FileSystem_IsInDir_Call {
+	return &FileSystem_IsInDir_Call{Call: _e.mock.On("IsInDir", path, dir)}
 }
 
-func (_c *FileSystem_IsSymlinkToDir_Call) Run(run func(path string, baseDir string)) *FileSystem_IsSymlinkToDir_Call {
+func (_c *FileSystem_IsInDir_Call) Run(run func(path string, dir string)) *FileSystem_IsInDir_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 string
 		if args[0] != nil {
@@ -294,12 +294,12 @@ func (_c *FileSystem_IsSymlinkToDir_Call) Run(run func(path string, baseDir stri
 	return _c
 }
 
-func (_c *FileSystem_IsSymlinkToDir_Call) Return(b bool, err error) *FileSystem_IsSymlinkToDir_Call {
+func (_c *FileSystem_IsInDir_Call) Return(b bool, err error) *FileSystem_IsInDir_Call {
 	_c.Call.Return(b, err)
 	return _c
 }
 
-func (_c *FileSystem_IsSymlinkToDir_Call) RunAndReturn(run func(path string, baseDir string) (bool, error)) *FileSystem_IsSymlinkToDir_Call {
+func (_c *FileSystem_IsInDir_Call) RunAndReturn(run func(path string, dir string) (bool, error)) *FileSystem_IsInDir_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -1,12 +1,17 @@
 package system
 
 import (
+	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 )
+
+// goBinDirPerm is the permission of the Go binary directory, if it is created.
+const goBinDirPerm = 0750
 
 // CleanupFunc is a function that cleans up a resource.
 type CleanupFunc func() error
@@ -17,15 +22,15 @@ type FileSystem interface {
 	CreateDir(path string, perm os.FileMode) error
 	// CreateTempDir creates a temporary directory with the given path and pattern.
 	CreateTempDir(dir, pattern string) (string, CleanupFunc, error)
-	// IsSymlinkToDir checks if a path is a symlink to another directory.
-	IsSymlinkToDir(path string, baseDir string) (bool, error)
+	// IsInDir checks if the real file of a path is inside a directory.
+	IsInDir(path, dir string) (bool, error)
 	// ListBinaries lists the binaries in a directory.
 	ListBinaries(path string) ([]string, error)
 	// LocateBinaryInPath locates a binary in the PATH environment variable.
 	LocateBinaryInPath(name string) []string
 	// Move moves a file or directory.
 	Move(source, target string) error
-	// MoveWithSymlink moves a file and creates a symlink to the original file.
+	// MoveWithSymlink moves a file and leaves a symlink to it in the original path.
 	MoveWithSymlink(source, target string) error
 	// Remove removes a file or directory.
 	Remove(path string) error
@@ -73,27 +78,26 @@ func (fs *fileSystem) CreateTempDir(dir, pattern string) (string, CleanupFunc, e
 	return tempDir, cleanup, nil
 }
 
-// IsSymlinkToDir checks if a path is a symlink to another directory.
-func (fs *fileSystem) IsSymlinkToDir(path string, baseDir string) (bool, error) {
-	logger := slog.Default().With("path", path, "base_dir", baseDir)
-
-	info, err := os.Lstat(path)
+// IsInDir checks if the real file of a path, after following all symlinks, is
+// inside a directory. It returns an error if any of them does not exist, or if
+// they cannot be compared, such as paths in different Windows drives.
+func (fs *fileSystem) IsInDir(path, dir string) (bool, error) {
+	realPath, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		logger.Error("error while getting symlink info", "err", err)
 		return false, err
 	}
 
-	if info.Mode()&os.ModeSymlink == 0 {
-		return false, nil
-	}
-
-	target, err := os.Readlink(path)
+	realDir, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		logger.Error("error while reading symlink", "err", err)
 		return false, err
 	}
 
-	return strings.HasPrefix(target, baseDir+string(os.PathSeparator)), nil
+	rel, err := filepath.Rel(realDir, realPath)
+	if err != nil {
+		return false, err
+	}
+
+	return rel != "." && filepath.IsLocal(rel), nil
 }
 
 // ListBinaries lists the binaries in a directory. It returns an error if the
@@ -141,18 +145,24 @@ func (fs *fileSystem) Move(source, target string) error {
 	return os.Rename(source, target)
 }
 
-// MoveWithSymlink moves a file and creates a symlink to the original file. It
-// returns an error if the file cannot be moved or the symlink cannot be created.
+// MoveWithSymlink moves a file and leaves a symlink to it in the original path.
+// It works across file systems. The original file is only replaced in the last
+// step, so it is still there if anything fails.
 func (fs *fileSystem) MoveWithSymlink(source, target string) error {
 	logger := slog.Default().With("source", source, "target", target)
 
-	if err := os.Rename(source, target); err != nil {
-		logger.Error("error while moving file", "err", err)
+	_, statErr := os.Lstat(target)
+
+	if err := copyFile(source, target); err != nil {
+		logger.Error("error while copying file", "err", err)
 		return err
 	}
 
-	if err := os.Symlink(target, source); err != nil {
-		logger.Error("error while creating symlink", "err", err)
+	if err := fs.ReplaceSymlink(target, source); err != nil {
+		if errors.Is(statErr, os.ErrNotExist) {
+			_ = os.Remove(target)
+		}
+
 		return err
 	}
 
@@ -165,22 +175,26 @@ func (fs *fileSystem) Remove(path string) error {
 	return os.Remove(path)
 }
 
-// ReplaceSymlink replaces a symlink with a new source. It returns an error if
-// the symlink cannot be removed or created.
+// ReplaceSymlink replaces a symlink with a new source in a single step, so that
+// the target never goes missing. It creates the target directory if needed. It
+// returns an error if the symlink cannot be created.
 func (fs *fileSystem) ReplaceSymlink(source, target string) error {
 	logger := slog.Default().With("source", source, "target", target)
 
-	if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
-		logger.Error("error while removing symlink", "err", err)
+	dir := filepath.Dir(target)
+	if err := os.MkdirAll(dir, goBinDirPerm); err != nil {
+		logger.Error("error while creating symlink directory", "err", err)
 		return err
 	}
 
-	if err := os.Symlink(source, target); err != nil {
-		logger.Error("error while creating symlink", "err", err)
-		return err
+	err := replaceFile(target, func(tempPath string) error {
+		return os.Symlink(source, tempPath)
+	})
+	if err != nil {
+		logger.Error("error while replacing symlink", "err", err)
 	}
 
-	return nil
+	return err
 }
 
 // GetSymlinkTarget gets the target of a symlink.
@@ -212,4 +226,47 @@ func (fs *fileSystem) isBinary(path string) bool {
 	}
 
 	return info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0
+}
+
+// copyFile copies an executable file, replacing the target in a single step.
+func copyFile(source, target string) error {
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+
+	return replaceFile(target, func(tempPath string) error {
+		out, createErr := os.OpenFile(tempPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, info.Mode().Perm())
+		if createErr != nil {
+			return createErr
+		}
+
+		_, copyErr := io.Copy(out, in)
+
+		return errors.Join(copyErr, out.Sync(), out.Close())
+	})
+}
+
+// replaceFile creates a file with the create function in a temporary path and
+// moves it to the target path. The temporary path is in the same directory, as
+// files can only be moved in a single step within a file system.
+func replaceFile(target string, create func(tempPath string) error) error {
+	tempDir, err := os.MkdirTemp(filepath.Dir(target), ".gobin-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tempDir) }()
+
+	tempPath := filepath.Join(tempDir, filepath.Base(target))
+	if err = create(tempPath); err != nil {
+		return err
+	}
+
+	return os.Rename(tempPath, target)
 }
