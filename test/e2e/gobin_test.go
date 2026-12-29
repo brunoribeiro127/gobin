@@ -27,6 +27,7 @@ func TestGobin(t *testing.T) {
 		"info shows module and location":                    testInfo,
 		"pin switches between versions":                     testPin,
 		"pin unknown binary fails":                          testPinUnknown,
+		"pin reports every failure":                         testPinPartialFailure,
 		"outdated lists new versions":                       testOutdated,
 		"outdated respects pinned versions":                 testOutdatedPinned,
 		"upgrade to latest minor version":                   testUpgrade,
@@ -38,6 +39,7 @@ func TestGobin(t *testing.T) {
 		"migrate accepts a binary from a similar directory": testMigrateSimilarDirectory,
 		"uninstall keeps managed binary":                    testUninstall,
 		"uninstall unknown binary fails":                    testUninstallUnknown,
+		"uninstall reports every failure":                   testUninstallPartialFailure,
 		"prune removes only unpinned binaries":              testPrune,
 		"prune removes only the given version":              testPruneVersion,
 		"rebuild keeps the installed version":               testRebuild,
@@ -165,6 +167,15 @@ func testPinUnknown(t *testing.T, e *environment) {
 	assert.Contains(t, res.stderr, "not found")
 }
 
+func testPinPartialFailure(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage)
+
+	res := e.run(t, "pin", exe("unknown"), exe("tool"))
+
+	assert.NotZero(t, res.exitCode)
+	assert.Contains(t, res.stderr, "not found")
+}
+
 func testOutdated(t *testing.T, e *environment) {
 	e.mustRun(t, "install", toolPackage, otherPackage)
 	assert.Contains(t, e.mustRun(t, "outdated").stdout, "All binaries are up to date")
@@ -274,6 +285,16 @@ func testUninstallUnknown(t *testing.T, e *environment) {
 
 	assert.NotZero(t, res.exitCode)
 	assert.Contains(t, res.stderr, "not found")
+}
+
+func testUninstallPartialFailure(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage)
+
+	res := e.run(t, "uninstall", exe("unknown"), exe("tool"))
+
+	assert.NotZero(t, res.exitCode)
+	assert.Contains(t, res.stderr, "not found")
+	assert.Empty(t, e.links(t))
 }
 
 func testPrune(t *testing.T, e *environment) {

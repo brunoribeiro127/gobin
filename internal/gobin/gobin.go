@@ -312,7 +312,7 @@ func (g *Gobin) MigrateBinaries(bins ...model.Binary) error {
 			case errors.Is(migrateErr, toolchain.ErrBinaryNotFound):
 				fmt.Fprintf(g.stdErr, "❌ binary %q not found\n", filepath.Base(path))
 			default:
-				fmt.Fprintf(g.stdErr, "❌ error migrating binary %q\n", filepath.Base(path))
+				fmt.Fprintf(g.stdErr, "❌ error migrating binary %q: %s\n", filepath.Base(path), migrateErr)
 			}
 
 			err = migrateErr
@@ -326,19 +326,19 @@ func (g *Gobin) MigrateBinaries(bins ...model.Binary) error {
 // PinBinaries pins the given binaries to the Go binary directory. It returns an
 // error if any of the binaries cannot be pinned.
 func (g *Gobin) PinBinaries(kind model.Kind, bins ...model.Binary) error {
-	var err error
+	var errs []error
 	for _, bin := range bins {
-		pinErr := g.binaryManager.PinBinary(bin, kind)
-		if errors.Is(pinErr, toolchain.ErrBinaryNotFound) {
+		err := g.binaryManager.PinBinary(bin, kind)
+		if errors.Is(err, toolchain.ErrBinaryNotFound) {
 			fmt.Fprintf(g.stdErr, "❌ binary %q not found\n", bin.String())
-		} else if pinErr != nil {
-			fmt.Fprintf(g.stdErr, "❌ error pinning binary %q\n", bin.String())
+		} else if err != nil {
+			fmt.Fprintf(g.stdErr, "❌ error pinning binary %q: %s\n", bin.String(), err)
 		}
 
-		err = pinErr
+		errs = append(errs, err)
 	}
 
-	return err
+	return errors.Join(errs...)
 }
 
 // PrintBinaryInfo prints the binary info for a given binary. It prints a
@@ -494,19 +494,19 @@ func (g *Gobin) ShowBinaryRepository(ctx context.Context, bin model.Binary, open
 // UninstallBinaries uninstalls the given binaries by removing the binary files.
 // It returns an error if the binary cannot be found or removed.
 func (g *Gobin) UninstallBinaries(bins ...model.Binary) error {
-	var err error
+	var errs []error
 	for _, bin := range bins {
-		removeErr := g.binaryManager.UninstallBinary(bin)
-		if errors.Is(removeErr, os.ErrNotExist) {
+		err := g.binaryManager.UninstallBinary(bin)
+		if errors.Is(err, os.ErrNotExist) {
 			fmt.Fprintf(g.stdErr, "❌ binary %q not found\n", bin)
-		} else if removeErr != nil {
+		} else if err != nil {
 			fmt.Fprintf(g.stdErr, "❌ error uninstalling binary %q\n", bin)
 		}
 
-		err = removeErr
+		errs = append(errs, err)
 	}
 
-	return err
+	return errors.Join(errs...)
 }
 
 // UpgradeBinaries upgrades the given binaries or all binaries in the Go binary

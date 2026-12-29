@@ -1075,7 +1075,7 @@ func TestGobin_MigrateBinaries(t *testing.T) {
 				},
 			},
 			expectedErr:    errors.New("unexpected error"),
-			expectedStdErr: "❌ error migrating binary \"mockproj1\"\n",
+			expectedStdErr: "❌ error migrating binary \"mockproj1\": unexpected error\n",
 		},
 	}
 
@@ -1183,7 +1183,17 @@ func TestGobin_PinBinaries(t *testing.T) {
 				},
 			},
 			expectedErr:    errors.New("unexpected error"),
-			expectedStdErr: "❌ error pinning binary \"mockproj1\"\n",
+			expectedStdErr: "❌ error pinning binary \"mockproj1\": unexpected error\n",
+		},
+		"error-before-success": {
+			kind: model.KindLatest,
+			bins: []model.Binary{model.NewBinaryFromString("mockproj1"), model.NewBinaryFromString("mockproj2")},
+			mockPinBinaryCalls: []mockPinBinaryCall{
+				{bin: model.NewBinaryFromString("mockproj1"), err: toolchain.ErrBinaryNotFound},
+				{bin: model.NewBinaryFromString("mockproj2")},
+			},
+			expectedErr:    toolchain.ErrBinaryNotFound,
+			expectedStdErr: "❌ binary \"mockproj1\" not found\n",
 		},
 	}
 
@@ -1202,7 +1212,7 @@ func TestGobin_PinBinaries(t *testing.T) {
 
 			gobin := gobin.NewGobin(binaryManager, nil, nil, &stdErr, nil, nil)
 			err := gobin.PinBinaries(tc.kind, tc.bins...)
-			assert.Equal(t, tc.expectedErr, err)
+			assertError(t, tc.expectedErr, err)
 			assert.Equal(t, tc.expectedStdErr, stdErr.String())
 		})
 	}
@@ -1715,6 +1725,15 @@ func TestGobin_UninstallBinaries(t *testing.T) {
 			expectedErr:    errors.New("unexpected error"),
 			expectedStdErr: "❌ error uninstalling binary \"mockproj1\"\n",
 		},
+		"error-before-success": {
+			bins: []model.Binary{model.NewBinaryFromString("mockproj1"), model.NewBinaryFromString("mockproj2")},
+			mockUninstallBinaryCalls: []mockUninstallBinaryCall{
+				{bin: model.NewBinaryFromString("mockproj1"), err: os.ErrNotExist},
+				{bin: model.NewBinaryFromString("mockproj2")},
+			},
+			expectedErr:    os.ErrNotExist,
+			expectedStdErr: "❌ binary \"mockproj1\" not found\n",
+		},
 	}
 
 	for name, tc := range cases {
@@ -1733,7 +1752,7 @@ func TestGobin_UninstallBinaries(t *testing.T) {
 			gobin := gobin.NewGobin(binaryManager, nil, nil, &stdErr, nil, nil)
 			err := gobin.UninstallBinaries(tc.bins...)
 			assert.Equal(t, tc.expectedStdErr, stdErr.String())
-			assert.Equal(t, tc.expectedErr, err)
+			assertError(t, tc.expectedErr, err)
 		})
 	}
 }
@@ -1859,4 +1878,16 @@ func TestGobin_UpgradeBinaries(t *testing.T) {
 			assert.Equal(t, tc.expectedErr, upgradeErr)
 		})
 	}
+}
+
+// assertError checks an error that may be joined with others.
+func assertError(t *testing.T, expected, actual error) {
+	t.Helper()
+
+	if expected == nil {
+		assert.NoError(t, actual)
+		return
+	}
+
+	assert.EqualError(t, actual, expected.Error())
 }
