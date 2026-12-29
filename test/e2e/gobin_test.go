@@ -1,0 +1,337 @@
+// Package e2e_test runs the real gobin binary against a local module proxy, in
+// temporary directories and without network access.
+package e2e_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestGobin(t *testing.T) {
+	t.Parallel()
+
+	s := newSuite(t)
+
+	tests := map[string]func(*testing.T, *environment){
+		"install latest version":                  testInstallLatest,
+		"install version queries":                 testInstallVersionQueries,
+		"install with pin kinds":                  testInstallKinds,
+		"install multiple packages":               testInstallMultiple,
+		"install unknown package fails":           testInstallUnknown,
+		"list installed and managed binaries":     testList,
+		"info shows module and location":          testInfo,
+		"pin switches between versions":           testPin,
+		"pin unknown binary fails":                testPinUnknown,
+		"outdated lists new versions":             testOutdated,
+		"outdated respects pinned versions":       testOutdatedPinned,
+		"upgrade to latest minor version":         testUpgrade,
+		"upgrade to latest major version":         testUpgradeMajor,
+		"upgrade respects pinned versions":        testUpgradePinned,
+		"upgrade all binaries":                    testUpgradeAll,
+		"migrate unmanaged binary":                testMigrate,
+		"uninstall keeps managed binary":          testUninstall,
+		"uninstall unknown binary fails":          testUninstallUnknown,
+		"prune removes only unpinned binaries":    testPrune,
+		"prune removes only the given version":    testPruneVersion,
+		"doctor finds no issues":                  testDoctorHealthy,
+		"doctor reports vulnerabilities":          testDoctorVulnerable,
+		"doctor reports old modules":              testDoctorOldModule,
+		"doctor reports local builds":             testDoctorLocalBuild,
+		"doctor reports binaries not in path":     testDoctorNotInPath,
+		"doctor reports duplicates in path":       testDoctorDuplicates,
+		"commands reject missing or invalid args": testInvalidArgs,
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			test(t, s.newEnvironment(t))
+		})
+	}
+}
+
+func testInstallLatest(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage)
+
+	assert.Equal(t, map[string]string{"tool": "tool@v1.1.0"}, e.links(t))
+	assert.Equal(t, []string{"tool@v1.1.0"}, e.managed(t))
+	assert.Equal(t, "v1.1.0", e.toolVersion(t))
+}
+
+func testInstallVersionQueries(t *testing.T, e *environment) {
+	for query, version := range map[string]string{
+		"v1.0.0": "v1.0.0",
+		"v1.0":   "v1.0.1",
+		"v1":     "v1.1.0",
+	} {
+		e.mustRun(t, "install", toolPackage+"@"+query)
+
+		assert.Equal(t, map[string]string{"tool": "tool@" + version}, e.links(t), query)
+		assert.Equal(t, version, e.toolVersion(t), query)
+	}
+}
+
+func testInstallKinds(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0", "--kind", "minor")
+	e.mustRun(t, "install", toolPackage+"@v1.1.0", "--kind", "major")
+	e.mustRun(t, "install", "example.com/tool/v2/cmd/tool")
+
+	assert.Equal(t, map[string]string{
+		"tool":      "tool@v2.0.0",
+		"tool-v1":   "tool@v1.1.0",
+		"tool-v1.0": "tool@v1.0.0",
+	}, e.links(t))
+}
+
+func testInstallMultiple(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage, otherPackage)
+
+	assert.Equal(t, map[string]string{
+		"tool":  "tool@v1.1.0",
+		"other": "other@v1.0.0",
+	}, e.links(t))
+}
+
+func testInstallUnknown(t *testing.T, e *environment) {
+	res := e.run(t, "install", "example.com/unknown")
+
+	assert.NotZero(t, res.exitCode)
+	assert.Contains(t, res.stderr, "example.com/unknown")
+	assert.Empty(t, e.links(t))
+	assert.Empty(t, e.managed(t))
+}
+
+func testList(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0")
+	e.mustRun(t, "install", toolPackage+"@v1.1.0", otherPackage)
+
+	installed := e.mustRun(t, "list").stdout
+	assert.Regexp(t, `other +→ example\.com/other +@ v1\.0\.0`, installed)
+	assert.Regexp(t, `tool +→ example\.com/tool +@ v1\.1\.0`, installed)
+	assert.NotContains(t, installed, "v1.0.1")
+	assert.NotRegexp(t, `example\.com/tool +@ v1\.0\.0`, installed)
+
+	managed := e.mustRun(t, "list", "--managed").stdout
+	assert.Regexp(t, `tool +→ example\.com/tool +@ v1\.0\.0`, managed)
+	assert.Regexp(t, `tool +→ example\.com/tool +@ v1\.1\.0`, managed)
+}
+
+func testInfo(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage)
+
+	info := e.mustRun(t, "info", exe("tool")).stdout
+	assert.Contains(t, info, filepath.Join(e.goBin, exe("tool")))
+	assert.Contains(t, info, filepath.Join(e.managedDir(), exe("tool@v1.1.0")))
+	assert.Contains(t, info, "example.com/tool@v1.1.0")
+	assert.Contains(t, info, toolPackage)
+}
+
+func testPin(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0")
+	e.mustRun(t, "install", toolPackage+"@v1.1.0")
+
+	e.mustRun(t, "pin", exe("tool@v1.0"))
+	assert.Equal(t, map[string]string{"tool": "tool@v1.0.0"}, e.links(t))
+
+	e.mustRun(t, "pin", exe("tool"))
+	assert.Equal(t, map[string]string{"tool": "tool@v1.1.0"}, e.links(t))
+
+	e.mustRun(t, "pin", exe("tool@v1.0.0"), "--kind", "minor")
+	assert.Equal(t, map[string]string{
+		"tool":      "tool@v1.1.0",
+		"tool-v1.0": "tool@v1.0.0",
+	}, e.links(t))
+}
+
+func testPinUnknown(t *testing.T, e *environment) {
+	res := e.run(t, "pin", exe("unknown"))
+
+	assert.NotZero(t, res.exitCode)
+	assert.Contains(t, res.stderr, "not found")
+}
+
+func testOutdated(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage, otherPackage)
+	assert.Contains(t, e.mustRun(t, "outdated").stdout, "All binaries are up to date")
+
+	major := e.mustRun(t, "outdated", "--major").stdout
+	assert.Regexp(t, `tool .* v1\.1\.0 +↑ v2\.0\.0`, major)
+	assert.NotContains(t, major, "other")
+
+	e.mustRun(t, "install", toolPackage+"@v1.0.0")
+	assert.Regexp(t, `tool .* v1\.0\.0 +↑ v1\.1\.0`, e.mustRun(t, "outdated").stdout)
+}
+
+func testOutdatedPinned(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0", "--kind", "minor")
+
+	outdated := e.mustRun(t, "outdated", "--major").stdout
+	assert.Regexp(t, `tool-v1\.0 .* v1\.0\.0 +↑ v1\.0\.1`, outdated)
+}
+
+func testUpgrade(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0")
+	e.mustRun(t, "upgrade", exe("tool"))
+
+	assert.Equal(t, map[string]string{"tool": "tool@v1.1.0"}, e.links(t))
+	assert.Equal(t, []string{"tool@v1.0.0", "tool@v1.1.0"}, e.managed(t))
+	assert.Equal(t, "v1.1.0", e.toolVersion(t))
+}
+
+func testUpgradeMajor(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0")
+	e.mustRun(t, "upgrade", exe("tool"), "--major")
+
+	assert.Equal(t, map[string]string{"tool": "tool@v2.0.0"}, e.links(t))
+	assert.Equal(t, "v2.0.0", e.toolVersion(t))
+}
+
+func testUpgradePinned(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0", "--kind", "minor")
+	e.mustRun(t, "install", toolPackage+"@v1.0.0", "--kind", "major")
+	e.mustRun(t, "upgrade", "--all", "--major")
+
+	assert.Equal(t, map[string]string{
+		"tool-v1":   "tool@v1.1.0",
+		"tool-v1.0": "tool@v1.0.1",
+	}, e.links(t))
+}
+
+func testUpgradeAll(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0", otherPackage)
+	e.mustRun(t, "upgrade", "--all")
+
+	assert.Equal(t, map[string]string{
+		"tool":  "tool@v1.1.0",
+		"other": "other@v1.0.0",
+	}, e.links(t))
+}
+
+func testMigrate(t *testing.T, e *environment) {
+	res := e.exec(t, "go", "install", toolPackage+"@v1.0.0")
+	require.Zero(t, res.exitCode, res.stderr)
+	require.Equal(t, map[string]string{"tool": ""}, e.links(t))
+
+	e.mustRun(t, "migrate", exe("tool"))
+	assert.Equal(t, map[string]string{"tool": "tool@v1.0.0"}, e.links(t))
+	assert.Equal(t, "v1.0.0", e.toolVersion(t))
+
+	again := e.run(t, "migrate", exe("tool"))
+	assert.NotZero(t, again.exitCode)
+	assert.Contains(t, again.stderr, "already managed")
+}
+
+func testUninstall(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage, otherPackage)
+	e.mustRun(t, "uninstall", exe("tool"))
+
+	assert.Equal(t, map[string]string{"other": "other@v1.0.0"}, e.links(t))
+	assert.Equal(t, []string{"other@v1.0.0", "tool@v1.1.0"}, e.managed(t))
+}
+
+func testUninstallUnknown(t *testing.T, e *environment) {
+	res := e.run(t, "uninstall", exe("unknown"))
+
+	assert.NotZero(t, res.exitCode)
+	assert.Contains(t, res.stderr, "not found")
+}
+
+func testPrune(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0", otherPackage)
+	e.mustRun(t, "install", toolPackage+"@v1.1.0")
+	e.mustRun(t, "uninstall", exe("other"))
+	e.mustRun(t, "prune", "--all")
+
+	assert.Equal(t, []string{"tool@v1.1.0"}, e.managed(t))
+	assert.Equal(t, "v1.1.0", e.toolVersion(t))
+}
+
+func testPruneVersion(t *testing.T, e *environment) {
+	for _, version := range []string{"v1.0.0", "v1.0.1", "v1.1.0"} {
+		e.mustRun(t, "install", toolPackage+"@"+version)
+	}
+	e.mustRun(t, "prune", exe("tool@v1.0.0"))
+
+	assert.Equal(t, []string{"tool@v1.0.1", "tool@v1.1.0"}, e.managed(t))
+}
+
+func testDoctorHealthy(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage, otherPackage)
+
+	assert.Equal(t, "2 binaries checked, 0 with issues\n", e.mustRun(t, "doctor").stdout)
+}
+
+func testDoctorVulnerable(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0", otherPackage)
+
+	report := e.mustRun(t, "doctor").stdout
+	assert.Contains(t, report, "found 1 vulnerability:")
+	assert.Contains(t, report, vulnerabilityID+" (https://pkg.go.dev/vuln/"+vulnerabilityID+")")
+	assert.Contains(t, report, "2 binaries checked, 1 with issues")
+}
+
+func testDoctorOldModule(t *testing.T, e *environment) {
+	e.mustRun(t, "install", oldPackage+"@v1.0.0")
+
+	report := e.mustRun(t, "doctor").stdout
+	assert.Contains(t, report, "retracted module version: loses data")
+	assert.Contains(t, report, "deprecated module: use example.com/tool instead.")
+
+	e.mustRun(t, "install", oldPackage+"@v1.1.0")
+	assert.NotContains(t, e.mustRun(t, "doctor").stdout, "retracted")
+}
+
+func testDoctorLocalBuild(t *testing.T, e *environment) {
+	writeFile(t, filepath.Join(e.work, "go.mod"), "module example.com/local\n\ngo 1.21\n")
+	writeFile(t, filepath.Join(e.work, "main.go"), "package main\n\nfunc main() {}\n")
+	res := e.exec(t, "go", "install", ".")
+	require.Zero(t, res.exitCode, res.stderr)
+
+	report := e.mustRun(t, "doctor").stdout
+	assert.Contains(t, report, "orphaned: unknown source, likely built locally")
+	assert.Contains(t, report, "not managed by gobin")
+}
+
+func testDoctorNotInPath(t *testing.T, e *environment) {
+	e.path = nil
+	e.mustRun(t, "install", toolPackage)
+
+	assert.Contains(t, e.mustRun(t, "doctor").stdout, "not in PATH")
+}
+
+func testDoctorDuplicates(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage)
+
+	otherDir := t.TempDir()
+	e.path = append(e.path, otherDir)
+	binary, err := os.ReadFile(filepath.Join(e.goBin, exe("tool")))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(otherDir, exe("tool")), binary, 0o700))
+
+	report := e.mustRun(t, "doctor").stdout
+	assert.Contains(t, report, "duplicated in PATH:")
+	assert.Contains(t, report, filepath.Join(e.goBin, exe("tool")))
+	assert.Contains(t, report, filepath.Join(otherDir, exe("tool")))
+}
+
+func testInvalidArgs(t *testing.T, e *environment) {
+	for _, args := range [][]string{
+		{"install"},
+		{"install", toolPackage + "@invalid"},
+		{"pin"},
+		{"upgrade"},
+		{"upgrade", "tool", "--all"},
+		{"prune"},
+		{"prune", "tool", "--all"},
+		{"migrate"},
+		{"uninstall"},
+		{"list", "--unknown"},
+	} {
+		assert.NotZero(t, e.run(t, args...).exitCode, args)
+	}
+}
