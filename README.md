@@ -54,7 +54,7 @@ Move-Item .\gobin.exe "$env:USERPROFILE\go\bin"  # adjust to your Go binaries pa
 ### Via Source
 
 Requirements:
-- Go >= v1.24
+- Go >= v1.27
 - [Taskfile](https://taskfile.dev/installation/) >= v3
 
 ```sh

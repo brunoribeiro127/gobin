@@ -14,10 +14,19 @@ func NewExecRun(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *ExecRun {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &ExecRun{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -53,9 +62,9 @@ type ExecRun_InjectEnv_Call struct {
 
 // InjectEnv is a helper method to define mock.On call
 //   - env ...string
-func (_e *ExecRun_Expecter) InjectEnv(env ...interface{}) *ExecRun_InjectEnv_Call {
+func (_e *ExecRun_Expecter) InjectEnv(env ...any) *ExecRun_InjectEnv_Call {
 	return &ExecRun_InjectEnv_Call{Call: _e.mock.On("InjectEnv",
-		append([]interface{}{}, env...)...)}
+		append([]any{}, env...)...)}
 }
 
 func (_c *ExecRun_InjectEnv_Call) Run(run func(env ...string)) *ExecRun_InjectEnv_Call {

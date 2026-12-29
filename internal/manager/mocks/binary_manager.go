@@ -17,10 +17,19 @@ func NewBinaryManager(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *BinaryManager {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &BinaryManager{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -72,7 +81,7 @@ type BinaryManager_DiagnoseBinary_Call struct {
 // DiagnoseBinary is a helper method to define mock.On call
 //   - ctx context.Context
 //   - path string
-func (_e *BinaryManager_Expecter) DiagnoseBinary(ctx interface{}, path interface{}) *BinaryManager_DiagnoseBinary_Call {
+func (_e *BinaryManager_Expecter) DiagnoseBinary(ctx any, path any) *BinaryManager_DiagnoseBinary_Call {
 	return &BinaryManager_DiagnoseBinary_Call{Call: _e.mock.On("DiagnoseBinary", ctx, path)}
 }
 
@@ -139,7 +148,7 @@ type BinaryManager_GetAllBinaryInfos_Call struct {
 
 // GetAllBinaryInfos is a helper method to define mock.On call
 //   - managed bool
-func (_e *BinaryManager_Expecter) GetAllBinaryInfos(managed interface{}) *BinaryManager_GetAllBinaryInfos_Call {
+func (_e *BinaryManager_Expecter) GetAllBinaryInfos(managed any) *BinaryManager_GetAllBinaryInfos_Call {
 	return &BinaryManager_GetAllBinaryInfos_Call{Call: _e.mock.On("GetAllBinaryInfos", managed)}
 }
 
@@ -199,7 +208,7 @@ type BinaryManager_GetBinaryInfo_Call struct {
 
 // GetBinaryInfo is a helper method to define mock.On call
 //   - path string
-func (_e *BinaryManager_Expecter) GetBinaryInfo(path interface{}) *BinaryManager_GetBinaryInfo_Call {
+func (_e *BinaryManager_Expecter) GetBinaryInfo(path any) *BinaryManager_GetBinaryInfo_Call {
 	return &BinaryManager_GetBinaryInfo_Call{Call: _e.mock.On("GetBinaryInfo", path)}
 }
 
@@ -260,7 +269,7 @@ type BinaryManager_GetBinaryRepository_Call struct {
 // GetBinaryRepository is a helper method to define mock.On call
 //   - ctx context.Context
 //   - bin model.Binary
-func (_e *BinaryManager_Expecter) GetBinaryRepository(ctx interface{}, bin interface{}) *BinaryManager_GetBinaryRepository_Call {
+func (_e *BinaryManager_Expecter) GetBinaryRepository(ctx any, bin any) *BinaryManager_GetBinaryRepository_Call {
 	return &BinaryManager_GetBinaryRepository_Call{Call: _e.mock.On("GetBinaryRepository", ctx, bin)}
 }
 
@@ -327,7 +336,7 @@ type BinaryManager_GetBinaryUpgradeInfo_Call struct {
 //   - ctx context.Context
 //   - info model.BinaryInfo
 //   - checkMajor bool
-func (_e *BinaryManager_Expecter) GetBinaryUpgradeInfo(ctx interface{}, info interface{}, checkMajor interface{}) *BinaryManager_GetBinaryUpgradeInfo_Call {
+func (_e *BinaryManager_Expecter) GetBinaryUpgradeInfo(ctx any, info any, checkMajor any) *BinaryManager_GetBinaryUpgradeInfo_Call {
 	return &BinaryManager_GetBinaryUpgradeInfo_Call{Call: _e.mock.On("GetBinaryUpgradeInfo", ctx, info, checkMajor)}
 }
 
@@ -391,7 +400,7 @@ type BinaryManager_InstallPackage_Call struct {
 //   - pkg model.Package
 //   - kind model.Kind
 //   - rebuild bool
-func (_e *BinaryManager_Expecter) InstallPackage(ctx interface{}, pkg interface{}, kind interface{}, rebuild interface{}) *BinaryManager_InstallPackage_Call {
+func (_e *BinaryManager_Expecter) InstallPackage(ctx any, pkg any, kind any, rebuild any) *BinaryManager_InstallPackage_Call {
 	return &BinaryManager_InstallPackage_Call{Call: _e.mock.On("InstallPackage", ctx, pkg, kind, rebuild)}
 }
 
@@ -457,7 +466,7 @@ type BinaryManager_MigrateBinary_Call struct {
 
 // MigrateBinary is a helper method to define mock.On call
 //   - path string
-func (_e *BinaryManager_Expecter) MigrateBinary(path interface{}) *BinaryManager_MigrateBinary_Call {
+func (_e *BinaryManager_Expecter) MigrateBinary(path any) *BinaryManager_MigrateBinary_Call {
 	return &BinaryManager_MigrateBinary_Call{Call: _e.mock.On("MigrateBinary", path)}
 }
 
@@ -509,7 +518,7 @@ type BinaryManager_PinBinary_Call struct {
 // PinBinary is a helper method to define mock.On call
 //   - bin model.Binary
 //   - kind model.Kind
-func (_e *BinaryManager_Expecter) PinBinary(bin interface{}, kind interface{}) *BinaryManager_PinBinary_Call {
+func (_e *BinaryManager_Expecter) PinBinary(bin any, kind any) *BinaryManager_PinBinary_Call {
 	return &BinaryManager_PinBinary_Call{Call: _e.mock.On("PinBinary", bin, kind)}
 }
 
@@ -565,7 +574,7 @@ type BinaryManager_PruneBinary_Call struct {
 
 // PruneBinary is a helper method to define mock.On call
 //   - bin model.Binary
-func (_e *BinaryManager_Expecter) PruneBinary(bin interface{}) *BinaryManager_PruneBinary_Call {
+func (_e *BinaryManager_Expecter) PruneBinary(bin any) *BinaryManager_PruneBinary_Call {
 	return &BinaryManager_PruneBinary_Call{Call: _e.mock.On("PruneBinary", bin)}
 }
 
@@ -616,7 +625,7 @@ type BinaryManager_UninstallBinary_Call struct {
 
 // UninstallBinary is a helper method to define mock.On call
 //   - bin model.Binary
-func (_e *BinaryManager_Expecter) UninstallBinary(bin interface{}) *BinaryManager_UninstallBinary_Call {
+func (_e *BinaryManager_Expecter) UninstallBinary(bin any) *BinaryManager_UninstallBinary_Call {
 	return &BinaryManager_UninstallBinary_Call{Call: _e.mock.On("UninstallBinary", bin)}
 }
 
@@ -670,7 +679,7 @@ type BinaryManager_UpgradeBinary_Call struct {
 //   - binFullPath string
 //   - majorUpgrade bool
 //   - rebuild bool
-func (_e *BinaryManager_Expecter) UpgradeBinary(ctx interface{}, binFullPath interface{}, majorUpgrade interface{}, rebuild interface{}) *BinaryManager_UpgradeBinary_Call {
+func (_e *BinaryManager_Expecter) UpgradeBinary(ctx any, binFullPath any, majorUpgrade any, rebuild any) *BinaryManager_UpgradeBinary_Call {
 	return &BinaryManager_UpgradeBinary_Call{Call: _e.mock.On("UpgradeBinary", ctx, binFullPath, majorUpgrade, rebuild)}
 }
 

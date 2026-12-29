@@ -17,10 +17,19 @@ func NewExec(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *Exec {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &Exec{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -72,25 +81,25 @@ type Exec_CombinedOutput_Call struct {
 //   - ctx context.Context
 //   - name string
 //   - args ...string
-func (_e *Exec_Expecter) CombinedOutput(ctx interface{}, name interface{}, args ...interface{}) *Exec_CombinedOutput_Call {
+func (_e *Exec_Expecter) CombinedOutput(ctx any, name any, args ...any) *Exec_CombinedOutput_Call {
 	return &Exec_CombinedOutput_Call{Call: _e.mock.On("CombinedOutput",
-		append([]interface{}{ctx, name}, args...)...)}
+		append([]any{ctx, name}, args...)...)}
 }
 
 func (_c *Exec_CombinedOutput_Call) Run(run func(ctx context.Context, name string, args ...string)) *Exec_CombinedOutput_Call {
-	_c.Call.Run(func(args mock.Arguments) {
+	_c.Call.Run(func(args1 mock.Arguments) {
 		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
+		if args1[0] != nil {
+			arg0 = args1[0].(context.Context)
 		}
 		var arg1 string
-		if args[1] != nil {
-			arg1 = args[1].(string)
+		if args1[1] != nil {
+			arg1 = args1[1].(string)
 		}
 		var arg2 []string
 		var variadicArgs []string
-		if len(args) > 2 {
-			variadicArgs = args[2].([]string)
+		if len(args1) > 2 {
+			variadicArgs = args1[2].([]string)
 		}
 		arg2 = variadicArgs
 		run(
@@ -146,25 +155,25 @@ type Exec_Run_Call struct {
 //   - ctx context.Context
 //   - name string
 //   - args ...string
-func (_e *Exec_Expecter) Run(ctx interface{}, name interface{}, args ...interface{}) *Exec_Run_Call {
+func (_e *Exec_Expecter) Run(ctx any, name any, args ...any) *Exec_Run_Call {
 	return &Exec_Run_Call{Call: _e.mock.On("Run",
-		append([]interface{}{ctx, name}, args...)...)}
+		append([]any{ctx, name}, args...)...)}
 }
 
 func (_c *Exec_Run_Call) Run(run func(ctx context.Context, name string, args ...string)) *Exec_Run_Call {
-	_c.Call.Run(func(args mock.Arguments) {
+	_c.Call.Run(func(args1 mock.Arguments) {
 		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
+		if args1[0] != nil {
+			arg0 = args1[0].(context.Context)
 		}
 		var arg1 string
-		if args[1] != nil {
-			arg1 = args[1].(string)
+		if args1[1] != nil {
+			arg1 = args1[1].(string)
 		}
 		var arg2 []string
 		var variadicArgs []string
-		if len(args) > 2 {
-			variadicArgs = args[2].([]string)
+		if len(args1) > 2 {
+			variadicArgs = args1[2].([]string)
 		}
 		arg2 = variadicArgs
 		run(

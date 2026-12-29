@@ -19,10 +19,19 @@ func NewToolchain(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *Toolchain {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &Toolchain{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -75,7 +84,7 @@ type Toolchain_GetBuildInfo_Call struct {
 
 // GetBuildInfo is a helper method to define mock.On call
 //   - path string
-func (_e *Toolchain_Expecter) GetBuildInfo(path interface{}) *Toolchain_GetBuildInfo_Call {
+func (_e *Toolchain_Expecter) GetBuildInfo(path any) *Toolchain_GetBuildInfo_Call {
 	return &Toolchain_GetBuildInfo_Call{Call: _e.mock.On("GetBuildInfo", path)}
 }
 
@@ -92,8 +101,8 @@ func (_c *Toolchain_GetBuildInfo_Call) Run(run func(path string)) *Toolchain_Get
 	return _c
 }
 
-func (_c *Toolchain_GetBuildInfo_Call) Return(v *buildinfo.BuildInfo, err error) *Toolchain_GetBuildInfo_Call {
-	_c.Call.Return(v, err)
+func (_c *Toolchain_GetBuildInfo_Call) Return(buildInfo *buildinfo.BuildInfo, err error) *Toolchain_GetBuildInfo_Call {
+	_c.Call.Return(buildInfo, err)
 	return _c
 }
 
@@ -136,7 +145,7 @@ type Toolchain_GetLatestModuleVersion_Call struct {
 // GetLatestModuleVersion is a helper method to define mock.On call
 //   - ctx context.Context
 //   - module model.Module
-func (_e *Toolchain_Expecter) GetLatestModuleVersion(ctx interface{}, module interface{}) *Toolchain_GetLatestModuleVersion_Call {
+func (_e *Toolchain_Expecter) GetLatestModuleVersion(ctx any, module any) *Toolchain_GetLatestModuleVersion_Call {
 	return &Toolchain_GetLatestModuleVersion_Call{Call: _e.mock.On("GetLatestModuleVersion", ctx, module)}
 }
 
@@ -204,7 +213,7 @@ type Toolchain_GetModuleFile_Call struct {
 // GetModuleFile is a helper method to define mock.On call
 //   - ctx context.Context
 //   - module model.Module
-func (_e *Toolchain_Expecter) GetModuleFile(ctx interface{}, module interface{}) *Toolchain_GetModuleFile_Call {
+func (_e *Toolchain_Expecter) GetModuleFile(ctx any, module any) *Toolchain_GetModuleFile_Call {
 	return &Toolchain_GetModuleFile_Call{Call: _e.mock.On("GetModuleFile", ctx, module)}
 }
 
@@ -272,7 +281,7 @@ type Toolchain_GetModuleOrigin_Call struct {
 // GetModuleOrigin is a helper method to define mock.On call
 //   - ctx context.Context
 //   - module model.Module
-func (_e *Toolchain_Expecter) GetModuleOrigin(ctx interface{}, module interface{}) *Toolchain_GetModuleOrigin_Call {
+func (_e *Toolchain_Expecter) GetModuleOrigin(ctx any, module any) *Toolchain_GetModuleOrigin_Call {
 	return &Toolchain_GetModuleOrigin_Call{Call: _e.mock.On("GetModuleOrigin", ctx, module)}
 }
 
@@ -331,7 +340,7 @@ type Toolchain_Install_Call struct {
 //   - path string
 //   - pkg model.Package
 //   - rebuild bool
-func (_e *Toolchain_Expecter) Install(ctx interface{}, path interface{}, pkg interface{}, rebuild interface{}) *Toolchain_Install_Call {
+func (_e *Toolchain_Expecter) Install(ctx any, path any, pkg any, rebuild any) *Toolchain_Install_Call {
 	return &Toolchain_Install_Call{Call: _e.mock.On("Install", ctx, path, pkg, rebuild)}
 }
 
@@ -409,7 +418,7 @@ type Toolchain_VulnCheck_Call struct {
 // VulnCheck is a helper method to define mock.On call
 //   - ctx context.Context
 //   - path string
-func (_e *Toolchain_Expecter) VulnCheck(ctx interface{}, path interface{}) *Toolchain_VulnCheck_Call {
+func (_e *Toolchain_Expecter) VulnCheck(ctx any, path any) *Toolchain_VulnCheck_Call {
 	return &Toolchain_VulnCheck_Call{Call: _e.mock.On("VulnCheck", ctx, path)}
 }
 

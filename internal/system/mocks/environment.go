@@ -14,10 +14,19 @@ func NewEnvironment(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *Environment {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &Environment{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -68,7 +77,7 @@ type Environment_Get_Call struct {
 
 // Get is a helper method to define mock.On call
 //   - key string
-func (_e *Environment_Expecter) Get(key interface{}) *Environment_Get_Call {
+func (_e *Environment_Expecter) Get(key any) *Environment_Get_Call {
 	return &Environment_Get_Call{Call: _e.mock.On("Get", key)}
 }
 

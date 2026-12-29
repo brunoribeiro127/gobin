@@ -16,10 +16,19 @@ func NewResource(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *Resource {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &Resource{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -62,7 +71,7 @@ type Resource_Open_Call struct {
 // Open is a helper method to define mock.On call
 //   - ctx context.Context
 //   - resource string
-func (_e *Resource_Expecter) Open(ctx interface{}, resource interface{}) *Resource_Open_Call {
+func (_e *Resource_Expecter) Open(ctx any, resource any) *Resource_Open_Call {
 	return &Resource_Open_Call{Call: _e.mock.On("Open", ctx, resource)}
 }
 

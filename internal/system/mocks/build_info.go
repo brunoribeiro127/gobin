@@ -16,10 +16,19 @@ func NewBuildInfo(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *BuildInfo {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &BuildInfo{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -72,7 +81,7 @@ type BuildInfo_Read_Call struct {
 
 // Read is a helper method to define mock.On call
 //   - path string
-func (_e *BuildInfo_Expecter) Read(path interface{}) *BuildInfo_Read_Call {
+func (_e *BuildInfo_Expecter) Read(path any) *BuildInfo_Read_Call {
 	return &BuildInfo_Read_Call{Call: _e.mock.On("Read", path)}
 }
 
@@ -89,8 +98,8 @@ func (_c *BuildInfo_Read_Call) Run(run func(path string)) *BuildInfo_Read_Call {
 	return _c
 }
 
-func (_c *BuildInfo_Read_Call) Return(v *buildinfo.BuildInfo, err error) *BuildInfo_Read_Call {
-	_c.Call.Return(v, err)
+func (_c *BuildInfo_Read_Call) Return(buildInfo *buildinfo.BuildInfo, err error) *BuildInfo_Read_Call {
+	_c.Call.Return(buildInfo, err)
 	return _c
 }
 

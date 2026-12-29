@@ -17,10 +17,19 @@ func NewFileSystem(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *FileSystem {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &FileSystem{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -63,7 +72,7 @@ type FileSystem_CreateDir_Call struct {
 // CreateDir is a helper method to define mock.On call
 //   - path string
 //   - perm os.FileMode
-func (_e *FileSystem_Expecter) CreateDir(path interface{}, perm interface{}) *FileSystem_CreateDir_Call {
+func (_e *FileSystem_Expecter) CreateDir(path any, perm any) *FileSystem_CreateDir_Call {
 	return &FileSystem_CreateDir_Call{Call: _e.mock.On("CreateDir", path, perm)}
 }
 
@@ -137,7 +146,7 @@ type FileSystem_CreateTempDir_Call struct {
 // CreateTempDir is a helper method to define mock.On call
 //   - dir string
 //   - pattern string
-func (_e *FileSystem_Expecter) CreateTempDir(dir interface{}, pattern interface{}) *FileSystem_CreateTempDir_Call {
+func (_e *FileSystem_Expecter) CreateTempDir(dir any, pattern any) *FileSystem_CreateTempDir_Call {
 	return &FileSystem_CreateTempDir_Call{Call: _e.mock.On("CreateTempDir", dir, pattern)}
 }
 
@@ -202,7 +211,7 @@ type FileSystem_GetSymlinkTarget_Call struct {
 
 // GetSymlinkTarget is a helper method to define mock.On call
 //   - path string
-func (_e *FileSystem_Expecter) GetSymlinkTarget(path interface{}) *FileSystem_GetSymlinkTarget_Call {
+func (_e *FileSystem_Expecter) GetSymlinkTarget(path any) *FileSystem_GetSymlinkTarget_Call {
 	return &FileSystem_GetSymlinkTarget_Call{Call: _e.mock.On("GetSymlinkTarget", path)}
 }
 
@@ -263,7 +272,7 @@ type FileSystem_IsSymlinkToDir_Call struct {
 // IsSymlinkToDir is a helper method to define mock.On call
 //   - path string
 //   - baseDir string
-func (_e *FileSystem_Expecter) IsSymlinkToDir(path interface{}, baseDir interface{}) *FileSystem_IsSymlinkToDir_Call {
+func (_e *FileSystem_Expecter) IsSymlinkToDir(path any, baseDir any) *FileSystem_IsSymlinkToDir_Call {
 	return &FileSystem_IsSymlinkToDir_Call{Call: _e.mock.On("IsSymlinkToDir", path, baseDir)}
 }
 
@@ -330,7 +339,7 @@ type FileSystem_ListBinaries_Call struct {
 
 // ListBinaries is a helper method to define mock.On call
 //   - path string
-func (_e *FileSystem_Expecter) ListBinaries(path interface{}) *FileSystem_ListBinaries_Call {
+func (_e *FileSystem_Expecter) ListBinaries(path any) *FileSystem_ListBinaries_Call {
 	return &FileSystem_ListBinaries_Call{Call: _e.mock.On("ListBinaries", path)}
 }
 
@@ -383,7 +392,7 @@ type FileSystem_LocateBinaryInPath_Call struct {
 
 // LocateBinaryInPath is a helper method to define mock.On call
 //   - name string
-func (_e *FileSystem_Expecter) LocateBinaryInPath(name interface{}) *FileSystem_LocateBinaryInPath_Call {
+func (_e *FileSystem_Expecter) LocateBinaryInPath(name any) *FileSystem_LocateBinaryInPath_Call {
 	return &FileSystem_LocateBinaryInPath_Call{Call: _e.mock.On("LocateBinaryInPath", name)}
 }
 
@@ -435,7 +444,7 @@ type FileSystem_Move_Call struct {
 // Move is a helper method to define mock.On call
 //   - source string
 //   - target string
-func (_e *FileSystem_Expecter) Move(source interface{}, target interface{}) *FileSystem_Move_Call {
+func (_e *FileSystem_Expecter) Move(source any, target any) *FileSystem_Move_Call {
 	return &FileSystem_Move_Call{Call: _e.mock.On("Move", source, target)}
 }
 
@@ -492,7 +501,7 @@ type FileSystem_MoveWithSymlink_Call struct {
 // MoveWithSymlink is a helper method to define mock.On call
 //   - source string
 //   - target string
-func (_e *FileSystem_Expecter) MoveWithSymlink(source interface{}, target interface{}) *FileSystem_MoveWithSymlink_Call {
+func (_e *FileSystem_Expecter) MoveWithSymlink(source any, target any) *FileSystem_MoveWithSymlink_Call {
 	return &FileSystem_MoveWithSymlink_Call{Call: _e.mock.On("MoveWithSymlink", source, target)}
 }
 
@@ -548,7 +557,7 @@ type FileSystem_Remove_Call struct {
 
 // Remove is a helper method to define mock.On call
 //   - path string
-func (_e *FileSystem_Expecter) Remove(path interface{}) *FileSystem_Remove_Call {
+func (_e *FileSystem_Expecter) Remove(path any) *FileSystem_Remove_Call {
 	return &FileSystem_Remove_Call{Call: _e.mock.On("Remove", path)}
 }
 
@@ -600,7 +609,7 @@ type FileSystem_ReplaceSymlink_Call struct {
 // ReplaceSymlink is a helper method to define mock.On call
 //   - source string
 //   - target string
-func (_e *FileSystem_Expecter) ReplaceSymlink(source interface{}, target interface{}) *FileSystem_ReplaceSymlink_Call {
+func (_e *FileSystem_Expecter) ReplaceSymlink(source any, target any) *FileSystem_ReplaceSymlink_Call {
 	return &FileSystem_ReplaceSymlink_Call{Call: _e.mock.On("ReplaceSymlink", source, target)}
 }
 

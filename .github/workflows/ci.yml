@@ -24,13 +24,13 @@ jobs:
   ci:
     runs-on: ubuntu-latest
     env:
-      GOLANGCI_LINT_VERSION: v2.4.0
-      GOVULNCHECK_VERSION: v1.1.4
+      GOLANGCI_LINT_VERSION: v2.16.0
+      GOVULNCHECK_VERSION: v1.11.0
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Install govulncheck
@@ -42,7 +42,7 @@ jobs:
           go mod tidy
           git diff --exit-code go.mod go.sum
       - name: Lint
-        uses: golangci/golangci-lint-action@v8
+        uses: golangci/golangci-lint-action@v10
         with:
           version: ${{ env.GOLANGCI_LINT_VERSION }}
       - name: Vet
@@ -55,7 +55,7 @@ jobs:
           go test -coverprofile=coverage.txt -covermode=count $INTERNAL_PACKAGES
           go tool cover -func=coverage.txt
       - name: Upload coverage reports to Codecov
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
       - name: Check vulnerabilities
