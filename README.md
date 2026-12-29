@@ -70,15 +70,16 @@ task install
 | `completion [shell]`   | Generate shell completion scripts                 |                                                                                                          |
 | `doctor`               | Diagnose issues for binaries                      |                                                                                                          |
 | `info [binary]`        | Show info about a binary                          |                                                                                                          |
-| `install [packages]`   | Install and pin packages                          | `-k`, `--kind` – pin kind: [latest (default), major, minor]<br>`-r`, `--rebuild` – force package rebuild |
+| `install [packages]`   | Install and pin packages                          | `-k`, `--kind` – pin kind: [latest (default), major, minor] |
 | `list`                 | List installed binaries                           | `-m`, `--managed` – list all managed binaries                                                            |
 | `migrate [binaries]`   | Migrate binaries to be managed internally         | `-a`, `--all` – migrate all binaries in the Go binary path                                               |
 | `outdated`             | List outdated binaries                            | `-m`, `--major` – include major version updates                                                          |
 | `pin [binaries]`       | Pin binaries to the Go binary path                | `-k`, `--kind` – pin kind: [latest (default), major, minor]                                              |
 | `prune [binaries]`     | Prune binaries from the internal binary directory | `-a`, `--all` – prune all binaries                                                                       |
+| `rebuild [binaries]`   | Rebuild specific binaries or all with --all       | `-a`, `--all` – rebuild all binaries                                                                     |
 | `repo [binary]`        | Show binary repository                            | `-o`, `--open` – open repository URL in the default browser                                              |
 | `uninstall [binaries]` | Uninstall binaries                                |                                                                                                          |
-| `upgrade [binaries]`   | Upgrade specific binaries or all with --all       | `-a`, `--all` – upgrade all binaries<br>`-m`, `--major` – allow major version upgrade<br>`-r`, `--rebuild` – force binary rebuild |
+| `upgrade [binaries]`   | Upgrade specific binaries or all with --all       | `-a`, `--all` – upgrade all binaries<br>`-m`, `--major` – allow major version upgrade |
 | `version`              | Show version info                                 | `-s`, `--short` – print short version                                                                    |
 
 For more information for each command, run `gobin help <command>`.
@@ -105,6 +106,8 @@ The Go binary installation path is determined by the following:
 - checks if the `GOBIN` environment variable is set
 - if not, checks if the `GOPATH` environment variable is set
 - if not, use the default path `$HOME/go/bin`
+
+The `rebuild` command builds the installed version of a binary again, for example after updating Go. It never changes the version, and skips binaries built from local source code. To get a newer version, use `upgrade`.
 
 Although not recommended, it is possible to manage multiple binary paths by passing the `GOBIN` or `GOPATH` environment variables to the command. The tool leverages the Go toolchain and injects all Go environment variables to the commands used to manage binaries. The support for private modules is guaranteed by setting the `GOPRIVATE` environment variable.
 

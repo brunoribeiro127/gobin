@@ -503,7 +503,7 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 				tc.prepare(f)
 			}
 
-			err := f.manager.InstallPackage(t.Context(), model.NewPackage(tc.pkg), tc.kind, false)
+			err := f.manager.InstallPackage(t.Context(), model.NewPackage(tc.pkg), tc.kind)
 			tc.expectedErr(t, err)
 
 			f.assertLinks(tc.expectedLinks)
@@ -604,7 +604,7 @@ func TestGoBinaryManager_PinBinary(t *testing.T) {
 		"success-version-before-module-moved": {
 			prepare: func(f *fixture) {
 				f.install(movedPackage+"@v1.0.0", model.KindLatest)
-				require.NoError(f.t, f.newManager().UpgradeBinary(f.t.Context(), f.linkPath("moved"), false, false))
+				require.NoError(f.t, f.newManager().UpgradeBinary(f.t.Context(), f.linkPath("moved"), false))
 			},
 			bin:           "moved@v1.0.0",
 			kind:          model.KindLatest,
@@ -679,6 +679,65 @@ func TestGoBinaryManager_PruneBinary(t *testing.T) {
 
 			f.assertManaged(tc.expectedManaged...)
 			f.assertLinks(map[string]string{"proj": "proj@v1.0.0"})
+		})
+	}
+}
+
+func TestGoBinaryManager_RebuildBinary(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		prepare          func(f *fixture)
+		link             string
+		expectedErr      error
+		expectedInstalls []string
+		expectedLinks    map[string]string
+	}{
+		"success-newer-version-available": {
+			prepare:          func(f *fixture) { f.install(projPackage+"@v1.0.0", model.KindLatest) },
+			link:             "proj",
+			expectedInstalls: []string{projPackage + "@v1.0.0"},
+			expectedLinks:    map[string]string{"proj": "proj@v1.0.0"},
+		},
+		"success-newer-than-latest": {
+			prepare:          func(f *fixture) { f.install(projPackage+"@v1.3.0-rc.1", model.KindLatest) },
+			link:             "proj",
+			expectedInstalls: []string{projPackage + "@v1.3.0-rc.1"},
+			expectedLinks:    map[string]string{"proj": "proj@v1.3.0-rc.1"},
+		},
+		"success-unmanaged": {
+			prepare:          func(f *fixture) { f.addUnmanaged("proj", projPackage, "v1.0.0") },
+			link:             "proj",
+			expectedInstalls: []string{projPackage + "@v1.0.0"},
+			expectedLinks:    map[string]string{"proj": "proj@v1.0.0"},
+		},
+		"error-local-build": {
+			prepare: func(f *fixture) {
+				f.writeFile(f.linkPath("proj"), binaryContent(projPackage, "v1.2.0+dirty", ""))
+			},
+			link:          "proj",
+			expectedErr:   manager.ErrLocalBuild,
+			expectedLinks: map[string]string{"proj": ""},
+		},
+		"error-not-found": {
+			prepare:       func(*fixture) {},
+			link:          "proj",
+			expectedErr:   toolchain.ErrBinaryNotFound,
+			expectedLinks: map[string]string{},
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			tc.prepare(f)
+
+			require.ErrorIs(t, f.manager.RebuildBinary(t.Context(), f.linkPath(tc.link)), tc.expectedErr)
+
+			assert.Equal(t, tc.expectedInstalls, f.toolchain.installs)
+			f.assertLinks(tc.expectedLinks)
 		})
 	}
 }
@@ -840,7 +899,7 @@ func TestGoBinaryManager_UpgradeBinary(t *testing.T) {
 			f := newFixture(t)
 			tc.prepare(f)
 
-			tc.expectedErr(t, f.manager.UpgradeBinary(t.Context(), f.linkPath(tc.link), tc.major, false))
+			tc.expectedErr(t, f.manager.UpgradeBinary(t.Context(), f.linkPath(tc.link), tc.major))
 
 			assert.Equal(t, tc.expectedInstalls, f.toolchain.installs)
 			f.assertLinks(tc.expectedLinks)
@@ -1035,7 +1094,7 @@ func (f *fixture) newManager() *manager.GoBinaryManager {
 func (f *fixture) install(pkg string, kind model.Kind) {
 	f.t.Helper()
 
-	err := f.newManager().InstallPackage(f.t.Context(), model.NewPackage(pkg), kind, false)
+	err := f.newManager().InstallPackage(f.t.Context(), model.NewPackage(pkg), kind)
 	require.NoError(f.t, err)
 	f.toolchain.installs = nil
 }

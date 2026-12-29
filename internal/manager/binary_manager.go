@@ -24,11 +24,6 @@ const (
 	GOOSEnvVar = "GOOS"
 )
 
-var (
-	// ErrBinaryAlreadyManaged is returned when a binary is already managed.
-	ErrBinaryAlreadyManaged = errors.New("binary already managed")
-)
-
 // BinaryManager is an interface for a binary manager.
 type BinaryManager interface {
 	// DiagnoseBinary diagnoses issues in a binary.
@@ -60,7 +55,6 @@ type BinaryManager interface {
 		ctx context.Context,
 		pkg model.Package,
 		kind model.Kind,
-		rebuild bool,
 	) error
 	// MigrateBinary migrates a binary to be managed internally.
 	MigrateBinary(
@@ -75,6 +69,11 @@ type BinaryManager interface {
 	PruneBinary(
 		bin model.Binary,
 	) error
+	// RebuildBinary builds the installed version of a binary again.
+	RebuildBinary(
+		ctx context.Context,
+		binFullPath string,
+	) error
 	// UninstallBinary uninstalls a binary.
 	UninstallBinary(
 		bin model.Binary,
@@ -84,7 +83,6 @@ type BinaryManager interface {
 		ctx context.Context,
 		binFullPath string,
 		majorUpgrade bool,
-		rebuild bool,
 	) error
 }
 
@@ -338,8 +336,13 @@ func (m *GoBinaryManager) GetBinaryUpgradeInfo(
 
 // InstallPackage installs a package leveraging the toolchain. If kind is major
 // or minor, it pins the binary to the Go binary directory with the given kind.
-// If rebuild is true, it rebuilds the binary.
-func (m *GoBinaryManager) InstallPackage(
+func (m *GoBinaryManager) InstallPackage(ctx context.Context, pkg model.Package, kind model.Kind) error {
+	return m.buildAndInstall(ctx, pkg, kind, false)
+}
+
+// buildAndInstall is like InstallPackage. If rebuild is true, it also builds the
+// dependencies again.
+func (m *GoBinaryManager) buildAndInstall(
 	ctx context.Context,
 	pkg model.Package,
 	kind model.Kind,
@@ -516,6 +519,24 @@ func (m *GoBinaryManager) PruneBinary(bin model.Binary) error {
 	return nil
 }
 
+// RebuildBinary builds the installed version of a binary and its dependencies
+// again, with the same pin kind. It returns [ErrLocalBuild] if the
+// binary was built from local source code, which cannot be downloaded.
+func (m *GoBinaryManager) RebuildBinary(ctx context.Context, binFullPath string) error {
+	info, err := m.GetBinaryInfo(binFullPath)
+	if err != nil {
+		return err
+	}
+
+	if info.IsLocalBuild() {
+		return ErrLocalBuild
+	}
+
+	pkg := model.NewPackageWithVersion(info.PackagePath, info.Module.Version)
+
+	return m.buildAndInstall(ctx, pkg, info.Binary.GetPinKind(), true)
+}
+
 // UninstallBinary uninstalls a binary by removing the binary file. It removes
 // the binary from the go bin path for unmanaged binaries, or removes the
 // symlink for managed binaries. It returns an error if the binary cannot be
@@ -533,14 +554,12 @@ func (m *GoBinaryManager) UninstallBinary(bin model.Binary) error {
 	return err
 }
 
-// UpgradeBinary upgrades a binary leveraging the toolchain. It gets the binary
-// info and upgrade info, and installs the binary if an upgrade is available or
-// if the rebuild flag is set.
+// UpgradeBinary upgrades a binary leveraging the toolchain. It installs a newer
+// version if there is one, with the same pin kind.
 func (m *GoBinaryManager) UpgradeBinary(
 	ctx context.Context,
 	binFullPath string,
 	majorUpgrade bool,
-	rebuild bool,
 ) error {
 	info, err := m.GetBinaryInfo(binFullPath)
 	if err != nil {
@@ -552,12 +571,11 @@ func (m *GoBinaryManager) UpgradeBinary(
 		return err
 	}
 
-	if binUpInfo.IsUpgradeAvailable || rebuild {
-		kind := binUpInfo.Binary.GetPinKind()
-		return m.InstallPackage(ctx, binUpInfo.GetUpgradePackage(), kind, rebuild)
+	if !binUpInfo.IsUpgradeAvailable {
+		return nil
 	}
 
-	return nil
+	return m.InstallPackage(ctx, binUpInfo.GetUpgradePackage(), binUpInfo.Binary.GetPinKind())
 }
 
 // diagnoseGoModFile diagnoses the Go module file for a given module and

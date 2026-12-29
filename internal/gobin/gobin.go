@@ -194,7 +194,6 @@ func (g *Gobin) InstallPackages(
 	ctx context.Context,
 	parallelism int,
 	kind model.Kind,
-	rebuild bool,
 	packages ...model.Package,
 ) error {
 	grp := new(errgroup.Group)
@@ -202,7 +201,7 @@ func (g *Gobin) InstallPackages(
 
 	for _, pkg := range packages {
 		grp.Go(func() error {
-			return g.binaryManager.InstallPackage(ctx, pkg, kind, rebuild)
+			return g.binaryManager.InstallPackage(ctx, pkg, kind)
 		})
 	}
 
@@ -432,6 +431,42 @@ func (g *Gobin) PruneBinaries(bins ...model.Binary) error {
 	return err
 }
 
+// RebuildBinaries builds the installed version of the given binaries, or of all
+// binaries in the Go binary directory, again. It skips binaries built from local
+// source code. It returns an error if any of the binaries cannot be rebuilt. The
+// command runs in parallel, launching go routines to rebuild the binaries up to
+// the given parallelism.
+func (g *Gobin) RebuildBinaries(ctx context.Context, parallelism int, bins ...model.Binary) error {
+	binPaths, err := g.getBinaryPaths(bins)
+	if err != nil {
+		return err
+	}
+
+	grp := new(errgroup.Group)
+	grp.SetLimit(parallelism)
+
+	for _, bin := range binPaths {
+		grp.Go(func() error {
+			name := filepath.Base(bin)
+			rebuildErr := g.binaryManager.RebuildBinary(ctx, bin)
+
+			switch {
+			case errors.Is(rebuildErr, manager.ErrLocalBuild):
+				fmt.Fprintf(g.stdErr, "⚠️  binary %q was built from local source code, rebuild skipped\n", name)
+				return nil
+			case errors.Is(rebuildErr, toolchain.ErrBinaryNotFound):
+				fmt.Fprintf(g.stdErr, "❌ binary %q not found\n", name)
+			case rebuildErr != nil:
+				fmt.Fprintf(g.stdErr, "❌ error rebuilding binary %q: %s\n", name, rebuildErr)
+			}
+
+			return rebuildErr
+		})
+	}
+
+	return grp.Wait()
+}
+
 // ShowBinaryRepository shows the repository URL for a given binary. It prints
 // the repository URL to the standard output (or another defined [io.Writer]), or
 // an error if the binary cannot be found. If the open flag is set, it opens the
@@ -476,30 +511,18 @@ func (g *Gobin) UninstallBinaries(bins ...model.Binary) error {
 
 // UpgradeBinaries upgrades the given binaries or all binaries in the Go binary
 // directory. If majorUpgrade is set, it upgrades the major version of the
-// binaries. If rebuild is set, it rebuilds the binaries. It returns an error if
-// the binary directory cannot be determined or listed. The command runs in
-// parallel, launching go routines to upgrade the binaries up to the given
-// parallelism.
+// binaries. It returns an error if the binary directory cannot be determined or
+// listed. The command runs in parallel, launching go routines to upgrade the
+// binaries up to the given parallelism.
 func (g *Gobin) UpgradeBinaries(
 	ctx context.Context,
 	majorUpgrade bool,
-	rebuild bool,
 	parallelism int,
 	bins ...model.Binary,
 ) error {
-	binFullPath := g.workspace.GetGoBinPath()
-
-	var binPaths []string
-	if len(bins) == 0 {
-		var err error
-		binPaths, err = g.fs.ListBinaries(binFullPath)
-		if err != nil {
-			return err
-		}
-	} else {
-		for _, bin := range bins {
-			binPaths = append(binPaths, filepath.Join(binFullPath, bin.String()))
-		}
+	binPaths, err := g.getBinaryPaths(bins)
+	if err != nil {
+		return err
 	}
 
 	grp := new(errgroup.Group)
@@ -507,11 +530,11 @@ func (g *Gobin) UpgradeBinaries(
 
 	for _, bin := range binPaths {
 		grp.Go(func() error {
-			upErr := g.binaryManager.UpgradeBinary(ctx, bin, majorUpgrade, rebuild)
+			upErr := g.binaryManager.UpgradeBinary(ctx, bin, majorUpgrade)
 			if errors.Is(upErr, toolchain.ErrBinaryNotFound) {
 				fmt.Fprintf(g.stdErr, "❌ binary %q not found\n", filepath.Base(bin))
 			} else if upErr != nil {
-				fmt.Fprintf(g.stdErr, "❌ error upgrading binary %q\n", filepath.Base(bin))
+				fmt.Fprintf(g.stdErr, "❌ error upgrading binary %q: %s\n", filepath.Base(bin), upErr)
 			}
 
 			return upErr
@@ -519,6 +542,22 @@ func (g *Gobin) UpgradeBinaries(
 	}
 
 	return grp.Wait()
+}
+
+// getBinaryPaths returns the paths of the given binaries in the Go binary
+// directory, or of all binaries in it if none is given.
+func (g *Gobin) getBinaryPaths(bins []model.Binary) ([]string, error) {
+	goBinPath := g.workspace.GetGoBinPath()
+	if len(bins) == 0 {
+		return g.fs.ListBinaries(goBinPath)
+	}
+
+	binPaths := make([]string, 0, len(bins))
+	for _, bin := range bins {
+		binPaths = append(binPaths, filepath.Join(goBinPath, bin.String()))
+	}
+
+	return binPaths, nil
 }
 
 // printBinaryDiagnostics prints the binary diagnostics to the standard output

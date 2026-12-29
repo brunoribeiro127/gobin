@@ -56,7 +56,7 @@ func newSuite(t *testing.T) *suite {
 	goCommand(t, "build", "-o", gobin, "github.com/brunoribeiro127/gobin/cmd/gobin")
 
 	proxyDir := t.TempDir()
-	for _, version := range []string{"v1.0.0", "v1.0.1", "v1.1.0"} {
+	for _, version := range []string{"v1.0.0", "v1.0.1", "v1.1.0", "v1.2.0-rc.1"} {
 		publish(t, proxyDir, "example.com/tool", version, "cmd/tool")
 	}
 	publish(t, proxyDir, "example.com/tool/v2", "v2.0.0", "cmd/tool")
@@ -384,4 +384,14 @@ func installLocal(t *testing.T, e *environment, modulePath string) {
 	writeFile(t, filepath.Join(e.work, "main.go"), "package main\n\nfunc main() {}\n")
 	res := e.exec(t, "go", "install", ".")
 	require.Zero(t, res.exitCode, res.stderr)
+}
+
+// modTime returns the modification time of a file.
+func modTime(t *testing.T, path string) int64 {
+	t.Helper()
+
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+
+	return info.ModTime().UnixNano()
 }

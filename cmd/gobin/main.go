@@ -146,6 +146,7 @@ func run(ctx context.Context) int {
 	cmd.AddCommand(newOutdatedCmd(gobin))
 	cmd.AddCommand(newPinCmd(gobin, fs, workspace))
 	cmd.AddCommand(newPruneCmd(gobin, fs, workspace))
+	cmd.AddCommand(newRebuildCmd(gobin, fs, workspace))
 	cmd.AddCommand(newRepoCmd(gobin, fs, workspace))
 	cmd.AddCommand(newUninstallCmd(gobin, fs, workspace))
 	cmd.AddCommand(newUpgradeCmd(gobin, fs, workspace))
@@ -231,13 +232,12 @@ func newInfoCmd(
 // newInstallCmd creates a install command to install packages.
 func newInstallCmd(gobin *gobin.Gobin) *cobra.Command {
 	kind := model.KindLatest
-	var rebuild bool
 
 	cmd := &cobra.Command{
 		Use:   "install [packages]",
 		Short: "Install packages",
 		Long: `Install compiles and installs the packages named by the import paths. You can specify the pin kind to create
-[latest (default), major, minor] and whether to rebuild the package and its dependencies.
+[latest (default), major, minor].
 
 Examples:
   gobin install github.com/go-delve/delve/cmd/dlv                      # Install latest version (dlv)
@@ -245,7 +245,6 @@ Examples:
   gobin install github.com/go-delve/delve/cmd/dlv@v1                   # Install latest v1 minor version (dlv)
   gobin install github.com/go-delve/delve/cmd/dlv@v1.25                # Install latest v1.25 patch version (dlv)
   gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1              # Install specific version (dlv)
-  gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1 --rebuild    # Force package and dependencies rebuild (dlv)
   gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1 --kind major # Install and pin latest version (dlv)
   gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1 --kind major # Install and pin major version (dlv-v1)
   gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1 --kind minor # Install and pin minor version (dlv-v1.25)
@@ -271,7 +270,7 @@ The GOFLAGS environment variable can be used to define build flags.`,
 				packages[i] = pkg
 			}
 
-			return gobin.InstallPackages(cmd.Context(), parallelism, kind, rebuild, packages...)
+			return gobin.InstallPackages(cmd.Context(), parallelism, kind, packages...)
 		},
 	}
 
@@ -280,14 +279,6 @@ The GOFLAGS environment variable can be used to define build flags.`,
 		"kind",
 		"k",
 		"pin kind [latest (default), major, minor]",
-	)
-
-	cmd.Flags().BoolVarP(
-		&rebuild,
-		"rebuild",
-		"r",
-		false,
-		"forces package and dependencies rebuild",
 	)
 
 	return cmd
@@ -583,6 +574,67 @@ Examples:
 	return cmd
 }
 
+// newRebuildCmd creates a rebuild command to build installed binaries again.
+func newRebuildCmd(
+	gobin *gobin.Gobin,
+	fs system.FileSystem,
+	workspace system.Workspace,
+) *cobra.Command {
+	var rebuildAll bool
+
+	cmd := &cobra.Command{
+		Use:   "rebuild [binaries]",
+		Short: "Rebuild specific binaries or all with --all",
+		Long: `Rebuild binaries and their dependencies with the current Go version. It always builds the installed version again,
+even if there is a newer one. Binaries built from local source code are skipped.
+
+Examples:
+  gobin rebuild dlv                        # Rebuild specific binary
+  gobin rebuild dlv-v1                     # Rebuild specific pinned binary
+  gobin rebuild dlv golangci-lint mockery  # Rebuild multiple binaries
+  gobin rebuild --all                      # Rebuild all binaries`,
+		Args: cobra.ArbitraryArgs,
+		ValidArgsFunction: func(
+			_ *cobra.Command, _ []string, toComplete string,
+		) ([]string, cobra.ShellCompDirective) {
+			bins, err := getBinariesAutoComplete(fs, workspace.GetGoBinPath(), toComplete)
+			if err != nil {
+				return nil, cobra.ShellCompDirectiveError
+			}
+
+			return bins, cobra.ShellCompDirectiveDefault
+		},
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cmd.SilenceUsage = true
+
+			parallelism, _ := cmd.Flags().GetInt("parallelism")
+
+			bins := make([]model.Binary, len(args))
+			for i, arg := range args {
+				bins[i] = model.NewBinaryFromString(arg)
+				if !bins[i].IsValid() {
+					err := fmt.Errorf("invalid binary argument: %s", arg)
+					fmt.Fprintln(os.Stderr, err.Error())
+					return err
+				}
+			}
+
+			if rebuildAll == (len(args) > 0) {
+				err := errors.New("specify either binaries or --all")
+				fmt.Fprintln(os.Stderr, err.Error())
+				return err
+			}
+
+			return gobin.RebuildBinaries(cmd.Context(), parallelism, bins...)
+		},
+	}
+
+	cmd.Flags().BoolVarP(&rebuildAll, "all", "a", false, "rebuilds all binaries")
+
+	return cmd
+}
+
 // newRepoCmd creates a repo command to show/open the repository URL for a
 // binary.
 func newRepoCmd(
@@ -682,8 +734,6 @@ func newUninstallCmd(
 }
 
 // newUpgradeCmd creates a upgrade command to upgrade a binary.
-//
-//nolint:funlen
 func newUpgradeCmd(
 	gobin *gobin.Gobin,
 	fs system.FileSystem,
@@ -691,7 +741,6 @@ func newUpgradeCmd(
 ) *cobra.Command {
 	var upgradeAll bool
 	var majorUpgrade bool
-	var rebuild bool
 
 	cmd := &cobra.Command{
 		Use:   "upgrade [binaries]",
@@ -699,15 +748,12 @@ func newUpgradeCmd(
 		Long: `Upgrade binaries to their latest versions. You can upgrade specific binaries or all outdated ones.
 If a binary is pinned, it will be upgraded to the latest pinned version available.
 If --major flag is specified, the binary will be upgraded to the latest major version available.
-If --rebuild flag is specified, the binary will be rebuilt even if it is up-to-date.
 
 Examples:
   gobin upgrade dlv                        # Upgrade specific binary
   gobin upgrade dlv golangci-lint mockery  # Upgrade multiple binaries  
   gobin upgrade --all                 	   # Upgrade all outdated binaries
-  gobin upgrade --all --major              # Include major version upgrades
-  gobin upgrade dlv-v1 --rebuild           # Force rebuild even if up-to-date
-  gobin upgrade --all --rebuild            # Rebuild all binaries with current Go version`,
+  gobin upgrade --all --major              # Include major version upgrades`,
 		Args: cobra.ArbitraryArgs,
 		ValidArgsFunction: func(
 			_ *cobra.Command, _ []string, toComplete string,
@@ -747,7 +793,6 @@ Examples:
 				return gobin.UpgradeBinaries(
 					cmd.Context(),
 					majorUpgrade,
-					rebuild,
 					parallelism,
 				)
 
@@ -760,7 +805,6 @@ Examples:
 				return gobin.UpgradeBinaries(
 					cmd.Context(),
 					majorUpgrade,
-					rebuild,
 					parallelism,
 					bins...,
 				)
@@ -782,14 +826,6 @@ Examples:
 		"m",
 		false,
 		"upgrades major version",
-	)
-
-	cmd.Flags().BoolVarP(
-		&rebuild,
-		"rebuild",
-		"r",
-		false,
-		"forces binary rebuild",
 	)
 
 	return cmd

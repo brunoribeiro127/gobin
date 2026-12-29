@@ -374,16 +374,16 @@ func (_c *BinaryManager_GetBinaryUpgradeInfo_Call) RunAndReturn(run func(ctx con
 }
 
 // InstallPackage provides a mock function for the type BinaryManager
-func (_mock *BinaryManager) InstallPackage(ctx context.Context, pkg model.Package, kind model.Kind, rebuild bool) error {
-	ret := _mock.Called(ctx, pkg, kind, rebuild)
+func (_mock *BinaryManager) InstallPackage(ctx context.Context, pkg model.Package, kind model.Kind) error {
+	ret := _mock.Called(ctx, pkg, kind)
 
 	if len(ret) == 0 {
 		panic("no return value specified for InstallPackage")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, model.Package, model.Kind, bool) error); ok {
-		r0 = returnFunc(ctx, pkg, kind, rebuild)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, model.Package, model.Kind) error); ok {
+		r0 = returnFunc(ctx, pkg, kind)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -399,12 +399,11 @@ type BinaryManager_InstallPackage_Call struct {
 //   - ctx context.Context
 //   - pkg model.Package
 //   - kind model.Kind
-//   - rebuild bool
-func (_e *BinaryManager_Expecter) InstallPackage(ctx any, pkg any, kind any, rebuild any) *BinaryManager_InstallPackage_Call {
-	return &BinaryManager_InstallPackage_Call{Call: _e.mock.On("InstallPackage", ctx, pkg, kind, rebuild)}
+func (_e *BinaryManager_Expecter) InstallPackage(ctx any, pkg any, kind any) *BinaryManager_InstallPackage_Call {
+	return &BinaryManager_InstallPackage_Call{Call: _e.mock.On("InstallPackage", ctx, pkg, kind)}
 }
 
-func (_c *BinaryManager_InstallPackage_Call) Run(run func(ctx context.Context, pkg model.Package, kind model.Kind, rebuild bool)) *BinaryManager_InstallPackage_Call {
+func (_c *BinaryManager_InstallPackage_Call) Run(run func(ctx context.Context, pkg model.Package, kind model.Kind)) *BinaryManager_InstallPackage_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -418,15 +417,10 @@ func (_c *BinaryManager_InstallPackage_Call) Run(run func(ctx context.Context, p
 		if args[2] != nil {
 			arg2 = args[2].(model.Kind)
 		}
-		var arg3 bool
-		if args[3] != nil {
-			arg3 = args[3].(bool)
-		}
 		run(
 			arg0,
 			arg1,
 			arg2,
-			arg3,
 		)
 	})
 	return _c
@@ -437,7 +431,7 @@ func (_c *BinaryManager_InstallPackage_Call) Return(err error) *BinaryManager_In
 	return _c
 }
 
-func (_c *BinaryManager_InstallPackage_Call) RunAndReturn(run func(ctx context.Context, pkg model.Package, kind model.Kind, rebuild bool) error) *BinaryManager_InstallPackage_Call {
+func (_c *BinaryManager_InstallPackage_Call) RunAndReturn(run func(ctx context.Context, pkg model.Package, kind model.Kind) error) *BinaryManager_InstallPackage_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -601,6 +595,63 @@ func (_c *BinaryManager_PruneBinary_Call) RunAndReturn(run func(bin model.Binary
 	return _c
 }
 
+// RebuildBinary provides a mock function for the type BinaryManager
+func (_mock *BinaryManager) RebuildBinary(ctx context.Context, binFullPath string) error {
+	ret := _mock.Called(ctx, binFullPath)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RebuildBinary")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) error); ok {
+		r0 = returnFunc(ctx, binFullPath)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// BinaryManager_RebuildBinary_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RebuildBinary'
+type BinaryManager_RebuildBinary_Call struct {
+	*mock.Call
+}
+
+// RebuildBinary is a helper method to define mock.On call
+//   - ctx context.Context
+//   - binFullPath string
+func (_e *BinaryManager_Expecter) RebuildBinary(ctx any, binFullPath any) *BinaryManager_RebuildBinary_Call {
+	return &BinaryManager_RebuildBinary_Call{Call: _e.mock.On("RebuildBinary", ctx, binFullPath)}
+}
+
+func (_c *BinaryManager_RebuildBinary_Call) Run(run func(ctx context.Context, binFullPath string)) *BinaryManager_RebuildBinary_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *BinaryManager_RebuildBinary_Call) Return(err error) *BinaryManager_RebuildBinary_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *BinaryManager_RebuildBinary_Call) RunAndReturn(run func(ctx context.Context, binFullPath string) error) *BinaryManager_RebuildBinary_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // UninstallBinary provides a mock function for the type BinaryManager
 func (_mock *BinaryManager) UninstallBinary(bin model.Binary) error {
 	ret := _mock.Called(bin)
@@ -653,16 +704,16 @@ func (_c *BinaryManager_UninstallBinary_Call) RunAndReturn(run func(bin model.Bi
 }
 
 // UpgradeBinary provides a mock function for the type BinaryManager
-func (_mock *BinaryManager) UpgradeBinary(ctx context.Context, binFullPath string, majorUpgrade bool, rebuild bool) error {
-	ret := _mock.Called(ctx, binFullPath, majorUpgrade, rebuild)
+func (_mock *BinaryManager) UpgradeBinary(ctx context.Context, binFullPath string, majorUpgrade bool) error {
+	ret := _mock.Called(ctx, binFullPath, majorUpgrade)
 
 	if len(ret) == 0 {
 		panic("no return value specified for UpgradeBinary")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, bool, bool) error); ok {
-		r0 = returnFunc(ctx, binFullPath, majorUpgrade, rebuild)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, bool) error); ok {
+		r0 = returnFunc(ctx, binFullPath, majorUpgrade)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -678,12 +729,11 @@ type BinaryManager_UpgradeBinary_Call struct {
 //   - ctx context.Context
 //   - binFullPath string
 //   - majorUpgrade bool
-//   - rebuild bool
-func (_e *BinaryManager_Expecter) UpgradeBinary(ctx any, binFullPath any, majorUpgrade any, rebuild any) *BinaryManager_UpgradeBinary_Call {
-	return &BinaryManager_UpgradeBinary_Call{Call: _e.mock.On("UpgradeBinary", ctx, binFullPath, majorUpgrade, rebuild)}
+func (_e *BinaryManager_Expecter) UpgradeBinary(ctx any, binFullPath any, majorUpgrade any) *BinaryManager_UpgradeBinary_Call {
+	return &BinaryManager_UpgradeBinary_Call{Call: _e.mock.On("UpgradeBinary", ctx, binFullPath, majorUpgrade)}
 }
 
-func (_c *BinaryManager_UpgradeBinary_Call) Run(run func(ctx context.Context, binFullPath string, majorUpgrade bool, rebuild bool)) *BinaryManager_UpgradeBinary_Call {
+func (_c *BinaryManager_UpgradeBinary_Call) Run(run func(ctx context.Context, binFullPath string, majorUpgrade bool)) *BinaryManager_UpgradeBinary_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -697,15 +747,10 @@ func (_c *BinaryManager_UpgradeBinary_Call) Run(run func(ctx context.Context, bi
 		if args[2] != nil {
 			arg2 = args[2].(bool)
 		}
-		var arg3 bool
-		if args[3] != nil {
-			arg3 = args[3].(bool)
-		}
 		run(
 			arg0,
 			arg1,
 			arg2,
-			arg3,
 		)
 	})
 	return _c
@@ -716,7 +761,7 @@ func (_c *BinaryManager_UpgradeBinary_Call) Return(err error) *BinaryManager_Upg
 	return _c
 }
 
-func (_c *BinaryManager_UpgradeBinary_Call) RunAndReturn(run func(ctx context.Context, binFullPath string, majorUpgrade bool, rebuild bool) error) *BinaryManager_UpgradeBinary_Call {
+func (_c *BinaryManager_UpgradeBinary_Call) RunAndReturn(run func(ctx context.Context, binFullPath string, majorUpgrade bool) error) *BinaryManager_UpgradeBinary_Call {
 	_c.Call.Return(run)
 	return _c
 }

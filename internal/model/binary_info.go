@@ -24,6 +24,12 @@ type BinaryInfo struct {
 	IsPinned  bool
 }
 
+// IsLocalBuild checks if the binary was built from local source code. There is
+// no way to build it again from its module version.
+func (b BinaryInfo) IsLocalBuild() bool {
+	return b.ModuleSum == ""
+}
+
 // BinaryUpgradeInfo represents the upgrade information for a binary.
 type BinaryUpgradeInfo struct {
 	BinaryInfo

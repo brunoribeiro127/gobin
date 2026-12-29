@@ -374,14 +374,12 @@ func TestGobin_InstallPackages(t *testing.T) {
 	cases := map[string]struct {
 		parallelism int
 		kind        model.Kind
-		rebuild     bool
 		packages    []model.Package
 		expectedErr error
 	}{
 		"success-single-package": {
 			parallelism: 1,
 			kind:        model.KindLatest,
-			rebuild:     false,
 			packages: []model.Package{
 				model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@latest"),
 			},
@@ -389,7 +387,6 @@ func TestGobin_InstallPackages(t *testing.T) {
 		"success-multiple-packages-with-parallelism": {
 			parallelism: 2,
 			kind:        model.KindLatest,
-			rebuild:     false,
 			packages: []model.Package{
 				model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@latest"),
 				model.NewPackage("example.com/mockorg/mockproj2/cmd/mockproj2@v1.1.0"),
@@ -411,13 +408,13 @@ func TestGobin_InstallPackages(t *testing.T) {
 			binaryManager := managermocks.NewBinaryManager(t)
 
 			for _, pkg := range tc.packages {
-				binaryManager.EXPECT().InstallPackage(t.Context(), pkg, tc.kind, tc.rebuild).
+				binaryManager.EXPECT().InstallPackage(t.Context(), pkg, tc.kind).
 					Return(tc.expectedErr).
 					Once()
 			}
 
 			gobin := gobin.NewGobin(binaryManager, nil, nil, nil, nil, nil)
-			err := gobin.InstallPackages(t.Context(), tc.parallelism, tc.kind, tc.rebuild, tc.packages...)
+			err := gobin.InstallPackages(t.Context(), tc.parallelism, tc.kind, tc.packages...)
 			assert.Equal(t, tc.expectedErr, err)
 		})
 	}
@@ -1526,6 +1523,79 @@ func TestGobin_PruneBinaries(t *testing.T) {
 	}
 }
 
+func TestGobin_RebuildBinaries(t *testing.T) {
+	t.Parallel()
+
+	workspace, err := system.NewWorkspace(system.NewEnvironment(), nil, system.NewRuntime())
+	require.NoError(t, err)
+
+	goBinPath := workspace.GetGoBinPath()
+	unexpectedErr := errors.New("unexpected error")
+
+	cases := map[string]struct {
+		bins                []model.Binary
+		mockListBinariesErr error
+		mockRebuildErrs     map[string]error
+		expectedErr         error
+		expectedStdErr      string
+	}{
+		"success-all-bins": {
+			mockRebuildErrs: map[string]error{"mockproj1": nil, "mockproj2-v2": nil},
+		},
+		"success-specific-bins": {
+			bins:            []model.Binary{model.NewBinaryFromString("mockproj1")},
+			mockRebuildErrs: map[string]error{"mockproj1": nil},
+		},
+		"success-skip-local-build": {
+			bins:            []model.Binary{model.NewBinaryFromString("mockproj1")},
+			mockRebuildErrs: map[string]error{"mockproj1": manager.ErrLocalBuild},
+			expectedStdErr:  "⚠️  binary \"mockproj1\" was built from local source code, rebuild skipped\n",
+		},
+		"error-list-binaries": {
+			mockListBinariesErr: unexpectedErr,
+			expectedErr:         unexpectedErr,
+		},
+		"error-binary-not-found": {
+			bins:            []model.Binary{model.NewBinaryFromString("mockproj1")},
+			mockRebuildErrs: map[string]error{"mockproj1": toolchain.ErrBinaryNotFound},
+			expectedErr:     toolchain.ErrBinaryNotFound,
+			expectedStdErr:  "❌ binary \"mockproj1\" not found\n",
+		},
+		"error-rebuild-binary": {
+			bins:            []model.Binary{model.NewBinaryFromString("mockproj1")},
+			mockRebuildErrs: map[string]error{"mockproj1": unexpectedErr},
+			expectedErr:     unexpectedErr,
+			expectedStdErr:  "❌ error rebuilding binary \"mockproj1\": unexpected error\n",
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fs := systemmocks.NewFileSystem(t)
+			binaryManager := managermocks.NewBinaryManager(t)
+
+			var binPaths []string
+			for bin, rebuildErr := range tc.mockRebuildErrs {
+				path := filepath.Join(goBinPath, bin)
+				binPaths = append(binPaths, path)
+				binaryManager.EXPECT().RebuildBinary(t.Context(), path).Return(rebuildErr).Once()
+			}
+
+			if len(tc.bins) == 0 {
+				fs.EXPECT().ListBinaries(goBinPath).Return(binPaths, tc.mockListBinariesErr).Once()
+			}
+
+			var stdErr bytes.Buffer
+			gobin := gobin.NewGobin(binaryManager, fs, nil, &stdErr, nil, workspace)
+
+			require.ErrorIs(t, gobin.RebuildBinaries(t.Context(), 2, tc.bins...), tc.expectedErr)
+			assert.Equal(t, tc.expectedStdErr, stdErr.String())
+		})
+	}
+}
+
 func TestGobin_ShowBinaryRepository(t *testing.T) {
 	t.Parallel()
 
@@ -1682,7 +1752,6 @@ func TestGobin_UpgradeBinaries(t *testing.T) {
 
 	cases := map[string]struct {
 		majorUpgrade           bool
-		rebuild                bool
 		parallelism            int
 		bins                   []model.Binary
 		callListBinaries       bool
@@ -1753,7 +1822,7 @@ func TestGobin_UpgradeBinaries(t *testing.T) {
 				{path: filepath.Join(goBinPath, "mockproj1"), err: errors.New("unexpected error")},
 			},
 			expectedErr:    errors.New("unexpected error"),
-			expectedStdErr: "❌ error upgrading binary \"mockproj1\"\n",
+			expectedStdErr: "❌ error upgrading binary \"mockproj1\": unexpected error\n",
 		},
 	}
 
@@ -1776,7 +1845,6 @@ func TestGobin_UpgradeBinaries(t *testing.T) {
 					t.Context(),
 					call.path,
 					tc.majorUpgrade,
-					tc.rebuild,
 				).Return(call.err).Once()
 			}
 
@@ -1784,7 +1852,6 @@ func TestGobin_UpgradeBinaries(t *testing.T) {
 			upgradeErr := gobin.UpgradeBinaries(
 				t.Context(),
 				tc.majorUpgrade,
-				tc.rebuild,
 				tc.parallelism,
 				tc.bins...,
 			)

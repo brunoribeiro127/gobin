@@ -38,6 +38,8 @@ func TestGobin(t *testing.T) {
 		"uninstall unknown binary fails":           testUninstallUnknown,
 		"prune removes only unpinned binaries":     testPrune,
 		"prune removes only the given version":     testPruneVersion,
+		"rebuild keeps the installed version":      testRebuild,
+		"rebuild skips local builds":               testRebuildLocalBuild,
 		"doctor finds no issues":                   testDoctorHealthy,
 		"doctor reports vulnerabilities":           testDoctorVulnerable,
 		"doctor reports old modules":               testDoctorOldModule,
@@ -274,6 +276,33 @@ func testPruneVersion(t *testing.T, e *environment) {
 	assert.Equal(t, []string{"tool@v1.0.1", "tool@v1.1.0"}, e.managed(t))
 }
 
+func testRebuild(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0", "--kind", "minor")
+	e.mustRun(t, "install", toolPackage+"@v1.2.0-rc.1")
+	links := e.links(t)
+	oldPath := filepath.Join(e.managedDir(), exe("tool@v1.0.0"))
+	newPath := filepath.Join(e.managedDir(), exe("tool@v1.2.0-rc.1"))
+	oldTime, newTime := modTime(t, oldPath), modTime(t, newPath)
+
+	e.mustRun(t, "rebuild", exe("tool-v1.0"))
+	assert.NotEqual(t, oldTime, modTime(t, oldPath))
+	assert.Equal(t, newTime, modTime(t, newPath))
+
+	e.mustRun(t, "rebuild", "--all")
+	assert.NotEqual(t, newTime, modTime(t, newPath))
+	assert.Equal(t, links, e.links(t))
+}
+
+func testRebuildLocalBuild(t *testing.T, e *environment) {
+	installLocal(t, e, "example.com/local")
+
+	res := e.mustRun(t, "rebuild", "--all")
+
+	assert.Contains(t, res.stderr, "local")
+	assert.Contains(t, res.stderr, "skipped")
+	assert.Equal(t, map[string]string{"local": ""}, e.links(t))
+}
+
 func testDoctorHealthy(t *testing.T, e *environment) {
 	e.mustRun(t, "install", toolPackage, otherPackage)
 
@@ -334,9 +363,13 @@ func testInvalidArgs(t *testing.T, e *environment) {
 	for _, args := range [][]string{
 		{"install"},
 		{"install", toolPackage + "@invalid"},
+		{"install", toolPackage, "--rebuild"},
 		{"pin"},
 		{"upgrade"},
 		{"upgrade", "tool", "--all"},
+		{"upgrade", "--all", "--rebuild"},
+		{"rebuild"},
+		{"rebuild", "tool", "--all"},
 		{"prune"},
 		{"prune", "tool", "--all"},
 		{"migrate"},
