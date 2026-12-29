@@ -108,6 +108,8 @@ The Go binary installation path is determined by the following:
 
 Although not recommended, it is possible to manage multiple binary paths by passing the `GOBIN` or `GOPATH` environment variables to the command. The tool leverages the Go toolchain and injects all Go environment variables to the commands used to manage binaries. The support for private modules is guaranteed by setting the `GOPRIVATE` environment variable.
 
+The `doctor` command checks for vulnerabilities in the [Go vulnerability database](https://vuln.go.dev). To use another one, such as a company mirror, set the `GOVULNDB` environment variable to its URL (`https://` or `file://`).
+
 ## License
 
 This project is dual-licensed under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE).

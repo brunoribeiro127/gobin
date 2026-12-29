@@ -10,6 +10,10 @@ import (
 	"github.com/brunoribeiro127/gobin/internal/system"
 )
 
+// vulnDBEnvVar is the environment variable with the URL of the vulnerability
+// database to use instead of the default one.
+const vulnDBEnvVar = "GOVULNDB"
+
 // ScanExecCombinedOutputFunc is a function that creates a new ExecCombinedOutput
 // that runs the govulncheck command.
 type ScanExecCombinedOutputFunc func(ctx context.Context, args ...string) system.ExecCombinedOutput
@@ -23,11 +27,16 @@ type scanExecCombinedOutput struct {
 
 // NewScanExecCombinedOutput creates a new ExecCombinedOutput. It uses the scan
 // package to run the govulncheck command, injecting the environment variables
-// from the current process.
+// from the current process. The GOVULNDB environment variable replaces the
+// default vulnerability database.
 func NewScanExecCombinedOutput(
 	ctx context.Context,
 	args ...string,
 ) system.ExecCombinedOutput {
+	if db := os.Getenv(vulnDBEnvVar); db != "" {
+		args = append([]string{"-db", db}, args...)
+	}
+
 	var output bytes.Buffer
 	cmd := scan.Command(ctx, args...)
 	cmd.Stdout = &output

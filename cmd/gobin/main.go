@@ -177,6 +177,8 @@ Checks for:
   • Retracted or deprecated modules
   • Known security vulnerabilities
 
+Set the GOVULNDB environment variable to use another vulnerability database.
+
 Run this command regularly to make sure everything is ok with your installed binaries.`,
 		Args:          cobra.NoArgs,
 		SilenceErrors: true,
