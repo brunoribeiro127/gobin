@@ -74,6 +74,8 @@ type mockUpgradeBinaryCall struct {
 }
 
 func TestGobin_DiagnoseBinaries(t *testing.T) {
+	t.Parallel()
+
 	mockproj1Diagnostic := model.BinaryDiagnostic{
 		Name:      "mockproj1",
 		NotInPath: true,
@@ -339,6 +341,8 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			var stdErr bytes.Buffer
 			fs := systemmocks.NewFileSystem(t)
 			binaryManager := managermocks.NewBinaryManager(t)
@@ -366,6 +370,8 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 }
 
 func TestGobin_InstallPackages(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		parallelism int
 		kind        model.Kind
@@ -401,6 +407,8 @@ func TestGobin_InstallPackages(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			binaryManager := managermocks.NewBinaryManager(t)
 
 			for _, pkg := range tc.packages {
@@ -417,6 +425,8 @@ func TestGobin_InstallPackages(t *testing.T) {
 }
 
 func TestGobin_ListBinaries(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		stdOut                   io.ReadWriter
 		managed                  bool
@@ -519,6 +529,8 @@ mockproj → example.com/mockorg/mockproj    @ v0.1.0
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			binaryManager := managermocks.NewBinaryManager(t)
 
 			binaryManager.EXPECT().GetAllBinaryInfos(tc.managed).
@@ -537,6 +549,8 @@ mockproj → example.com/mockorg/mockproj    @ v0.1.0
 }
 
 func TestGobin_ListOutdatedBinaries(t *testing.T) {
+	t.Parallel()
+
 	binInfo1 := model.BinaryInfo{
 		Binary: model.NewBinaryFromString("mockproj1"),
 		Module: model.NewModule(
@@ -935,6 +949,8 @@ mockproj2 → example.com/mockorg/mockproj2 @ ` + "\033[31m" + `v1.1.0 ` + "\033
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			binaryManager := managermocks.NewBinaryManager(t)
 
 			binaryManager.EXPECT().GetAllBinaryInfos(false).
@@ -961,6 +977,8 @@ mockproj2 → example.com/mockorg/mockproj2 @ ` + "\033[31m" + `v1.1.0 ` + "\033
 }
 
 func TestGobin_MigrateBinaries(t *testing.T) {
+	t.Parallel()
+
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
 		nil,
@@ -1067,6 +1085,8 @@ func TestGobin_MigrateBinaries(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			var stdErr bytes.Buffer
 			fs := systemmocks.NewFileSystem(t)
 			binaryManager := managermocks.NewBinaryManager(t)
@@ -1092,6 +1112,8 @@ func TestGobin_MigrateBinaries(t *testing.T) {
 }
 
 func TestGobin_PinBinaries(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		kind               model.Kind
 		bins               []model.Binary
@@ -1171,6 +1193,8 @@ func TestGobin_PinBinaries(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			var stdErr bytes.Buffer
 			binaryManager := managermocks.NewBinaryManager(t)
 
@@ -1189,6 +1213,8 @@ func TestGobin_PinBinaries(t *testing.T) {
 }
 
 func TestGobin_PrintBinaryInfo(t *testing.T) {
+	t.Parallel()
+
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
 		nil,
@@ -1295,6 +1321,8 @@ Env Vars      CGO_ENABLED=1
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			var stdErr bytes.Buffer
 			binaryManager := managermocks.NewBinaryManager(t)
 
@@ -1317,6 +1345,8 @@ Env Vars      CGO_ENABLED=1
 }
 
 func TestGobin_PrintShortVersion(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		binary               string
 		mockGetBinaryInfo    model.BinaryInfo
@@ -1343,6 +1373,8 @@ func TestGobin_PrintShortVersion(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			var stdOut bytes.Buffer
 			binaryManager := managermocks.NewBinaryManager(t)
 
@@ -1359,6 +1391,8 @@ func TestGobin_PrintShortVersion(t *testing.T) {
 }
 
 func TestGobin_PrintVersion(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		binary               string
 		mockGetBinaryInfo    model.BinaryInfo
@@ -1388,6 +1422,8 @@ func TestGobin_PrintVersion(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			var stdOut bytes.Buffer
 			binaryManager := managermocks.NewBinaryManager(t)
 
@@ -1404,6 +1440,8 @@ func TestGobin_PrintVersion(t *testing.T) {
 }
 
 func TestGobin_PruneBinaries(t *testing.T) {
+	t.Parallel()
+
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
 		nil,
@@ -1465,6 +1503,8 @@ func TestGobin_PruneBinaries(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			fs := systemmocks.NewFileSystem(t)
 			binaryManager := managermocks.NewBinaryManager(t)
 
@@ -1488,6 +1528,8 @@ func TestGobin_PruneBinaries(t *testing.T) {
 }
 
 func TestGobin_ShowBinaryRepository(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		binary                     model.Binary
 		open                       bool
@@ -1537,6 +1579,8 @@ func TestGobin_ShowBinaryRepository(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			var stdErr, stdOut bytes.Buffer
 			resource := systemmocks.NewResource(t)
 			binaryManager := managermocks.NewBinaryManager(t)
@@ -1561,6 +1605,8 @@ func TestGobin_ShowBinaryRepository(t *testing.T) {
 }
 
 func TestGobin_UninstallBinaries(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		bins                     []model.Binary
 		mockUninstallBinaryCalls []mockUninstallBinaryCall
@@ -1604,6 +1650,8 @@ func TestGobin_UninstallBinaries(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			var stdErr bytes.Buffer
 			binaryManager := managermocks.NewBinaryManager(t)
 
@@ -1622,6 +1670,8 @@ func TestGobin_UninstallBinaries(t *testing.T) {
 }
 
 func TestGobin_UpgradeBinaries(t *testing.T) {
+	t.Parallel()
+
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
 		nil,
@@ -1710,6 +1760,8 @@ func TestGobin_UpgradeBinaries(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			var stdErr bytes.Buffer
 			fs := systemmocks.NewFileSystem(t)
 			binaryManager := managermocks.NewBinaryManager(t)

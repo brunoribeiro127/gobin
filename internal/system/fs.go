@@ -196,8 +196,7 @@ func (fs *fileSystem) isBinary(path string) bool {
 		return false
 	}
 
-	//nolint:goconst,nolintlint
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == OSWindows {
 		f, openErr := os.Open(path)
 		if openErr != nil {
 			return false

@@ -18,18 +18,18 @@ const (
 	KindMinor Kind = "minor"
 )
 
-// allowedKinds is a list of allowed kinds.
-//
-//nolint:gochecknoglobals // global variable to define allowed kinds
-var allowedKinds = []Kind{
-	KindLatest,
-	KindMajor,
-	KindMinor,
+// allowedKinds returns the list of allowed kinds.
+func allowedKinds() []Kind {
+	return []Kind{
+		KindLatest,
+		KindMajor,
+		KindMinor,
+	}
 }
 
 // IsValid checks if the kind is valid.
 func (k *Kind) IsValid() bool {
-	return slices.Contains(allowedKinds, *k)
+	return slices.Contains(allowedKinds(), *k)
 }
 
 // String returns the string representation of the kind.
@@ -41,7 +41,7 @@ func (k *Kind) String() string {
 func (k *Kind) Set(value string) error {
 	candidate := Kind(strings.ToLower(value))
 	if !candidate.IsValid() {
-		return fmt.Errorf("invalid kind %q, allowed values are: %v", value, allowedKinds)
+		return fmt.Errorf("invalid kind %q, allowed values are: %v", value, allowedKinds())
 	}
 	*k = candidate
 	return nil

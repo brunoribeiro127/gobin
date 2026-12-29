@@ -12,6 +12,8 @@ import (
 )
 
 func TestResource_Open(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		resource      string
 		mockRuntimeOS string
@@ -61,6 +63,8 @@ func TestResource_Open(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			exec := mocks.NewExec(t)
 			execCmd := mocks.NewExecCombinedOutput(t)
 			runtime := mocks.NewRuntime(t)

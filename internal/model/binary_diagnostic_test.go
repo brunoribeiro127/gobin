@@ -9,6 +9,8 @@ import (
 )
 
 func TestBinaryDiagnostic_HasIssues(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		binaryDiagnostic model.BinaryDiagnostic
 		expected         bool
@@ -57,6 +59,8 @@ func TestBinaryDiagnostic_HasIssues(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			assert.Equal(t, tc.expected, tc.binaryDiagnostic.HasIssues())
 		})
 	}

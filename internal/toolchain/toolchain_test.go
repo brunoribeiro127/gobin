@@ -7,8 +7,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"runtime/debug"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -23,6 +23,8 @@ import (
 )
 
 func TestGoToolchain_GetBuildInfo(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		path              string
 		mockReadFile      *buildinfo.BuildInfo
@@ -62,6 +64,8 @@ func TestGoToolchain_GetBuildInfo(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			info := systemmocks.NewBuildInfo(t)
 
 			info.EXPECT().Read(tc.path).
@@ -77,6 +81,8 @@ func TestGoToolchain_GetBuildInfo(t *testing.T) {
 }
 
 func TestGoToolchain_GetLatestModuleVersion(t *testing.T) {
+	t.Parallel()
+
 	makeExecCmdOutput := func(t *testing.T, modFile string, version string) []byte {
 		wd, err := os.Getwd()
 		require.NoError(t, err)
@@ -141,13 +147,7 @@ func TestGoToolchain_GetLatestModuleVersion(t *testing.T) {
 			mockExecCmdOutput: func() []byte {
 				return []byte(`{"GoMod":"./go.mod","Version":"v0.1.0"}`)
 			}(),
-			expectedErr: func() error {
-				if runtime.GOOS == "windows" {
-					//nolint:revive // windows error message
-					return errors.New("open ./go.mod: The system cannot find the file specified.")
-				}
-				return errors.New("open ./go.mod: no such file or directory")
-			}(),
+			expectedErr: &os.PathError{Op: "open", Path: "./go.mod", Err: syscall.ENOENT},
 		},
 		"error-go-mod-file-not-available": {
 			module: model.NewLatestModule("example.com/mockorg/mockproj"),
@@ -170,6 +170,8 @@ func TestGoToolchain_GetLatestModuleVersion(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			exec := systemmocks.NewExec(t)
 			execCombinedOutput := systemmocks.NewExecCombinedOutput(t)
 
@@ -196,6 +198,8 @@ func TestGoToolchain_GetLatestModuleVersion(t *testing.T) {
 }
 
 func TestGoToolchain_GetModuleFile(t *testing.T) {
+	t.Parallel()
+
 	makeExecCmdOutput := func(t *testing.T, modFile string) []byte {
 		wd, err := os.Getwd()
 		require.NoError(t, err)
@@ -278,13 +282,7 @@ func TestGoToolchain_GetModuleFile(t *testing.T) {
 			mockExecCmdOutput: func() []byte {
 				return []byte(`{"GoMod":"./go.mod"}`)
 			}(),
-			expectedErr: func() error {
-				if runtime.GOOS == "windows" {
-					//nolint:revive // windows error message
-					return errors.New("open ./go.mod: The system cannot find the file specified.")
-				}
-				return errors.New("open ./go.mod: no such file or directory")
-			}(),
+			expectedErr: &os.PathError{Op: "open", Path: "./go.mod", Err: syscall.ENOENT},
 		},
 		"error-parsing-go-mod-file": {
 			module:            model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
@@ -295,6 +293,8 @@ func TestGoToolchain_GetModuleFile(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			exec := systemmocks.NewExec(t)
 			execCombinedOutput := systemmocks.NewExecCombinedOutput(t)
 
@@ -321,6 +321,8 @@ func TestGoToolchain_GetModuleFile(t *testing.T) {
 }
 
 func TestGoToolchain_GetModuleOrigin(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		module            model.Module
 		mockExecCmdOutput []byte
@@ -385,6 +387,8 @@ func TestGoToolchain_GetModuleOrigin(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			exec := systemmocks.NewExec(t)
 			execCombinedOutput := systemmocks.NewExecCombinedOutput(t)
 
@@ -411,6 +415,8 @@ func TestGoToolchain_GetModuleOrigin(t *testing.T) {
 }
 
 func TestGoToolchain_Install(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		path            string
 		pkg             model.Package
@@ -462,6 +468,8 @@ func TestGoToolchain_Install(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			exec := systemmocks.NewExec(t)
 			execRun := systemmocks.NewExecRun(t)
 
@@ -486,6 +494,8 @@ func TestGoToolchain_Install(t *testing.T) {
 }
 
 func TestGoToolchain_VulnCheck(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		path              string
 		mockExecCmdOutput []byte
@@ -537,6 +547,8 @@ func TestGoToolchain_VulnCheck(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			execCmd := systemmocks.NewExecCombinedOutput(t)
 			execCmd.EXPECT().CombinedOutput().
 				Return(tc.mockExecCmdOutput, tc.mockExecCmdErr).

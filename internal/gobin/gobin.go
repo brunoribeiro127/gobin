@@ -145,7 +145,7 @@ func NewGobin(
 
 // DiagnoseBinaries diagnoses issues in all binaries in the Go binary directory.
 // It prints a template with the diagnostic results to the standard output (or
-// another defined io.Writer), or an error if the binary directory cannot be
+// another defined [io.Writer]), or an error if the binary directory cannot be
 // determined or listed. The command runs in parallel, launching go routines to
 // diagnose binaries up to the given parallelism.
 func (g *Gobin) DiagnoseBinaries(ctx context.Context, parallelism int) error {
@@ -212,7 +212,7 @@ func (g *Gobin) InstallPackages(
 // ListBinaries lists all binaries in the Go binary directory, or if managed is
 // true, it lists all binaries in the internal binary directory. It prints a
 // template with the binaries to the standard output (or another defined
-// io.Writer), or an error if the binary directory cannot be determined or
+// [io.Writer]), or an error if the binary directory cannot be determined or
 // listed.
 func (g *Gobin) ListBinaries(managed bool) error {
 	binInfos, err := g.binaryManager.GetAllBinaryInfos(managed)
@@ -225,7 +225,7 @@ func (g *Gobin) ListBinaries(managed bool) error {
 
 // ListOutdatedBinaries lists all outdated binaries in the Go binary directory.
 // It prints a template with the outdated binaries to the standard output (or
-// another defined io.Writer), or an error if the binary directory cannot be
+// another defined [io.Writer]), or an error if the binary directory cannot be
 // determined or listed. The command runs in parallel, launching go routines to
 // check the upgrade information of the binaries up to the given parallelism.
 func (g *Gobin) ListOutdatedBinaries(
@@ -344,7 +344,7 @@ func (g *Gobin) PinBinaries(kind model.Kind, bins ...model.Binary) error {
 
 // PrintBinaryInfo prints the binary info for a given binary. It prints a
 // template with the binary info to the standard output (or another defined
-// io.Writer), or an error if the binary cannot be found.
+// [io.Writer]), or an error if the binary cannot be found.
 func (g *Gobin) PrintBinaryInfo(bin model.Binary) error {
 	binInfo, err := g.binaryManager.GetBinaryInfo(
 		filepath.Join(g.workspace.GetGoBinPath(), bin.String()),
@@ -369,7 +369,7 @@ func (g *Gobin) PrintBinaryInfo(bin model.Binary) error {
 }
 
 // PrintShortVersion prints the short version of a given binary. It prints the
-// module version to the standard output (or another defined io.Writer), or an
+// module version to the standard output (or another defined [io.Writer]), or an
 // error if the binary cannot be found.
 func (g *Gobin) PrintShortVersion(path string) error {
 	binInfo, err := g.binaryManager.GetBinaryInfo(path)
@@ -384,7 +384,7 @@ func (g *Gobin) PrintShortVersion(path string) error {
 
 // PrintVersion prints the version of a given binary. It prints the module
 // version, Go version, OS, and architecture to the standard output (or another
-// defined io.Writer), or an error if the binary cannot be found.
+// defined [io.Writer]), or an error if the binary cannot be found.
 func (g *Gobin) PrintVersion(path string) error {
 	binInfo, err := g.binaryManager.GetBinaryInfo(path)
 	if err != nil {
@@ -433,7 +433,7 @@ func (g *Gobin) PruneBinaries(bins ...model.Binary) error {
 }
 
 // ShowBinaryRepository shows the repository URL for a given binary. It prints
-// the repository URL to the standard output (or another defined io.Writer), or
+// the repository URL to the standard output (or another defined [io.Writer]), or
 // an error if the binary cannot be found. If the open flag is set, it opens the
 // repository URL in the default system browser.
 func (g *Gobin) ShowBinaryRepository(ctx context.Context, bin model.Binary, open bool) error {
@@ -522,7 +522,7 @@ func (g *Gobin) UpgradeBinaries(
 }
 
 // printBinaryDiagnostics prints the binary diagnostics to the standard output
-// (or another defined io.Writer).
+// (or another defined [io.Writer]).
 func (g *Gobin) printBinaryDiagnostics(diags []model.BinaryDiagnostic) error {
 	var diagWithIssues = make([]model.BinaryDiagnostic, 0, len(diags))
 	for _, d := range diags {
@@ -555,7 +555,7 @@ func (g *Gobin) printBinaryDiagnostics(diags []model.BinaryDiagnostic) error {
 }
 
 // printBinaries prints the binaries to the standard output (or another defined
-// io.Writer). If managed is false, it prints the installed binaries, highlighting
+// [io.Writer]). If managed is false, it prints the installed binaries, highlighting
 // the managed binaries in green. If managed is true, it prints the managed
 // binaries, highlighting the pinned binaries in green.
 func (g *Gobin) printBinaries(binInfos []model.BinaryInfo, managed bool) error {
@@ -615,7 +615,7 @@ func (g *Gobin) printBinaries(binInfos []model.BinaryInfo, managed bool) error {
 }
 
 // printOutdatedBinaries prints the outdated binaries to the standard output
-// (or another defined io.Writer).
+// (or another defined [io.Writer]).
 func (g *Gobin) printOutdatedBinaries(binInfos []model.BinaryUpgradeInfo) error {
 	sort.Slice(binInfos, func(i, j int) bool {
 		return binInfos[i].Binary.Name < binInfos[j].Binary.Name

@@ -9,6 +9,8 @@ import (
 )
 
 func TestBinaryUpgradeInfo_GetUpgradePackage(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		binaryInfo model.BinaryUpgradeInfo
 		expected   model.Package
@@ -65,6 +67,8 @@ func TestBinaryUpgradeInfo_GetUpgradePackage(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := tc.binaryInfo.GetUpgradePackage()
 			assert.Equal(t, tc.expected, result)
 		})

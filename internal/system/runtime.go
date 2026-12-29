@@ -2,6 +2,9 @@ package system
 
 import "runtime"
 
+// OSWindows is the name of the Windows operating system.
+const OSWindows = "windows"
+
 // Runtime is the interface for the runtime.
 type Runtime interface {
 	// OS returns the operating system.

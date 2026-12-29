@@ -42,7 +42,7 @@ func (r *resource) Open(ctx context.Context, resource string) error {
 		cmd = r.exec.CombinedOutput(ctx, "open", resource)
 	case "linux":
 		cmd = r.exec.CombinedOutput(ctx, "xdg-open", resource)
-	case "windows": //nolint:goconst,nolintlint
+	case OSWindows:
 		cmd = r.exec.CombinedOutput(ctx, "cmd", "/c", "start", resource)
 	default:
 		err := fmt.Errorf("unsupported platform: %s", runtimeOS)

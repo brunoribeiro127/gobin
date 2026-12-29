@@ -19,6 +19,8 @@ type mockMkdirAllCall struct {
 }
 
 func TestWorkspace(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		mockUserHomeDir          string
 		mockUserHomeDirErr       error
@@ -220,6 +222,8 @@ func TestWorkspace(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			env := mocks.NewEnvironment(t)
 			fs := mocks.NewFileSystem(t)
 			rt := mocks.NewRuntime(t)

@@ -34,12 +34,11 @@ func NewBinaryFromString(bin string) Binary {
 		extension = ""
 	}
 
-	version := "latest"
+	version := latestVersion
 	name := strings.TrimSuffix(bin, extension)
 
-	//nolint:mnd // expected version format: name@version
-	if parts := strings.Split(bin, "@"); len(parts) == 2 {
-		name, version = parts[0], strings.TrimSuffix(parts[1], extension)
+	if n, v, ok := splitNameVersion(bin); ok {
+		name, version = n, strings.TrimSuffix(v, extension)
 	}
 
 	return Binary{

@@ -52,6 +52,8 @@ type mockRemoveCall struct {
 }
 
 func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
+	t.Parallel()
+
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
 		nil,
@@ -105,10 +107,8 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 				},
 				Retract: []*modfile.Retract{
 					{
-						VersionInterval: modfile.VersionInterval{
-							Low:  "v0.0.0-20250714171936-2fc2d3f24795",
-							High: "v0.0.0-20250714171936-2fc2d3f24795",
-						},
+						Low:       "v0.0.0-20250714171936-2fc2d3f24795",
+						High:      "v0.0.0-20250714171936-2fc2d3f24795",
 						Rationale: "mock rationale",
 					},
 				},
@@ -326,10 +326,8 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 				},
 				Retract: []*modfile.Retract{
 					{
-						VersionInterval: modfile.VersionInterval{
-							Low:  "v0.1.0",
-							High: "v0.1.0",
-						},
+						Low:       "v0.1.0",
+						High:      "v0.1.0",
 						Rationale: "mock rationale",
 					},
 				},
@@ -342,6 +340,8 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			fs := systemmocks.NewFileSystem(t)
 			runtime := systemmocks.NewRuntime(t)
 			toolchain := toolchainmocks.NewToolchain(t)
@@ -397,6 +397,8 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 }
 
 func TestGoBinaryManager_GetAllBinaryInfos(t *testing.T) {
+	t.Parallel()
+
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
 		nil,
@@ -523,6 +525,8 @@ func TestGoBinaryManager_GetAllBinaryInfos(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			fs := systemmocks.NewFileSystem(t)
 			toolchain := toolchainmocks.NewToolchain(t)
 
@@ -553,6 +557,8 @@ func TestGoBinaryManager_GetAllBinaryInfos(t *testing.T) {
 }
 
 func TestGoBinaryManager_GetBinaryInfo(t *testing.T) {
+	t.Parallel()
+
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
 		nil,
@@ -729,6 +735,8 @@ func TestGoBinaryManager_GetBinaryInfo(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			fs := systemmocks.NewFileSystem(t)
 			toolchain := toolchainmocks.NewToolchain(t)
 
@@ -756,6 +764,8 @@ func TestGoBinaryManager_GetBinaryInfo(t *testing.T) {
 }
 
 func TestGoBinaryManager_GetBinaryRepository(t *testing.T) {
+	t.Parallel()
+
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
 		nil,
@@ -826,6 +836,8 @@ func TestGoBinaryManager_GetBinaryRepository(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			fs := systemmocks.NewFileSystem(t)
 			toolchain := toolchainmocks.NewToolchain(t)
 
@@ -859,6 +871,8 @@ func TestGoBinaryManager_GetBinaryRepository(t *testing.T) {
 }
 
 func TestGoBinaryManager_GetBinaryUpgradeInfo(t *testing.T) {
+	t.Parallel()
+
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
 		nil,
@@ -1051,13 +1065,11 @@ func TestGoBinaryManager_GetBinaryUpgradeInfo(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			toolchain := toolchainmocks.NewToolchain(t)
 
-			for _, call := range tc.mockGetLatestModuleVersionCalls {
-				toolchain.EXPECT().GetLatestModuleVersion(context.Background(), call.module).
-					Return(call.latestModule, call.err).
-					Once()
-			}
+			expectGetLatestModuleVersion(toolchain, tc.mockGetLatestModuleVersionCalls)
 
 			binaryManager := manager.NewGoBinaryManager(nil, nil, toolchain, nil)
 			info, upgradeErr := binaryManager.GetBinaryUpgradeInfo(
@@ -1070,6 +1082,8 @@ func TestGoBinaryManager_GetBinaryUpgradeInfo(t *testing.T) {
 }
 
 func TestGoBinaryManager_InstallPackage(t *testing.T) {
+	t.Parallel()
+
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
 		nil,
@@ -1319,6 +1333,8 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			fs := systemmocks.NewFileSystem(t)
 			rt := systemmocks.NewRuntime(t)
 			toolchain := toolchainmocks.NewToolchain(t)
@@ -1358,13 +1374,15 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 			}
 
 			binaryManager := manager.NewGoBinaryManager(fs, rt, toolchain, workspace)
-			err = binaryManager.InstallPackage(context.Background(), tc.pkg, tc.kind, tc.rebuild)
-			assert.Equal(t, tc.expectedErr, err)
+			gotErr := binaryManager.InstallPackage(context.Background(), tc.pkg, tc.kind, tc.rebuild)
+			assert.Equal(t, tc.expectedErr, gotErr)
 		})
 	}
 }
 
 func TestGoBinaryManager_MigrateBinary(t *testing.T) {
+	t.Parallel()
+
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
 		nil,
@@ -1425,6 +1443,8 @@ func TestGoBinaryManager_MigrateBinary(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			fs := systemmocks.NewFileSystem(t)
 			toolchain := toolchainmocks.NewToolchain(t)
 
@@ -1445,13 +1465,15 @@ func TestGoBinaryManager_MigrateBinary(t *testing.T) {
 			}
 
 			binaryManager := manager.NewGoBinaryManager(fs, nil, toolchain, workspace)
-			err = binaryManager.MigrateBinary(tc.path)
-			assert.Equal(t, tc.expectedErr, err)
+			gotErr := binaryManager.MigrateBinary(tc.path)
+			assert.Equal(t, tc.expectedErr, gotErr)
 		})
 	}
 }
 
 func TestGoBinaryManager_PinBinary(t *testing.T) {
+	t.Parallel()
+
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
 		nil,
@@ -1607,6 +1629,8 @@ func TestGoBinaryManager_PinBinary(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			fs := systemmocks.NewFileSystem(t)
 			toolchain := toolchainmocks.NewToolchain(t)
 
@@ -1621,13 +1645,15 @@ func TestGoBinaryManager_PinBinary(t *testing.T) {
 			}
 
 			binaryManager := manager.NewGoBinaryManager(fs, nil, toolchain, workspace)
-			err = binaryManager.PinBinary(tc.bin, tc.kind)
-			assert.Equal(t, tc.expectedErr, err)
+			gotErr := binaryManager.PinBinary(tc.bin, tc.kind)
+			assert.Equal(t, tc.expectedErr, gotErr)
 		})
 	}
 }
 
 func TestGoBinaryManager_PruneBinary(t *testing.T) {
+	t.Parallel()
+
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
 		nil,
@@ -1804,6 +1830,8 @@ func TestGoBinaryManager_PruneBinary(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			fs := systemmocks.NewFileSystem(t)
 			toolchain := toolchainmocks.NewToolchain(t)
 
@@ -1832,13 +1860,15 @@ func TestGoBinaryManager_PruneBinary(t *testing.T) {
 			}
 
 			binaryManager := manager.NewGoBinaryManager(fs, nil, toolchain, workspace)
-			err = binaryManager.PruneBinary(tc.bin)
-			assert.Equal(t, tc.expectedErr, err)
+			gotErr := binaryManager.PruneBinary(tc.bin)
+			assert.Equal(t, tc.expectedErr, gotErr)
 		})
 	}
 }
 
 func TestGoBinaryManager_UninstallBinary(t *testing.T) {
+	t.Parallel()
+
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
 		nil,
@@ -1873,6 +1903,8 @@ func TestGoBinaryManager_UninstallBinary(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			fs := systemmocks.NewFileSystem(t)
 
 			fs.EXPECT().Remove(filepath.Join(goBinPath, tc.bin.String())).
@@ -1880,14 +1912,15 @@ func TestGoBinaryManager_UninstallBinary(t *testing.T) {
 				Once()
 
 			binaryManager := manager.NewGoBinaryManager(fs, nil, nil, workspace)
-			err = binaryManager.UninstallBinary(tc.bin)
-			assert.Equal(t, tc.expectedErr, err)
+			gotErr := binaryManager.UninstallBinary(tc.bin)
+			assert.Equal(t, tc.expectedErr, gotErr)
 		})
 	}
 }
 
-//nolint:gocognit
 func TestGoBinaryManager_UpgradeBinary(t *testing.T) {
+	t.Parallel()
+
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
 		nil,
@@ -2157,6 +2190,8 @@ func TestGoBinaryManager_UpgradeBinary(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			fs := systemmocks.NewFileSystem(t)
 			rt := systemmocks.NewRuntime(t)
 			toolchain := toolchainmocks.NewToolchain(t)
@@ -2171,11 +2206,7 @@ func TestGoBinaryManager_UpgradeBinary(t *testing.T) {
 					Once()
 			}
 
-			for _, call := range tc.mockGetLatestModuleVersionCalls {
-				toolchain.EXPECT().GetLatestModuleVersion(context.Background(), call.module).
-					Return(call.latestModule, call.err).
-					Once()
-			}
+			expectGetLatestModuleVersion(toolchain, tc.mockGetLatestModuleVersionCalls)
 
 			if tc.callCreateTempDir {
 				fs.EXPECT().CreateTempDir(tempPath, tc.mockCreateTempDirPattern).
@@ -2210,14 +2241,27 @@ func TestGoBinaryManager_UpgradeBinary(t *testing.T) {
 			}
 
 			binaryManager := manager.NewGoBinaryManager(fs, rt, toolchain, workspace)
-			err = binaryManager.UpgradeBinary(
+			gotErr := binaryManager.UpgradeBinary(
 				context.Background(),
 				tc.binFullPath,
 				tc.majorUpgrade,
 				tc.rebuild,
 			)
-			assert.Equal(t, tc.expectedErr, err)
+			assert.Equal(t, tc.expectedErr, gotErr)
 		})
+	}
+}
+
+// expectGetLatestModuleVersion sets the expected calls to get the latest version
+// of a module.
+func expectGetLatestModuleVersion(
+	toolchain *toolchainmocks.Toolchain,
+	calls []mockGetLatestModuleVersionCall,
+) {
+	for _, call := range calls {
+		toolchain.EXPECT().GetLatestModuleVersion(context.Background(), call.module).
+			Return(call.latestModule, call.err).
+			Once()
 	}
 }
 

@@ -9,6 +9,8 @@ import (
 )
 
 func TestModule_GetBaseModule(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		module   model.Module
 		expected string
@@ -25,6 +27,8 @@ func TestModule_GetBaseModule(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := tc.module.GetBaseModule()
 			assert.Equal(t, tc.expected, result)
 		})
@@ -32,6 +36,8 @@ func TestModule_GetBaseModule(t *testing.T) {
 }
 
 func TestModule_IsValid(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		module   model.Module
 		expected bool
@@ -56,6 +62,8 @@ func TestModule_IsValid(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := tc.module.IsValid()
 			assert.Equal(t, tc.expected, result)
 		})
@@ -63,6 +71,8 @@ func TestModule_IsValid(t *testing.T) {
 }
 
 func TestModule_NextMajorModule(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		module   model.Module
 		expected model.Module
@@ -79,6 +89,8 @@ func TestModule_NextMajorModule(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := tc.module.NextMajorModule()
 			assert.Equal(t, tc.expected, result)
 		})
@@ -86,6 +98,8 @@ func TestModule_NextMajorModule(t *testing.T) {
 }
 
 func TestModule_String(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		module   model.Module
 		expected string
@@ -102,6 +116,8 @@ func TestModule_String(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := tc.module.String()
 			assert.Equal(t, tc.expected, result)
 		})

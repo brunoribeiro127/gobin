@@ -9,6 +9,8 @@ import (
 )
 
 func TestNewVersion(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		version  string
 		expected model.Version
@@ -37,6 +39,8 @@ func TestNewVersion(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := model.NewVersion(tc.version)
 			assert.Equal(t, tc.expected, result)
 		})
@@ -44,6 +48,8 @@ func TestNewVersion(t *testing.T) {
 }
 
 func TestVersion_Compare(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		v1       model.Version
 		v2       model.Version
@@ -88,6 +94,8 @@ func TestVersion_Compare(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := tc.v1.Compare(tc.v2)
 			assert.Equal(t, tc.expected, result)
 		})
@@ -95,6 +103,8 @@ func TestVersion_Compare(t *testing.T) {
 }
 
 func TestVersion_IsLatest(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		version  model.Version
 		expected bool
@@ -119,6 +129,8 @@ func TestVersion_IsLatest(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := tc.version.IsLatest()
 			assert.Equal(t, tc.expected, result)
 		})
@@ -126,6 +138,8 @@ func TestVersion_IsLatest(t *testing.T) {
 }
 
 func TestVersion_IsPartOf(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		version     model.Version
 		baseVersion model.Version
@@ -165,6 +179,8 @@ func TestVersion_IsPartOf(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := tc.version.IsPartOf(tc.baseVersion)
 			assert.Equal(t, tc.expected, result)
 		})
@@ -172,6 +188,8 @@ func TestVersion_IsPartOf(t *testing.T) {
 }
 
 func TestVersion_IsValid(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		version  model.Version
 		expected bool
@@ -208,6 +226,8 @@ func TestVersion_IsValid(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := tc.version.IsValid()
 			assert.Equal(t, tc.expected, result)
 		})
@@ -215,6 +235,8 @@ func TestVersion_IsValid(t *testing.T) {
 }
 
 func TestVersion_Major(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		version  model.Version
 		expected string
@@ -235,6 +257,8 @@ func TestVersion_Major(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := tc.version.Major()
 			assert.Equal(t, tc.expected, result)
 		})
@@ -242,6 +266,8 @@ func TestVersion_Major(t *testing.T) {
 }
 
 func TestVersion_MajorMinor(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		version  model.Version
 		expected string
@@ -262,6 +288,8 @@ func TestVersion_MajorMinor(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := tc.version.MajorMinor()
 			assert.Equal(t, tc.expected, result)
 		})
@@ -269,6 +297,8 @@ func TestVersion_MajorMinor(t *testing.T) {
 }
 
 func TestVersion_NextMajorVersion(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		version  model.Version
 		expected model.Version
@@ -289,6 +319,8 @@ func TestVersion_NextMajorVersion(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := tc.version.NextMajorVersion()
 			assert.Equal(t, tc.expected, result)
 		})
@@ -296,6 +328,8 @@ func TestVersion_NextMajorVersion(t *testing.T) {
 }
 
 func TestVersion_String(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		version  model.Version
 		expected string
@@ -320,6 +354,8 @@ func TestVersion_String(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := tc.version.String()
 			assert.Equal(t, tc.expected, result)
 		})

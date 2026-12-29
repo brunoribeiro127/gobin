@@ -9,6 +9,8 @@ import (
 )
 
 func TestNewBinaryFromString(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		bin      string
 		expected model.Binary
@@ -81,6 +83,8 @@ func TestNewBinaryFromString(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := model.NewBinaryFromString(tc.bin)
 			assert.Equal(t, tc.expected, result)
 		})
@@ -88,6 +92,8 @@ func TestNewBinaryFromString(t *testing.T) {
 }
 
 func TestBinary_GetPinKind(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		bin      model.Binary
 		expected model.Kind
@@ -120,6 +126,8 @@ func TestBinary_GetPinKind(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := tc.bin.GetPinKind()
 			assert.Equal(t, tc.expected, result)
 		})
@@ -127,6 +135,8 @@ func TestBinary_GetPinKind(t *testing.T) {
 }
 
 func TestBinary_GetPinnedVersion(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		bin      model.Binary
 		expected model.Version
@@ -159,6 +169,8 @@ func TestBinary_GetPinnedVersion(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := tc.bin.GetPinnedVersion()
 			assert.Equal(t, tc.expected, result)
 		})
@@ -166,6 +178,8 @@ func TestBinary_GetPinnedVersion(t *testing.T) {
 }
 
 func TestBinary_GetTargetBinName(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		bin      model.Binary
 		kind     model.Kind
@@ -205,6 +219,8 @@ func TestBinary_GetTargetBinName(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := tc.bin.GetTargetBinName(tc.kind)
 			assert.Equal(t, tc.expected, result)
 		})
@@ -212,6 +228,8 @@ func TestBinary_GetTargetBinName(t *testing.T) {
 }
 
 func TestBinary_IsPartOf(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		bin      model.Binary
 		other    model.Binary
@@ -256,6 +274,8 @@ func TestBinary_IsPartOf(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := tc.bin.IsPartOf(tc.other)
 			assert.Equal(t, tc.expected, result)
 		})
@@ -263,6 +283,8 @@ func TestBinary_IsPartOf(t *testing.T) {
 }
 
 func TestBinary_IsValid(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		bin      model.Binary
 		expected bool
@@ -283,6 +305,8 @@ func TestBinary_IsValid(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := tc.bin.IsValid()
 			assert.Equal(t, tc.expected, result)
 		})
@@ -290,6 +314,8 @@ func TestBinary_IsValid(t *testing.T) {
 }
 
 func TestBinary_String(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		bin      model.Binary
 		expected string
@@ -306,6 +332,8 @@ func TestBinary_String(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := tc.bin.String()
 			assert.Equal(t, tc.expected, result)
 		})

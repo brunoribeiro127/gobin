@@ -10,6 +10,8 @@ import (
 )
 
 func TestKind_IsValid(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		kind     model.Kind
 		expected bool
@@ -34,12 +36,16 @@ func TestKind_IsValid(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			assert.Equal(t, tc.expected, tc.kind.IsValid())
 		})
 	}
 }
 
 func TestKind_String(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		kind     model.Kind
 		expected string
@@ -60,12 +66,16 @@ func TestKind_String(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			assert.Equal(t, tc.expected, tc.kind.String())
 		})
 	}
 }
 
 func TestKind_Set(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		kind     string
 		expected model.Kind
@@ -91,6 +101,8 @@ func TestKind_Set(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			kind := model.Kind("")
 			err := kind.Set(tc.kind)
 			assert.Equal(t, tc.expected, kind)
@@ -100,6 +112,8 @@ func TestKind_Set(t *testing.T) {
 }
 
 func TestKind_Type(t *testing.T) {
+	t.Parallel()
+
 	kind := model.Kind("")
 	assert.Equal(t, "kind", kind.Type())
 }

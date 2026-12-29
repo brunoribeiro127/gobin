@@ -9,6 +9,8 @@ import (
 )
 
 func TestNewPackage(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		pkg      string
 		expected model.Package
@@ -31,6 +33,8 @@ func TestNewPackage(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := model.NewPackage(tc.pkg)
 			assert.Equal(t, tc.expected, result)
 		})
@@ -38,6 +42,8 @@ func TestNewPackage(t *testing.T) {
 }
 
 func TestPackage_GetBinaryName(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		pkg      string
 		expected string
@@ -58,6 +64,8 @@ func TestPackage_GetBinaryName(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := model.NewPackage(tc.pkg).GetBinaryName()
 			assert.Equal(t, tc.expected, result)
 		})
@@ -65,6 +73,8 @@ func TestPackage_GetBinaryName(t *testing.T) {
 }
 
 func TestPackage_IsValid(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		pkg      string
 		expected bool
@@ -89,6 +99,8 @@ func TestPackage_IsValid(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := model.NewPackage(tc.pkg).IsValid()
 			assert.Equal(t, tc.expected, result)
 		})
@@ -96,6 +108,8 @@ func TestPackage_IsValid(t *testing.T) {
 }
 
 func TestPackage_String(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		pkg      string
 		expected string
@@ -116,6 +130,8 @@ func TestPackage_String(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			result := model.NewPackage(tc.pkg).String()
 			assert.Equal(t, tc.expected, result)
 		})

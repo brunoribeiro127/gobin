@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 )
 
+// internalDirPerm gives only the owner access to the internal directories.
+const internalDirPerm = 0700
+
 // Workspace is an interface that provides methods to interact with the workspace.
 type Workspace interface {
 	// GetGoBinPath returns the Go binary path.
@@ -81,8 +84,7 @@ func (w *workspace) GetInternalTempPath() string {
 // created.
 func (w *workspace) Initialize() error {
 	for _, dir := range []string{w.internalBasePath, w.internalBinPath, w.internalTempPath} {
-		//nolint:mnd // owner only permissions
-		if err := w.fs.CreateDir(dir, 0700); err != nil {
+		if err := w.fs.CreateDir(dir, internalDirPerm); err != nil {
 			slog.Default().Error("failed to create directory", "dir", dir, "err", err)
 			return err
 		}
@@ -110,7 +112,7 @@ func (w *workspace) loadGoBinPath(homeDir string) {
 func (w *workspace) loadInternalPaths(homeDir string) {
 	var baseDir, binDir, tmpDir string
 	switch w.runtime.OS() {
-	case "windows": //nolint:goconst,nolintlint
+	case OSWindows:
 		baseDir = filepath.Join(homeDir, "AppData", "Local", "gobin")
 		binDir = filepath.Join(baseDir, "bin")
 		tmpDir = filepath.Join(baseDir, "tmp")

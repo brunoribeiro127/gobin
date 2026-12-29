@@ -13,6 +13,8 @@ import (
 )
 
 func TestFileSystem_CreateDir(t *testing.T) {
+	t.Parallel()
+
 	fs := system.NewFileSystem()
 
 	tempDir := t.TempDir()
@@ -26,6 +28,8 @@ func TestFileSystem_CreateDir(t *testing.T) {
 }
 
 func TestFileSystem_CreateTempDir(t *testing.T) {
+	t.Parallel()
+
 	fs := system.NewFileSystem()
 
 	tempDir := t.TempDir()
@@ -45,6 +49,8 @@ func TestFileSystem_CreateTempDir(t *testing.T) {
 }
 
 func TestFileSystem_IsSymlinkToDir(t *testing.T) {
+	t.Parallel()
+
 	fs := system.NewFileSystem()
 
 	tempDir := t.TempDir()
@@ -67,6 +73,8 @@ func TestFileSystem_IsSymlinkToDir(t *testing.T) {
 }
 
 func TestFileSystem_ListBinaries(t *testing.T) {
+	t.Parallel()
+
 	fs := system.NewFileSystem()
 
 	tempDir := t.TempDir()
@@ -122,6 +130,8 @@ func TestFileSystem_LocateBinaryInPath(t *testing.T) {
 }
 
 func TestFileSystem_Move(t *testing.T) {
+	t.Parallel()
+
 	fs := system.NewFileSystem()
 
 	tempDir := t.TempDir()
@@ -147,6 +157,8 @@ func TestFileSystem_Move(t *testing.T) {
 }
 
 func TestFileSystem_MoveWithSymlink(t *testing.T) {
+	t.Parallel()
+
 	fs := system.NewFileSystem()
 
 	tempDir := t.TempDir()
@@ -173,6 +185,8 @@ func TestFileSystem_MoveWithSymlink(t *testing.T) {
 }
 
 func TestFileSystem_Remove(t *testing.T) {
+	t.Parallel()
+
 	fs := system.NewFileSystem()
 
 	tempDir := t.TempDir()
@@ -197,6 +211,8 @@ func TestFileSystem_Remove(t *testing.T) {
 }
 
 func TestFileSystem_ReplaceSymlink(t *testing.T) {
+	t.Parallel()
+
 	fs := system.NewFileSystem()
 
 	tempDir := t.TempDir()
@@ -219,6 +235,8 @@ func TestFileSystem_ReplaceSymlink(t *testing.T) {
 }
 
 func TestFileSystem_GetSymlinkTarget(t *testing.T) {
+	t.Parallel()
+
 	fs := system.NewFileSystem()
 
 	tempDir := t.TempDir()

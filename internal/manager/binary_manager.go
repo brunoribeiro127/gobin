@@ -363,7 +363,7 @@ func (m *GoBinaryManager) InstallPackage(
 	}
 
 	var extension string
-	if m.runtime.OS() == "windows" {
+	if m.runtime.OS() == system.OSWindows {
 		extension = ".exe"
 	}
 	tempBinPath := filepath.Join(binTempDir, binName+extension)

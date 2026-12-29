@@ -15,12 +15,10 @@ type Package struct {
 // NewPackage creates a new package from a package version string. If the
 // package does not contain a version, it defaults to "latest".
 func NewPackage(pkg string) Package {
-	//nolint:goconst,nolintlint
-	path, version := pkg, "latest"
+	path, version := pkg, latestVersion
 
-	//nolint:mnd // expected version format: path@version
-	if parts := strings.Split(pkg, "@"); len(parts) == 2 {
-		path, version = parts[0], parts[1]
+	if p, v, ok := splitNameVersion(pkg); ok {
+		path, version = p, v
 	}
 
 	return Package{

@@ -8,6 +8,20 @@ import (
 	"golang.org/x/mod/semver"
 )
 
+// latestVersion is the version query for the latest version.
+const latestVersion = "latest"
+
+// splitNameVersion splits a "name@version" string into the name and the version.
+// It returns false if the string does not contain exactly one "@".
+func splitNameVersion(s string) (string, string, bool) {
+	name, version, found := strings.Cut(s, "@")
+	if !found || strings.Contains(version, "@") {
+		return "", "", false
+	}
+
+	return name, version, true
+}
+
 // Version represents a version.
 type Version string
 
@@ -18,7 +32,7 @@ func NewVersion(version string) Version {
 
 // NewLatestVersion creates a new version "latest".
 func NewLatestVersion() Version {
-	return NewVersion("latest")
+	return NewVersion(latestVersion)
 }
 
 // Compare compares two versions.
@@ -28,8 +42,7 @@ func (v Version) Compare(other Version) int {
 
 // IsLatest checks if the version is "latest".
 func (v Version) IsLatest() bool {
-	//nolint:goconst,nolintlint
-	return string(v) == "latest"
+	return string(v) == latestVersion
 }
 
 // IsPartOf checks if a full version is part of a base version. If base version
@@ -37,15 +50,16 @@ func (v Version) IsLatest() bool {
 // than or equal to the base version and less than the next major or major.minor
 // version. Otherwise it performs a full version comparison.
 func (v Version) IsPartOf(baseVersion Version) bool {
-	parts := strings.Split(strings.TrimPrefix(string(baseVersion), "v"), ".")
+	base := strings.TrimPrefix(string(baseVersion), "v")
+	parts := strings.Split(base, ".")
 
-	switch len(parts) {
-	case 1:
+	switch strings.Count(base, ".") {
+	case 0: // major
 		major, _ := strconv.Atoi(parts[0])
 		lower := fmt.Sprintf("v%d.0.0", major)
 		upper := fmt.Sprintf("v%d.0.0", major+1)
 		return semver.Compare(string(v), lower) >= 0 && semver.Compare(string(v), upper) < 0
-	case 2: //nolint:mnd // expected version format: major.minor
+	case 1: // major.minor
 		major, _ := strconv.Atoi(parts[0])
 		minor, _ := strconv.Atoi(parts[1])
 		lower := fmt.Sprintf("v%d.%d.0", major, minor)
