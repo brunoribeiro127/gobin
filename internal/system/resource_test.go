@@ -1,7 +1,6 @@
 package system_test
 
 import (
-	"context"
 	"errors"
 	"testing"
 
@@ -73,7 +72,7 @@ func TestResource_Open(t *testing.T) {
 
 			if tc.callCmd {
 				exec.EXPECT().CombinedOutput(
-					context.Background(),
+					t.Context(),
 					tc.mockCmdName,
 					append(tc.mockCmdArgs, tc.resource),
 				).Return(execCmd).Once()
@@ -82,7 +81,7 @@ func TestResource_Open(t *testing.T) {
 			}
 
 			resource := system.NewResource(exec, runtime)
-			err := resource.Open(context.Background(), tc.resource)
+			err := resource.Open(t.Context(), tc.resource)
 			if tc.expectedErr != nil {
 				assert.EqualError(t, err, tc.expectedErr.Error())
 			} else {

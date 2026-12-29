@@ -3,7 +3,6 @@ package e2e_test
 import (
 	"bytes"
 	"compress/gzip"
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -27,6 +26,9 @@ const (
 	toolPackage = "example.com/tool/cmd/tool"
 	// otherPackage is a package with a single version.
 	otherPackage = "example.com/other"
+	// movedPackage is a package from a module that moves to example.com/after in
+	// v1.1.0.
+	movedPackage = "example.com/before/cmd/moved"
 	// oldPackage is a package from a deprecated module. Version v1.0.0 is
 	// retracted by v1.1.0.
 	oldPackage = "example.com/old"
@@ -60,13 +62,18 @@ func newSuite(t *testing.T) *suite {
 	publish(t, proxyDir, "example.com/tool/v2", "v2.0.0", "cmd/tool")
 	publish(t, proxyDir, "example.com/other", "v1.0.0", ".")
 	publish(t, proxyDir, "example.com/old", "v1.0.0", ".")
-	publishWithGoMod(t, proxyDir, "example.com/old", "v1.1.0", ".", `// Deprecated: use example.com/tool instead.
+	publishWithGoMod(t, proxyDir, "example.com/old", "v1.1.0", `// Deprecated: use example.com/tool instead.
 module example.com/old
 
 go 1.21
 
 retract v1.0.0 // loses data
-`)
+`, ".")
+
+	publish(t, proxyDir, "example.com/before", "v1.0.0", "cmd/moved")
+	publishWithGoMod(t, proxyDir, "example.com/before", "v1.1.0", "module example.com/after\n\ngo 1.21\n", "cmd/moved")
+	publish(t, proxyDir, "example.com/after", "v1.1.0", "cmd/moved")
+	publish(t, proxyDir, "example.com/after", "v1.2.0", "cmd/moved")
 
 	// A real proxy is an HTTP server too, so missing modules give the same errors.
 	proxy := httptest.NewServer(http.FileServer(http.Dir(proxyDir)))
@@ -240,23 +247,31 @@ func (e *environment) env() []string {
 	return env
 }
 
-// publish adds a module version to the proxy. The module has one command, in
-// the given directory, that prints the module version.
-func publish(t *testing.T, proxyDir, modulePath, version, commandDir string) {
+// publish adds a module version to the proxy. The module has a command in each
+// of the given directories, which prints the module version.
+func publish(t *testing.T, proxyDir, modulePath, version string, commandDirs ...string) {
 	t.Helper()
 
-	publishWithGoMod(t, proxyDir, modulePath, version, commandDir, fmt.Sprintf("module %s\n\ngo 1.21\n", modulePath))
+	publishWithGoMod(
+		t,
+		proxyDir,
+		modulePath,
+		version,
+		fmt.Sprintf("module %s\n\ngo 1.21\n", modulePath),
+		commandDirs...)
 }
 
 // publishWithGoMod is like publish, with the given go.mod content.
-func publishWithGoMod(t *testing.T, proxyDir, modulePath, version, commandDir, goMod string) {
+func publishWithGoMod(t *testing.T, proxyDir, modulePath, version, goMod string, commandDirs ...string) {
 	t.Helper()
 
 	source := fmt.Sprintf("package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(%q) }\n", version)
 
 	moduleDir := t.TempDir()
 	writeFile(t, filepath.Join(moduleDir, "go.mod"), goMod)
-	writeFile(t, filepath.Join(moduleDir, commandDir, "main.go"), source)
+	for _, dir := range commandDirs {
+		writeFile(t, filepath.Join(moduleDir, dir, "main.go"), source)
+	}
 
 	var archive bytes.Buffer
 	err := zip.CreateFromDir(&archive, module.Version{Path: modulePath, Version: version}, moduleDir)
@@ -324,7 +339,7 @@ func writeFile(t *testing.T, path, content string) {
 func goCommand(t *testing.T, args ...string) string {
 	t.Helper()
 
-	output, err := exec.CommandContext(context.Background(), "go", args...).CombinedOutput()
+	output, err := exec.CommandContext(t.Context(), "go", args...).CombinedOutput()
 	require.NoError(t, err, string(output))
 
 	return strings.TrimSpace(string(output))
@@ -358,4 +373,15 @@ func exe(name string) string {
 // stripColors removes the color codes from a command output.
 func stripColors(s string) string {
 	return regexp.MustCompile(`\x1b\[\d+m`).ReplaceAllString(s, "")
+}
+
+// installLocal builds a module from the working directory into the Go binary
+// directory. The binary is named after the last element of the module path.
+func installLocal(t *testing.T, e *environment, modulePath string) {
+	t.Helper()
+
+	writeFile(t, filepath.Join(e.work, "go.mod"), "module "+modulePath+"\n\ngo 1.21\n")
+	writeFile(t, filepath.Join(e.work, "main.go"), "package main\n\nfunc main() {}\n")
+	res := e.exec(t, "go", "install", ".")
+	require.Zero(t, res.exitCode, res.stderr)
 }

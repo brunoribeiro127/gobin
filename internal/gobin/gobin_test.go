@@ -2,7 +2,6 @@ package gobin_test
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"io"
 	"os"
@@ -352,13 +351,13 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 				Once()
 
 			for _, call := range tc.mockDiagnoseBinaryCalls {
-				binaryManager.EXPECT().DiagnoseBinary(context.Background(), call.bin).
+				binaryManager.EXPECT().DiagnoseBinary(t.Context(), call.bin).
 					Return(call.info, call.err).
 					Once()
 			}
 
 			gobin := gobin.NewGobin(binaryManager, fs, nil, &stdErr, tc.stdOut, workspace)
-			diagErr := gobin.DiagnoseBinaries(context.Background(), tc.parallelism)
+			diagErr := gobin.DiagnoseBinaries(t.Context(), tc.parallelism)
 			assert.Equal(t, tc.expectedErr, diagErr)
 			assert.Equal(t, tc.expectedStdErr, stdErr.String())
 
@@ -412,13 +411,13 @@ func TestGobin_InstallPackages(t *testing.T) {
 			binaryManager := managermocks.NewBinaryManager(t)
 
 			for _, pkg := range tc.packages {
-				binaryManager.EXPECT().InstallPackage(context.Background(), pkg, tc.kind, tc.rebuild).
+				binaryManager.EXPECT().InstallPackage(t.Context(), pkg, tc.kind, tc.rebuild).
 					Return(tc.expectedErr).
 					Once()
 			}
 
 			gobin := gobin.NewGobin(binaryManager, nil, nil, nil, nil, nil)
-			err := gobin.InstallPackages(context.Background(), tc.parallelism, tc.kind, tc.rebuild, tc.packages...)
+			err := gobin.InstallPackages(t.Context(), tc.parallelism, tc.kind, tc.rebuild, tc.packages...)
 			assert.Equal(t, tc.expectedErr, err)
 		})
 	}
@@ -959,14 +958,14 @@ mockproj2 → example.com/mockorg/mockproj2 @ ` + "\033[31m" + `v1.1.0 ` + "\033
 
 			for _, call := range tc.mockGetBinaryUpgradeInfoCalls {
 				binaryManager.EXPECT().GetBinaryUpgradeInfo(
-					context.Background(),
+					t.Context(),
 					call.info,
 					tc.checkMajor,
 				).Return(call.upgradeInfo, call.err).Once()
 			}
 
 			gobin := gobin.NewGobin(binaryManager, nil, nil, nil, tc.stdOut, nil)
-			err := gobin.ListOutdatedBinaries(context.Background(), tc.checkMajor, tc.parallelism)
+			err := gobin.ListOutdatedBinaries(t.Context(), tc.checkMajor, tc.parallelism)
 			assert.Equal(t, tc.expectedErr, err)
 
 			bytes, err := io.ReadAll(tc.stdOut)
@@ -1585,18 +1584,18 @@ func TestGobin_ShowBinaryRepository(t *testing.T) {
 			resource := systemmocks.NewResource(t)
 			binaryManager := managermocks.NewBinaryManager(t)
 
-			binaryManager.EXPECT().GetBinaryRepository(context.Background(), tc.binary).
+			binaryManager.EXPECT().GetBinaryRepository(t.Context(), tc.binary).
 				Return(tc.mockGetBinaryRepository, tc.mockGetBinaryRepositoryErr).
 				Once()
 
 			if tc.callOpen {
-				resource.EXPECT().Open(context.Background(), tc.mockGetBinaryRepository).
+				resource.EXPECT().Open(t.Context(), tc.mockGetBinaryRepository).
 					Return(tc.mockOpenErr).
 					Once()
 			}
 
 			gobin := gobin.NewGobin(binaryManager, nil, resource, &stdErr, &stdOut, nil)
-			err := gobin.ShowBinaryRepository(context.Background(), tc.binary, tc.open)
+			err := gobin.ShowBinaryRepository(t.Context(), tc.binary, tc.open)
 			assert.Equal(t, tc.expectedErr, err)
 			assert.Equal(t, tc.expectedStdErr, stdErr.String())
 			assert.Equal(t, tc.expectedStdOut, stdOut.String())
@@ -1774,7 +1773,7 @@ func TestGobin_UpgradeBinaries(t *testing.T) {
 
 			for _, call := range tc.mockUpgradeBinaryCalls {
 				binaryManager.EXPECT().UpgradeBinary(
-					context.Background(),
+					t.Context(),
 					call.path,
 					tc.majorUpgrade,
 					tc.rebuild,
@@ -1783,7 +1782,7 @@ func TestGobin_UpgradeBinaries(t *testing.T) {
 
 			gobin := gobin.NewGobin(binaryManager, fs, nil, &stdErr, nil, workspace)
 			upgradeErr := gobin.UpgradeBinaries(
-				context.Background(),
+				t.Context(),
 				tc.majorUpgrade,
 				tc.rebuild,
 				tc.parallelism,

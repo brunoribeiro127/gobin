@@ -6,335 +6,126 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/mod/modfile"
-	"golang.org/x/mod/semver"
 
 	"github.com/brunoribeiro127/gobin/internal/manager"
 	"github.com/brunoribeiro127/gobin/internal/model"
 	"github.com/brunoribeiro127/gobin/internal/system"
 	systemmocks "github.com/brunoribeiro127/gobin/internal/system/mocks"
 	"github.com/brunoribeiro127/gobin/internal/toolchain"
-	toolchainmocks "github.com/brunoribeiro127/gobin/internal/toolchain/mocks"
 )
 
-type mockGetBuildInfoCall struct {
-	path string
-	info *buildinfo.BuildInfo
-	err  error
-}
+const (
+	projModule  = "example.com/org/proj"
+	projPackage = projModule + "/cmd/proj"
+	// movedPackage is from a module that is now example.com/after.
+	movedPackage = "example.com/before/cmd/moved"
+)
 
-type mockGetLatestModuleVersionCall struct {
-	module       model.Module
-	latestModule model.Module
-	err          error
-}
-
-type mockGetSymlinkTargetCall struct {
-	path   string
-	target string
-	err    error
-}
-
-type mockListBinariesCall struct {
-	path     string
-	binaries []string
-	err      error
-}
-
-type mockRemoveCall struct {
-	bin string
-	err error
-}
+var (
+	errToolchain  = errors.New("toolchain failed")
+	errFileSystem = errors.New("file system failed")
+)
 
 func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 	t.Parallel()
 
-	workspace, err := system.NewWorkspace(
-		system.NewEnvironment(),
-		nil,
-		system.NewRuntime(),
-	)
-	require.NoError(t, err)
+	const pseudoVersion = "v0.0.0-20250714171936-2fc2d3f24795"
 
-	intBinPath := workspace.GetInternalBinPath()
+	type versions = struct{ Actual, Expected string }
+
+	paths := []string{"/go/bin/proj", "/usr/local/bin/proj"}
+	vulns := []model.Vulnerability{{ID: "GO-2025-3770", URL: "https://pkg.go.dev/vuln/GO-2025-3770"}}
 
 	cases := map[string]struct {
-		path                   string
-		mockGetBuildInfo       *buildinfo.BuildInfo
-		mockGetBuildInfoErr    error
-		callRuntimePlatform    bool
-		mockRuntimePlatform    string
-		callRuntimeVersion     bool
-		mockRuntimeVersion     string
-		callLocateBinaryInPath bool
-		mockLocateBinaryInPath []string
-		callIsSymlinkToDir     bool
-		mockIsSymlinkToDir     bool
-		mockIsSymlinkToDirErr  error
-		callGetModuleFile      bool
-		mockGetModuleFile      *modfile.File
-		mockGetModuleFileErr   error
-		callVulnCheck          bool
-		mockVulnCheckVulns     []model.Vulnerability
-		mockVulnCheckErr       error
-		expectedDiagnostic     model.BinaryDiagnostic
-		expectedHasIssues      bool
-		expectedErr            error
+		prepare           func(f *fixture)
+		expected          model.BinaryDiagnostic
+		expectedHasIssues bool
+		expectedErr       error
 	}{
+		"success-no-issues": {
+			prepare: func(f *fixture) {
+				f.addManaged("proj@v1.0.0")
+				require.NoError(f.t, os.Symlink(f.managedPath("proj@v1.0.0"), f.linkPath("proj")))
+				f.fs.locations = paths[:1]
+			},
+			expected: model.BinaryDiagnostic{
+				Name:      exe("proj"),
+				GoVersion: versions{"go1.27.0", "go1.27.0"},
+				Platform:  versions{"linux/amd64", "linux/amd64"},
+			},
+		},
 		"success-has-issues": {
-			path:                   filepath.Join(workspace.GetGoBinPath(), "mockproj"),
-			mockGetBuildInfo:       getBuildInfo("mockproj", "v0.0.0-20250714171936-2fc2d3f24795"),
-			callRuntimePlatform:    true,
-			mockRuntimePlatform:    "linux/amd64",
-			callRuntimeVersion:     true,
-			mockRuntimeVersion:     "go1.23.11",
-			callLocateBinaryInPath: true,
-			mockLocateBinaryInPath: []string{
-				filepath.Join(workspace.GetGoBinPath(), "mockproj"),
-				"/usr/local/bin/mockproj",
+			prepare: func(f *fixture) {
+				f.addUnmanaged("proj", projPackage, pseudoVersion)
+				f.fs.locations = paths
+				f.toolchain.settings = []debug.BuildSetting{
+					{Key: "GOOS", Value: "darwin"},
+					{Key: "GOARCH", Value: "arm64"},
+				}
+				f.toolchain.vulns = vulns
+				f.toolchain.moduleFile = &modfile.File{
+					Module:  &modfile.Module{Deprecated: "deprecated"},
+					Retract: []*modfile.Retract{{Low: pseudoVersion, High: pseudoVersion, Rationale: "retracted"}},
+				}
 			},
-			callIsSymlinkToDir: true,
-			mockIsSymlinkToDir: false,
-			callGetModuleFile:  true,
-			mockGetModuleFile: &modfile.File{
-				Module: &modfile.Module{
-					Deprecated: "mock deprecated",
-				},
-				Retract: []*modfile.Retract{
-					{
-						Low:       "v0.0.0-20250714171936-2fc2d3f24795",
-						High:      "v0.0.0-20250714171936-2fc2d3f24795",
-						Rationale: "mock rationale",
-					},
-				},
-			},
-			callVulnCheck: true,
-			mockVulnCheckVulns: []model.Vulnerability{
-				{ID: "GO-2025-3770", URL: "https://pkg.go.dev/vuln/GO-2025-3770"},
-			},
-			expectedDiagnostic: model.BinaryDiagnostic{
-				Name:      "mockproj",
-				NotInPath: false,
-				DuplicatesInPath: []string{
-					filepath.Join(workspace.GetGoBinPath(), "mockproj"),
-					"/usr/local/bin/mockproj",
-				},
-				GoVersion: struct {
-					Actual   string
-					Expected string
-				}{
-					Actual:   "go1.24.5",
-					Expected: "go1.23.11",
-				},
-				Platform: struct {
-					Actual   string
-					Expected string
-				}{
-					Actual:   "darwin/arm64",
-					Expected: "linux/amd64",
-				},
-				IsNotManaged:          true,
-				IsPseudoVersion:       true,
-				NotBuiltWithGoModules: false,
-				IsOrphaned:            false,
-				Retracted:             "mock rationale",
-				Deprecated:            "mock deprecated",
-				Vulnerabilities: []model.Vulnerability{
-					{ID: "GO-2025-3770", URL: "https://pkg.go.dev/vuln/GO-2025-3770"},
-				},
+			expected: model.BinaryDiagnostic{
+				Name:             exe("proj"),
+				DuplicatesInPath: paths,
+				IsNotManaged:     true,
+				IsPseudoVersion:  true,
+				GoVersion:        versions{"go1.27.0", "go1.27.0"},
+				Platform:         versions{"darwin/arm64", "linux/amd64"},
+				Retracted:        "retracted",
+				Deprecated:       "deprecated",
+				Vulnerabilities:  vulns,
 			},
 			expectedHasIssues: true,
 		},
-		"success-orphaned": {
-			path: filepath.Join(workspace.GetGoBinPath(), "mockproj"),
-			mockGetBuildInfo: func() *buildinfo.BuildInfo {
-				info := getBuildInfo("mockproj", "v0.0.0-20250714171936-2fc2d3f24795")
-				info.Main.Sum = ""
-				return info
-			}(),
-			callRuntimePlatform:    true,
-			mockRuntimePlatform:    "linux/amd64",
-			callLocateBinaryInPath: true,
-			mockLocateBinaryInPath: []string{
-				filepath.Join(workspace.GetGoBinPath(), "mockproj"),
-				"/usr/local/bin/mockproj",
+		"success-local-build": {
+			prepare: func(f *fixture) {
+				f.writeFile(f.linkPath("proj"), binaryContent(projPackage, "(devel)", ""))
 			},
-			callIsSymlinkToDir: true,
-			mockIsSymlinkToDir: false,
-			callRuntimeVersion: true,
-			mockRuntimeVersion: "go1.23.11",
-			callVulnCheck:      true,
-			mockVulnCheckVulns: []model.Vulnerability{
-				{ID: "GO-2025-3770", URL: "https://pkg.go.dev/vuln/GO-2025-3770"},
-			},
-			expectedDiagnostic: model.BinaryDiagnostic{
-				Name:      "mockproj",
-				NotInPath: false,
-				DuplicatesInPath: []string{
-					filepath.Join(workspace.GetGoBinPath(), "mockproj"),
-					"/usr/local/bin/mockproj",
-				},
-				GoVersion: struct {
-					Actual   string
-					Expected string
-				}{
-					Actual:   "go1.24.5",
-					Expected: "go1.23.11",
-				},
-				Platform: struct {
-					Actual   string
-					Expected string
-				}{
-					Actual:   "darwin/arm64",
-					Expected: "linux/amd64",
-				},
-				IsNotManaged:          true,
-				IsPseudoVersion:       true,
-				NotBuiltWithGoModules: false,
-				IsOrphaned:            true,
-				Retracted:             "",
-				Deprecated:            "",
-				Vulnerabilities: []model.Vulnerability{
-					{ID: "GO-2025-3770", URL: "https://pkg.go.dev/vuln/GO-2025-3770"},
-				},
+			expected: model.BinaryDiagnostic{
+				Name:         exe("proj"),
+				NotInPath:    true,
+				IsNotManaged: true,
+				IsOrphaned:   true,
+				GoVersion:    versions{"go1.27.0", "go1.27.0"},
+				Platform:     versions{"linux/amd64", "linux/amd64"},
 			},
 			expectedHasIssues: true,
 		},
 		"success-built-without-go-modules": {
-			path:                filepath.Join(workspace.GetGoBinPath(), "mockproj"),
-			mockGetBuildInfoErr: toolchain.ErrBinaryBuiltWithoutGoModules,
-			expectedDiagnostic: model.BinaryDiagnostic{
-				Name:             "mockproj",
-				NotInPath:        false,
-				DuplicatesInPath: nil,
-				GoVersion: struct {
-					Actual   string
-					Expected string
-				}{
-					Actual:   "",
-					Expected: "",
-				},
-				Platform: struct {
-					Actual   string
-					Expected string
-				}{
-					Actual:   "",
-					Expected: "",
-				},
-				IsNotManaged:          false,
-				IsPseudoVersion:       false,
-				NotBuiltWithGoModules: true,
-				IsOrphaned:            false,
-				Retracted:             "",
-				Deprecated:            "",
-				Vulnerabilities:       nil,
-			},
+			prepare:           func(f *fixture) { f.writeFile(f.linkPath("proj"), "MZ") },
+			expected:          model.BinaryDiagnostic{Name: exe("proj"), NotBuiltWithGoModules: true},
 			expectedHasIssues: true,
 		},
-		"success-no-issues": {
-			path:                   filepath.Join(workspace.GetGoBinPath(), "mockproj"),
-			mockGetBuildInfo:       getBuildInfo("mockproj", "v0.1.0"),
-			callRuntimePlatform:    true,
-			mockRuntimePlatform:    "darwin/arm64",
-			callLocateBinaryInPath: true,
-			mockLocateBinaryInPath: []string{
-				filepath.Join(workspace.GetGoBinPath(), "mockproj"),
-			},
-			callIsSymlinkToDir: true,
-			mockIsSymlinkToDir: true,
-			callRuntimeVersion: true,
-			mockRuntimeVersion: "go1.24.5",
-			callGetModuleFile:  true,
-			mockGetModuleFile: &modfile.File{
-				Module: &modfile.Module{},
-			},
-			callVulnCheck:      true,
-			mockVulnCheckVulns: []model.Vulnerability{},
-			expectedDiagnostic: model.BinaryDiagnostic{
-				Name:             "mockproj",
-				NotInPath:        false,
-				DuplicatesInPath: nil,
-				GoVersion: struct {
-					Actual   string
-					Expected string
-				}{
-					Actual:   "go1.24.5",
-					Expected: "go1.24.5",
-				},
-				Platform: struct {
-					Actual   string
-					Expected string
-				}{
-					Actual:   "darwin/arm64",
-					Expected: "darwin/arm64",
-				},
-				IsNotManaged:          false,
-				IsPseudoVersion:       false,
-				NotBuiltWithGoModules: false,
-				IsOrphaned:            false,
-				Retracted:             "",
-				Deprecated:            "",
-				Vulnerabilities:       []model.Vulnerability{},
-			},
+		"error-not-found": {
+			prepare:     func(*fixture) {},
+			expectedErr: toolchain.ErrBinaryNotFound,
 		},
-		"error-get-build-info": {
-			path:                filepath.Join(workspace.GetGoBinPath(), "mockproj"),
-			mockGetBuildInfoErr: errors.New("unexpected error"),
-			expectedErr:         errors.New("unexpected error"),
+		"error-module-file": {
+			prepare: func(f *fixture) {
+				f.addUnmanaged("proj", projPackage, "v1.0.0")
+				f.toolchain.moduleErr = errToolchain
+			},
+			expectedErr: errToolchain,
 		},
-		"error-get-module-file": {
-			path:                   filepath.Join(workspace.GetGoBinPath(), "mockproj"),
-			mockGetBuildInfo:       getBuildInfo("mockproj", "v0.1.0"),
-			callRuntimePlatform:    true,
-			mockRuntimePlatform:    "linux/amd64",
-			callLocateBinaryInPath: true,
-			mockLocateBinaryInPath: []string{
-				filepath.Join(workspace.GetGoBinPath(), "mockproj"),
-				"/usr/local/bin/mockproj",
+		"error-vulnerabilities": {
+			prepare: func(f *fixture) {
+				f.addUnmanaged("proj", projPackage, "v1.0.0")
+				f.toolchain.vulnErr = errToolchain
 			},
-			callIsSymlinkToDir:   true,
-			mockIsSymlinkToDir:   false,
-			callRuntimeVersion:   true,
-			mockRuntimeVersion:   "go1.23.11",
-			callGetModuleFile:    true,
-			mockGetModuleFileErr: errors.New("unexpected error"),
-			expectedErr:          errors.New("unexpected error"),
-		},
-		"error-vuln-check": {
-			path:                   filepath.Join(workspace.GetGoBinPath(), "mockproj"),
-			mockGetBuildInfo:       getBuildInfo("mockproj", "v0.1.0"),
-			callRuntimePlatform:    true,
-			mockRuntimePlatform:    "linux/amd64",
-			callLocateBinaryInPath: true,
-			mockLocateBinaryInPath: []string{
-				filepath.Join(workspace.GetGoBinPath(), "mockproj"),
-				"/usr/local/bin/mockproj",
-			},
-			callIsSymlinkToDir: true,
-			mockIsSymlinkToDir: false,
-			callRuntimeVersion: true,
-			mockRuntimeVersion: "go1.23.11",
-			callGetModuleFile:  true,
-			mockGetModuleFile: &modfile.File{
-				Module: &modfile.Module{
-					Deprecated: "mock deprecated",
-				},
-				Retract: []*modfile.Retract{
-					{
-						Low:       "v0.1.0",
-						High:      "v0.1.0",
-						Rationale: "mock rationale",
-					},
-				},
-			},
-			callVulnCheck:    true,
-			mockVulnCheckErr: errors.New("unexpected error"),
-			expectedErr:      errors.New("unexpected error"),
+			expectedErr: errToolchain,
 		},
 	}
 
@@ -342,56 +133,14 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			fs := systemmocks.NewFileSystem(t)
-			runtime := systemmocks.NewRuntime(t)
-			toolchain := toolchainmocks.NewToolchain(t)
+			f := newFixture(t)
+			f.toolchain.settings = []debug.BuildSetting{{Key: "GOOS", Value: "linux"}, {Key: "GOARCH", Value: "amd64"}}
+			tc.prepare(f)
 
-			toolchain.EXPECT().GetBuildInfo(tc.path).
-				Return(tc.mockGetBuildInfo, tc.mockGetBuildInfoErr).
-				Once()
-
-			if tc.callRuntimePlatform {
-				runtime.EXPECT().Platform().
-					Return(tc.mockRuntimePlatform).
-					Once()
-			}
-
-			if tc.callRuntimeVersion {
-				runtime.EXPECT().Version().
-					Return(tc.mockRuntimeVersion).
-					Once()
-			}
-
-			if tc.callLocateBinaryInPath {
-				fs.EXPECT().LocateBinaryInPath(filepath.Base(tc.path)).
-					Return(tc.mockLocateBinaryInPath).
-					Once()
-			}
-
-			if tc.callIsSymlinkToDir {
-				fs.EXPECT().IsSymlinkToDir(tc.path, intBinPath).
-					Return(tc.mockIsSymlinkToDir, tc.mockIsSymlinkToDirErr).
-					Once()
-			}
-
-			if tc.callGetModuleFile {
-				toolchain.EXPECT().GetModuleFile(
-					context.Background(),
-					model.NewLatestModule(tc.mockGetBuildInfo.Main.Path),
-				).Return(tc.mockGetModuleFile, tc.mockGetModuleFileErr).Once()
-			}
-
-			if tc.callVulnCheck {
-				toolchain.EXPECT().VulnCheck(context.Background(), tc.path).
-					Return(tc.mockVulnCheckVulns, tc.mockVulnCheckErr).
-					Once()
-			}
-
-			binaryManager := manager.NewGoBinaryManager(fs, runtime, toolchain, workspace)
-			diagnostic, diagErr := binaryManager.DiagnoseBinary(context.Background(), tc.path)
-			assert.Equal(t, tc.expectedDiagnostic, diagnostic)
+			diagnostic, err := f.manager.DiagnoseBinary(t.Context(), f.linkPath("proj"))
+			require.ErrorIs(t, err, tc.expectedErr)
+			assert.Equal(t, tc.expected, diagnostic)
 			assert.Equal(t, tc.expectedHasIssues, diagnostic.HasIssues())
-			assert.Equal(t, tc.expectedErr, diagErr)
 		})
 	}
 }
@@ -399,127 +148,37 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 func TestGoBinaryManager_GetAllBinaryInfos(t *testing.T) {
 	t.Parallel()
 
-	workspace, err := system.NewWorkspace(
-		system.NewEnvironment(),
-		nil,
-		system.NewRuntime(),
-	)
-	require.NoError(t, err)
-
-	goBinPath := workspace.GetGoBinPath()
-	intBinPath := workspace.GetInternalBinPath()
+	type binaryState struct{ isManaged, isPinned bool }
 
 	cases := map[string]struct {
-		managed                   bool
-		mockListBinariesCalls     []mockListBinariesCall
-		mockGetBuildInfoCalls     []mockGetBuildInfoCall
-		mockGetSymlinkTargetCalls []mockGetSymlinkTargetCall
-		expectedInfos             []model.BinaryInfo
-		expectedErr               error
+		managed     bool
+		prepare     func(f *fixture)
+		expected    map[string]binaryState
+		expectedErr require.ErrorAssertionFunc
 	}{
-		"success-go-bin-path-binaries": {
-			managed: false,
-			mockListBinariesCalls: []mockListBinariesCall{
-				{
-					path:     goBinPath,
-					binaries: []string{filepath.Join(goBinPath, "bin1"), filepath.Join(goBinPath, "bin2")},
-				},
+		"success-go-bin-path": {
+			expected: map[string]binaryState{
+				"proj":    {isManaged: true},
+				"proj-v1": {isManaged: true},
+				"tool":    {},
 			},
-			mockGetBuildInfoCalls: []mockGetBuildInfoCall{
-				{path: filepath.Join(goBinPath, "bin1"), info: getBuildInfo("bin1", "v0.1.0")},
-				{path: filepath.Join(goBinPath, "bin2"), info: getBuildInfo("bin2", "v0.1.0")},
-			},
-			mockGetSymlinkTargetCalls: []mockGetSymlinkTargetCall{
-				{path: filepath.Join(goBinPath, "bin1"), target: filepath.Join(intBinPath, "bin1@v0.1.0")},
-				{path: filepath.Join(goBinPath, "bin2"), err: os.ErrNotExist},
-			},
-			expectedInfos: []model.BinaryInfo{
-				getBinaryInfo(workspace, "bin1", "v0.1.0", false, true, false),
-				getBinaryInfo(workspace, "bin2", "v0.1.0", false, false, false),
-			},
+			expectedErr: require.NoError,
 		},
-		"success-internal-bin-path-binaries": {
+		"success-managed": {
 			managed: true,
-			mockListBinariesCalls: []mockListBinariesCall{
-				{
-					path: intBinPath,
-					binaries: []string{
-						filepath.Join(intBinPath, "bin1@v0.1.0"),
-						filepath.Join(intBinPath, "bin2@v0.1.0"),
-					},
-				},
-				{
-					path: goBinPath,
-					binaries: []string{
-						filepath.Join(goBinPath, "bin1"),
-						filepath.Join(goBinPath, "bin2"),
-					},
-				},
-				{
-					path: goBinPath,
-					binaries: []string{
-						filepath.Join(goBinPath, "bin1"),
-						filepath.Join(goBinPath, "bin2"),
-					},
-				},
+			expected: map[string]binaryState{
+				"proj@v1.0.0": {isManaged: true, isPinned: true},
+				"proj@v1.1.0": {isManaged: true, isPinned: true},
+				"proj@v1.2.0": {isManaged: true},
 			},
-			mockGetBuildInfoCalls: []mockGetBuildInfoCall{
-				{
-					path: filepath.Join(intBinPath, "bin1@v0.1.0"),
-					info: getBuildInfo("bin1", "v0.1.0"),
-				},
-				{
-					path: filepath.Join(intBinPath, "bin2@v0.1.0"),
-					info: getBuildInfo("bin2", "v0.1.0"),
-				},
-			},
-			mockGetSymlinkTargetCalls: []mockGetSymlinkTargetCall{
-				{path: filepath.Join(intBinPath, "bin1@v0.1.0"), err: os.ErrNotExist},
-				{path: filepath.Join(intBinPath, "bin2@v0.1.0"), err: os.ErrNotExist},
-				{path: filepath.Join(goBinPath, "bin1"), err: os.ErrNotExist},
-				{path: filepath.Join(goBinPath, "bin2"), target: filepath.Join(intBinPath, "bin2@v0.1.0")},
-				{path: filepath.Join(goBinPath, "bin1"), err: os.ErrNotExist},
-				{path: filepath.Join(goBinPath, "bin2"), target: filepath.Join(intBinPath, "bin2@v0.1.0")},
-			},
-			expectedInfos: []model.BinaryInfo{
-				getBinaryInfo(workspace, "bin1", "v0.1.0", true, true, false),
-				getBinaryInfo(workspace, "bin2", "v0.1.0", true, true, true),
-			},
+			expectedErr: require.NoError,
 		},
-		"success-skip-get-binary-info-error": {
-			managed: false,
-			mockListBinariesCalls: []mockListBinariesCall{
-				{
-					path:     goBinPath,
-					binaries: []string{filepath.Join(goBinPath, "bin1"), filepath.Join(goBinPath, "bin2")},
-				},
+		"error-missing-go-bin-path": {
+			prepare: func(f *fixture) {
+				require.NoError(f.t, os.RemoveAll(f.workspace.GetGoBinPath()))
 			},
-			mockGetBuildInfoCalls: []mockGetBuildInfoCall{
-				{
-					path: filepath.Join(goBinPath, "bin1"),
-					info: getBuildInfo("bin1", "v0.1.0"),
-				},
-				{
-					path: filepath.Join(goBinPath, "bin2"),
-					err:  toolchain.ErrBinaryBuiltWithoutGoModules,
-				},
-			},
-			mockGetSymlinkTargetCalls: []mockGetSymlinkTargetCall{
-				{path: filepath.Join(goBinPath, "bin1"), target: filepath.Join(intBinPath, "bin1@v0.1.0")},
-			},
-			expectedInfos: []model.BinaryInfo{
-				getBinaryInfo(workspace, "bin1", "v0.1.0", false, true, false),
-			},
-		},
-		"error-list-binaries": {
-			managed: false,
-			mockListBinariesCalls: []mockListBinariesCall{
-				{
-					path: goBinPath,
-					err:  os.ErrNotExist,
-				},
-			},
-			expectedErr: os.ErrNotExist,
+			expected:    map[string]binaryState{},
+			expectedErr: isError(os.ErrNotExist),
 		},
 	}
 
@@ -527,31 +186,25 @@ func TestGoBinaryManager_GetAllBinaryInfos(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			fs := systemmocks.NewFileSystem(t)
-			toolchain := toolchainmocks.NewToolchain(t)
-
-			for _, call := range tc.mockListBinariesCalls {
-				fs.EXPECT().ListBinaries(call.path).
-					Return(call.binaries, call.err).
-					Once()
+			f := newFixture(t)
+			f.install(projPackage+"@v1.0.0", model.KindMajor)
+			f.install(projPackage+"@v1.1.0", model.KindLatest)
+			f.addManaged("proj@v1.2.0")
+			f.addUnmanaged("tool", "example.com/tool", "v1.0.0")
+			f.writeFile(f.linkPath("not-go"), "MZ")
+			if tc.prepare != nil {
+				tc.prepare(f)
 			}
 
-			for _, call := range tc.mockGetBuildInfoCalls {
-				toolchain.EXPECT().GetBuildInfo(call.path).
-					Return(call.info, call.err).
-					Once()
-			}
+			infos, err := f.manager.GetAllBinaryInfos(tc.managed)
+			tc.expectedErr(t, err)
 
-			for _, call := range tc.mockGetSymlinkTargetCalls {
-				fs.EXPECT().GetSymlinkTarget(call.path).
-					Return(call.target, call.err).
-					Once()
+			states := map[string]binaryState{}
+			for _, info := range infos {
+				binName := strings.TrimSuffix(filepath.Base(info.FullPath), exe(""))
+				states[binName] = binaryState{info.IsManaged, info.IsPinned}
 			}
-
-			binaryManager := manager.NewGoBinaryManager(fs, nil, toolchain, workspace)
-			infos, infosErr := binaryManager.GetAllBinaryInfos(tc.managed)
-			assert.Equal(t, tc.expectedInfos, infos)
-			assert.Equal(t, tc.expectedErr, infosErr)
+			assert.Equal(t, tc.expected, states)
 		})
 	}
 }
@@ -559,177 +212,34 @@ func TestGoBinaryManager_GetAllBinaryInfos(t *testing.T) {
 func TestGoBinaryManager_GetBinaryInfo(t *testing.T) {
 	t.Parallel()
 
-	workspace, err := system.NewWorkspace(
-		system.NewEnvironment(),
-		nil,
-		system.NewRuntime(),
-	)
-	require.NoError(t, err)
-
-	goBinPath := workspace.GetGoBinPath()
-	intBinPath := workspace.GetInternalBinPath()
+	settings := []debug.BuildSetting{
+		{Key: "vcs.revision", Value: "dac745d99aac"},
+		{Key: "vcs.time", Value: "2025-07-29T19:14:54Z"},
+		{Key: "GOOS", Value: "darwin"},
+		{Key: "GOARCH", Value: "arm64"},
+		{Key: "GOARM64", Value: "v8.0"},
+		{Key: "CGO_ENABLED", Value: "1"},
+		{Key: "CGO_CFLAGS", Value: ""},
+	}
 
 	cases := map[string]struct {
-		path                      string
-		mockGetBuildInfo          *buildinfo.BuildInfo
-		mockGetBuildInfoErr       error
-		mockGetSymlinkTargetCalls []mockGetSymlinkTargetCall
-		callListBinaries          bool
-		mockListBinaries          []string
-		mockListBinariesErr       error
-		expectedInfo              model.BinaryInfo
-		expectedErr               error
+		prepare     func(f *fixture)
+		installPath func(f *fixture) string
+		isManaged   bool
+		expectedErr error
 	}{
-		"success-base-info-unmanaged-binary": {
-			path: filepath.Join(goBinPath, "mockproj"),
-			mockGetBuildInfo: &buildinfo.BuildInfo{
-				Path: "example.com/mockorg/mockproj/cmd/mockproj",
-				Main: debug.Module{
-					Path:    "example.com/mockorg/mockproj",
-					Version: "v0.1.0",
-					Sum:     "h1:Zn6y0QZqqixH1kGqbYWR/Ce4eG9FD4xZ8buAi7rStQc=",
-				},
-				GoVersion: "go1.24.5",
-				Settings: []debug.BuildSetting{
-					{Key: "GOOS", Value: "darwin"},
-					{Key: "GOARCH", Value: "arm64"},
-					{Key: "GOARM64", Value: "v8.0"},
-					{Key: "CGO_ENABLED", Value: "1"},
-				},
-			},
-			mockGetSymlinkTargetCalls: []mockGetSymlinkTargetCall{
-				{path: filepath.Join(goBinPath, "mockproj"), err: os.ErrInvalid},
-			},
-			expectedInfo: model.BinaryInfo{
-				Binary:      model.NewBinaryFromString("mockproj"),
-				FullPath:    filepath.Join(goBinPath, "mockproj"),
-				InstallPath: filepath.Join(goBinPath, "mockproj"),
-				PackagePath: "example.com/mockorg/mockproj/cmd/mockproj",
-				Module:      model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-				ModuleSum:   "h1:Zn6y0QZqqixH1kGqbYWR/Ce4eG9FD4xZ8buAi7rStQc=",
-				GoVersion:   "go1.24.5",
-				OS:          "darwin",
-				Arch:        "arm64",
-				Feature:     "v8.0",
-				EnvVars:     []string{"CGO_ENABLED=1"},
-				IsManaged:   false,
-			},
+		"success-unmanaged": {
+			prepare:     func(f *fixture) { f.addUnmanaged("proj", projPackage, "v1.0.0") },
+			installPath: func(f *fixture) string { return f.linkPath("proj") },
 		},
-		"success-base-info-managed-binary": {
-			path: filepath.Join(intBinPath, "mockproj@v0.1.0"),
-			mockGetBuildInfo: &buildinfo.BuildInfo{
-				Path: "example.com/mockorg/mockproj/cmd/mockproj",
-				Main: debug.Module{
-					Path:    "example.com/mockorg/mockproj",
-					Version: "v0.1.0",
-					Sum:     "h1:Zn6y0QZqqixH1kGqbYWR/Ce4eG9FD4xZ8buAi7rStQc=",
-				},
-				GoVersion: "go1.24.5",
-				Settings: []debug.BuildSetting{
-					{Key: "GOOS", Value: "darwin"},
-					{Key: "GOARCH", Value: "arm64"},
-					{Key: "GOARM64", Value: "v8.0"},
-					{Key: "CGO_ENABLED", Value: "1"},
-				},
-			},
-			mockGetSymlinkTargetCalls: []mockGetSymlinkTargetCall{
-				{path: filepath.Join(intBinPath, "mockproj@v0.1.0"), err: os.ErrInvalid},
-				{path: filepath.Join(goBinPath, "mockproj"), err: os.ErrNotExist},
-				{path: filepath.Join(goBinPath, "mockproj-v0"), target: filepath.Join(intBinPath, "mockproj@v0.1.0")},
-			},
-			callListBinaries: true,
-			mockListBinaries: []string{
-				filepath.Join(goBinPath, "mockproj"),
-				filepath.Join(goBinPath, "mockproj-v0"),
-			},
-			expectedInfo: model.BinaryInfo{
-				Binary:      model.NewBinary("mockproj", model.NewVersion("v0.1.0"), ""),
-				FullPath:    filepath.Join(intBinPath, "mockproj@v0.1.0"),
-				InstallPath: filepath.Join(intBinPath, "mockproj@v0.1.0"),
-				PackagePath: "example.com/mockorg/mockproj/cmd/mockproj",
-				Module:      model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-				ModuleSum:   "h1:Zn6y0QZqqixH1kGqbYWR/Ce4eG9FD4xZ8buAi7rStQc=",
-				GoVersion:   "go1.24.5",
-				OS:          "darwin",
-				Arch:        "arm64",
-				Feature:     "v8.0",
-				EnvVars:     []string{"CGO_ENABLED=1"},
-				IsManaged:   true,
-				IsPinned:    true,
-			},
+		"success-managed": {
+			prepare:     func(f *fixture) { f.install(projPackage+"@v1.0.0", model.KindLatest) },
+			installPath: func(f *fixture) string { return f.managedPath("proj@v1.0.0") },
+			isManaged:   true,
 		},
-		"success-all-info": {
-			path: filepath.Join(goBinPath, "mockproj"),
-			mockGetBuildInfo: &buildinfo.BuildInfo{
-				Path: "example.com/mockorg/mockproj/cmd/mockproj",
-				Main: debug.Module{
-					Path:    "example.com/mockorg/mockproj",
-					Version: "v0.1.2-0.20250729191454-dac745d99aac",
-				},
-				GoVersion: "go1.24.5",
-				Settings: []debug.BuildSetting{
-					{Key: "vcs.revision", Value: "dac745d99aacf872dd3232e7eceab0f9047051da"},
-					{Key: "vcs.time", Value: "2025-07-29T19:14:54Z"},
-					{Key: "GOOS", Value: "darwin"},
-					{Key: "GOARCH", Value: "arm64"},
-					{Key: "GOARM64", Value: "v8.0"},
-					{Key: "CGO_ENABLED", Value: "1"},
-				},
-			},
-			mockGetSymlinkTargetCalls: []mockGetSymlinkTargetCall{
-				{
-					path:   filepath.Join(goBinPath, "mockproj"),
-					target: filepath.Join(intBinPath, "mockproj@v0.1.2-0.20250729191454-dac745d99aac"),
-				},
-			},
-			expectedInfo: model.BinaryInfo{
-				Binary:      model.NewBinaryFromString("mockproj"),
-				FullPath:    filepath.Join(goBinPath, "mockproj"),
-				InstallPath: filepath.Join(intBinPath, "mockproj@v0.1.2-0.20250729191454-dac745d99aac"),
-				PackagePath: "example.com/mockorg/mockproj/cmd/mockproj",
-				Module: model.NewModule(
-					"example.com/mockorg/mockproj",
-					model.NewVersion("v0.1.2-0.20250729191454-dac745d99aac"),
-				),
-				GoVersion:      "go1.24.5",
-				CommitRevision: "dac745d99aacf872dd3232e7eceab0f9047051da",
-				CommitTime:     "2025-07-29T19:14:54Z",
-				OS:             "darwin",
-				Arch:           "arm64",
-				Feature:        "v8.0",
-				EnvVars:        []string{"CGO_ENABLED=1"},
-				IsManaged:      true,
-				IsPinned:       false,
-			},
-		},
-		"error-get-build-info": {
-			path:                filepath.Join(goBinPath, "mockproj"),
-			mockGetBuildInfoErr: toolchain.ErrBinaryBuiltWithoutGoModules,
-			expectedErr:         toolchain.ErrBinaryBuiltWithoutGoModules,
-		},
-		"error-list-binaries": {
-			path: filepath.Join(intBinPath, "mockproj@v0.1.0"),
-			mockGetBuildInfo: &buildinfo.BuildInfo{
-				Path: "example.com/mockorg/mockproj/cmd/mockproj",
-				Main: debug.Module{
-					Path:    "example.com/mockorg/mockproj",
-					Version: "v0.1.0",
-					Sum:     "h1:Zn6y0QZqqixH1kGqbYWR/Ce4eG9FD4xZ8buAi7rStQc=",
-				},
-				GoVersion: "go1.24.5",
-				Settings: []debug.BuildSetting{
-					{Key: "GOOS", Value: "darwin"},
-					{Key: "GOARCH", Value: "arm64"},
-					{Key: "GOARM64", Value: "v8.0"},
-					{Key: "CGO_ENABLED", Value: "1"},
-				},
-			},
-			mockGetSymlinkTargetCalls: []mockGetSymlinkTargetCall{
-				{path: filepath.Join(intBinPath, "mockproj@v0.1.0"), err: os.ErrInvalid},
-			},
-			callListBinaries:    true,
-			mockListBinariesErr: os.ErrNotExist,
-			expectedErr:         os.ErrNotExist,
+		"error-not-found": {
+			prepare:     func(*fixture) {},
+			expectedErr: toolchain.ErrBinaryNotFound,
 		},
 	}
 
@@ -737,28 +247,32 @@ func TestGoBinaryManager_GetBinaryInfo(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			fs := systemmocks.NewFileSystem(t)
-			toolchain := toolchainmocks.NewToolchain(t)
+			f := newFixture(t)
+			f.toolchain.settings = settings
+			tc.prepare(f)
 
-			toolchain.EXPECT().GetBuildInfo(tc.path).
-				Return(tc.mockGetBuildInfo, tc.mockGetBuildInfoErr).Once()
-
-			for _, call := range tc.mockGetSymlinkTargetCalls {
-				fs.EXPECT().GetSymlinkTarget(call.path).
-					Return(call.target, call.err).
-					Once()
+			info, err := f.manager.GetBinaryInfo(f.linkPath("proj"))
+			require.ErrorIs(t, err, tc.expectedErr)
+			if tc.expectedErr != nil {
+				return
 			}
 
-			if tc.callListBinaries {
-				fs.EXPECT().ListBinaries(goBinPath).
-					Return(tc.mockListBinaries, tc.mockListBinariesErr).
-					Once()
-			}
-
-			binaryManager := manager.NewGoBinaryManager(fs, nil, toolchain, workspace)
-			info, infoErr := binaryManager.GetBinaryInfo(tc.path)
-			assert.Equal(t, tc.expectedInfo, info)
-			assert.Equal(t, tc.expectedErr, infoErr)
+			assert.Equal(t, model.BinaryInfo{
+				Binary:         binary("proj"),
+				FullPath:       f.linkPath("proj"),
+				InstallPath:    tc.installPath(f),
+				PackagePath:    projPackage,
+				Module:         model.NewModule(projModule, model.NewVersion("v1.0.0")),
+				ModuleSum:      "h1:sum",
+				GoVersion:      "go1.27.0",
+				CommitRevision: "dac745d99aac",
+				CommitTime:     "2025-07-29T19:14:54Z",
+				OS:             "darwin",
+				Arch:           "arm64",
+				Feature:        "v8.0",
+				EnvVars:        []string{"CGO_ENABLED=1"},
+				IsManaged:      tc.isManaged,
+			}, info)
 		})
 	}
 }
@@ -766,106 +280,43 @@ func TestGoBinaryManager_GetBinaryInfo(t *testing.T) {
 func TestGoBinaryManager_GetBinaryRepository(t *testing.T) {
 	t.Parallel()
 
-	workspace, err := system.NewWorkspace(
-		system.NewEnvironment(),
-		nil,
-		system.NewRuntime(),
-	)
-	require.NoError(t, err)
-
-	goBinPath := workspace.GetGoBinPath()
-	intBinPath := workspace.GetInternalBinPath()
-
 	cases := map[string]struct {
-		binary                  model.Binary
-		mockGetBuildInfo        *buildinfo.BuildInfo
-		mockGetBuildInfoErr     error
-		callGetSymlinkTarget    bool
-		mockGetSymlinkTarget    string
-		mockGetSymlinkTargetErr error
-		callGetModuleOrigin     bool
-		mockGetModuleOrigin     *model.ModuleOrigin
-		mockGetModuleOriginErr  error
-		expectedRepository      string
-		expectedErr             error
+		bin         string
+		origin      *model.ModuleOrigin
+		moduleErr   error
+		expected    string
+		expectedErr error
 	}{
 		"success-module-origin": {
-			binary:               model.NewBinaryFromString("mockproj"),
-			mockGetBuildInfo:     getBuildInfo("mockproj", "v0.1.0"),
-			callGetSymlinkTarget: true,
-			mockGetSymlinkTarget: filepath.Join(intBinPath, "mockproj@v0.1.0"),
-			callGetModuleOrigin:  true,
-			mockGetModuleOrigin: &model.ModuleOrigin{
-				URL: "https://github.com/mockorg/mockproj",
-			},
-			expectedRepository: "https://github.com/mockorg/mockproj",
+			bin:      "proj",
+			origin:   &model.ModuleOrigin{URL: "https://github.com/org/proj"},
+			expected: "https://github.com/org/proj",
 		},
-		"success-module-origin-not-available": {
-			binary:                 model.NewBinaryFromString("mockproj"),
-			mockGetBuildInfo:       getBuildInfo("mockproj", "v0.1.0"),
-			callGetSymlinkTarget:   true,
-			mockGetSymlinkTarget:   filepath.Join(intBinPath, "mockproj@v0.1.0"),
-			callGetModuleOrigin:    true,
-			mockGetModuleOriginErr: toolchain.ErrModuleOriginNotAvailable,
-			expectedRepository:     "https://example.com/mockorg/mockproj",
+		"success-origin-not-available": {
+			bin:       "proj",
+			moduleErr: toolchain.ErrModuleOriginNotAvailable,
+			expected:  "https://" + projModule,
 		},
 		"success-module-not-found": {
-			binary:                 model.NewBinaryFromString("mockproj"),
-			mockGetBuildInfo:       getBuildInfo("mockproj", "v0.1.0"),
-			callGetSymlinkTarget:   true,
-			mockGetSymlinkTarget:   filepath.Join(intBinPath, "mockproj@v0.1.0"),
-			callGetModuleOrigin:    true,
-			mockGetModuleOriginErr: toolchain.ErrModuleNotFound,
-			expectedRepository:     "https://example.com/mockorg/mockproj",
+			bin:       "proj",
+			moduleErr: toolchain.ErrModuleNotFound,
+			expected:  "https://" + projModule,
 		},
-		"error-get-binary-info": {
-			binary:              model.NewBinaryFromString("mockproj"),
-			mockGetBuildInfoErr: toolchain.ErrBinaryBuiltWithoutGoModules,
-			expectedErr:         toolchain.ErrBinaryBuiltWithoutGoModules,
-		},
-		"error-get-module-origin": {
-			binary:                 model.NewBinaryFromString("mockproj"),
-			mockGetBuildInfo:       getBuildInfo("mockproj", "v0.1.0"),
-			callGetSymlinkTarget:   true,
-			mockGetSymlinkTarget:   filepath.Join(intBinPath, "mockproj@v0.1.0"),
-			callGetModuleOrigin:    true,
-			mockGetModuleOriginErr: errors.New("unexpected error"),
-			expectedErr:            errors.New("unexpected error"),
-		},
+		"error-binary-not-found": {bin: "missing", expectedErr: toolchain.ErrBinaryNotFound},
+		"error-module-origin":    {bin: "proj", moduleErr: errToolchain, expectedErr: errToolchain},
 	}
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			fs := systemmocks.NewFileSystem(t)
-			toolchain := toolchainmocks.NewToolchain(t)
+			f := newFixture(t)
+			f.addUnmanaged("proj", projPackage, "v1.0.0")
+			f.toolchain.origin, f.toolchain.moduleErr = tc.origin, tc.moduleErr
 
-			toolchain.EXPECT().
-				GetBuildInfo(filepath.Join(goBinPath, tc.binary.String())).
-				Return(tc.mockGetBuildInfo, tc.mockGetBuildInfoErr).
-				Once()
-
-			if tc.callGetSymlinkTarget {
-				fs.EXPECT().GetSymlinkTarget(filepath.Join(goBinPath, tc.binary.String())).
-					Return(tc.mockGetSymlinkTarget, tc.mockGetSymlinkTargetErr).
-					Once()
-			}
-
-			if tc.callGetModuleOrigin {
-				toolchain.EXPECT().GetModuleOrigin(
-					context.Background(),
-					model.NewModule(
-						tc.mockGetBuildInfo.Main.Path,
-						model.NewVersion(tc.mockGetBuildInfo.Main.Version),
-					),
-				).Return(tc.mockGetModuleOrigin, tc.mockGetModuleOriginErr).Once()
-			}
-
-			binaryManager := manager.NewGoBinaryManager(fs, nil, toolchain, workspace)
-			repository, repoErr := binaryManager.GetBinaryRepository(context.Background(), tc.binary)
-			assert.Equal(t, tc.expectedRepository, repository)
-			assert.Equal(t, tc.expectedErr, repoErr)
+			repository, err := f.manager.GetBinaryRepository(t.Context(), binary(tc.bin))
+			require.ErrorIs(t, err, tc.expectedErr)
+			assert.Equal(t, tc.expected, repository)
 		})
 	}
 }
@@ -873,210 +324,87 @@ func TestGoBinaryManager_GetBinaryRepository(t *testing.T) {
 func TestGoBinaryManager_GetBinaryUpgradeInfo(t *testing.T) {
 	t.Parallel()
 
-	workspace, err := system.NewWorkspace(
-		system.NewEnvironment(),
-		nil,
-		system.NewRuntime(),
-	)
-	require.NoError(t, err)
+	const v2Module, v3Module, brokenModule = projModule + "/v2", projModule + "/v3", "example.com/broken"
+
+	latest := map[string]model.Module{
+		projModule + "@latest":   model.NewModule(projModule, model.NewVersion("v1.2.0")),
+		projModule + "@v1":       model.NewModule(projModule, model.NewVersion("v1.2.0")),
+		projModule + "@v1.0":     model.NewModule(projModule, model.NewVersion("v1.0.5")),
+		v2Module + "@latest":     model.NewModule(v2Module, model.NewVersion("v2.0.0")),
+		v3Module + "@latest":     model.NewModule(v3Module, model.NewVersion("v3.0.0")),
+		brokenModule + "@latest": model.NewModule(brokenModule, model.NewVersion("v1.0.0")),
+	}
 
 	cases := map[string]struct {
-		info                            model.BinaryInfo
-		checkMajor                      bool
-		mockGetLatestModuleVersionCalls []mockGetLatestModuleVersionCall
-		expectedInfo                    model.BinaryUpgradeInfo
-		expectedErr                     error
+		bin                string
+		module             string
+		major              bool
+		expected           string
+		isUpgradeAvailable bool
+		expectedErr        error
 	}{
-		"success-check-minor-no-upgrade-available": {
-			info:       getBinaryInfo(workspace, "mockproj", "v0.1.0", false, true, false),
-			checkMajor: false,
-			mockGetLatestModuleVersionCalls: []mockGetLatestModuleVersionCall{
-				{
-					module:       model.NewLatestModule("example.com/mockorg/mockproj"),
-					latestModule: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-				},
-			},
-			expectedInfo: model.BinaryUpgradeInfo{
-				BinaryInfo:         getBinaryInfo(workspace, "mockproj", "v0.1.0", false, true, false),
-				LatestModule:       model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-				IsUpgradeAvailable: false,
-			},
+		"success-minor-up-to-date": {bin: "proj", module: projModule + "@v1.2.0", expected: projModule + "@v1.2.0"},
+		"success-minor": {
+			bin: "proj", module: projModule + "@v1.0.0", expected: projModule + "@v1.2.0", isUpgradeAvailable: true,
 		},
-		"success-check-major-no-upgrade-available": {
-			info:       getBinaryInfo(workspace, "mockproj", "v0.1.0", false, true, false),
-			checkMajor: true,
-			mockGetLatestModuleVersionCalls: []mockGetLatestModuleVersionCall{
-				{
-					module:       model.NewLatestModule("example.com/mockorg/mockproj"),
-					latestModule: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-				},
-				{
-					module: model.NewLatestModule("example.com/mockorg/mockproj/v2"),
-					err:    toolchain.ErrModuleNotFound,
-				},
-			},
-			expectedInfo: model.BinaryUpgradeInfo{
-				BinaryInfo:         getBinaryInfo(workspace, "mockproj", "v0.1.0", false, true, false),
-				LatestModule:       model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-				IsUpgradeAvailable: false,
-			},
+		"success-major-up-to-date": {
+			bin: "proj", module: v3Module + "@v3.0.0", major: true, expected: v3Module + "@v3.0.0",
 		},
-		"success-check-major-no-upgrade-available-v2": {
-			info:       getBinaryInfo(workspace, "mockproj", "v2.0.0", false, true, false),
-			checkMajor: true,
-			mockGetLatestModuleVersionCalls: []mockGetLatestModuleVersionCall{
-				{
-					module:       model.NewLatestModule("example.com/mockorg/mockproj/v2"),
-					latestModule: model.NewModule("example.com/mockorg/mockproj/v2", model.NewVersion("v2.0.0")),
-				},
-				{
-					module: model.NewLatestModule("example.com/mockorg/mockproj/v3"),
-					err:    toolchain.ErrModuleNotFound,
-				},
-			},
-			expectedInfo: model.BinaryUpgradeInfo{
-				BinaryInfo:         getBinaryInfo(workspace, "mockproj", "v2.0.0", false, true, false),
-				LatestModule:       model.NewModule("example.com/mockorg/mockproj/v2", model.NewVersion("v2.0.0")),
-				IsUpgradeAvailable: false,
-			},
+		"success-major": {
+			bin:                "proj",
+			module:             v2Module + "@v2.0.0",
+			major:              true,
+			expected:           v3Module + "@v3.0.0",
+			isUpgradeAvailable: true,
 		},
-		"success-check-minor-upgrade-available": {
-			info:       getBinaryInfo(workspace, "mockproj", "v0.1.0", false, true, false),
-			checkMajor: false,
-			mockGetLatestModuleVersionCalls: []mockGetLatestModuleVersionCall{
-				{
-					module:       model.NewLatestModule("example.com/mockorg/mockproj"),
-					latestModule: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v1.0.0")),
-				},
-			},
-			expectedInfo: model.BinaryUpgradeInfo{
-				BinaryInfo:         getBinaryInfo(workspace, "mockproj", "v0.1.0", false, true, false),
-				LatestModule:       model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v1.0.0")),
-				IsUpgradeAvailable: true,
-			},
+		"success-several-majors": {
+			bin:                "proj",
+			module:             projModule + "@v1.2.0",
+			major:              true,
+			expected:           v3Module + "@v3.0.0",
+			isUpgradeAvailable: true,
 		},
-		"success-check-major-upgrade-available": {
-			info:       getBinaryInfo(workspace, "mockproj", "v0.1.0", false, true, false),
-			checkMajor: true,
-			mockGetLatestModuleVersionCalls: []mockGetLatestModuleVersionCall{
-				{
-					module:       model.NewLatestModule("example.com/mockorg/mockproj"),
-					latestModule: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v1.0.0")),
-				},
-				{
-					module:       model.NewLatestModule("example.com/mockorg/mockproj/v2"),
-					latestModule: model.NewModule("example.com/mockorg/mockproj/v2", model.NewVersion("v2.0.0")),
-				},
-				{
-					module: model.NewLatestModule("example.com/mockorg/mockproj/v3"),
-					err:    toolchain.ErrModuleNotFound,
-				},
-			},
-			expectedInfo: model.BinaryUpgradeInfo{
-				BinaryInfo:         getBinaryInfo(workspace, "mockproj", "v0.1.0", false, true, false),
-				LatestModule:       model.NewModule("example.com/mockorg/mockproj/v2", model.NewVersion("v2.0.0")),
-				IsUpgradeAvailable: true,
-			},
+		"success-pinned-major": {
+			bin:                "proj-v1",
+			module:             projModule + "@v1.0.0",
+			major:              true,
+			expected:           projModule + "@v1.2.0",
+			isUpgradeAvailable: true,
 		},
-		"success-check-major-multiple-major-upgrades-available": {
-			info:       getBinaryInfo(workspace, "mockproj", "v0.1.0", false, true, false),
-			checkMajor: true,
-			mockGetLatestModuleVersionCalls: []mockGetLatestModuleVersionCall{
-				{
-					module:       model.NewLatestModule("example.com/mockorg/mockproj"),
-					latestModule: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v1.0.0")),
-				},
-				{
-					module:       model.NewLatestModule("example.com/mockorg/mockproj/v2"),
-					latestModule: model.NewModule("example.com/mockorg/mockproj/v2", model.NewVersion("v2.0.0")),
-				},
-				{
-					module:       model.NewLatestModule("example.com/mockorg/mockproj/v3"),
-					latestModule: model.NewModule("example.com/mockorg/mockproj/v3", model.NewVersion("v3.0.0")),
-				},
-				{
-					module: model.NewLatestModule("example.com/mockorg/mockproj/v4"),
-					err:    toolchain.ErrModuleNotFound,
-				},
-			},
-			expectedInfo: model.BinaryUpgradeInfo{
-				BinaryInfo:         getBinaryInfo(workspace, "mockproj", "v0.1.0", false, true, false),
-				LatestModule:       model.NewModule("example.com/mockorg/mockproj/v3", model.NewVersion("v3.0.0")),
-				IsUpgradeAvailable: true,
-			},
+		"success-pinned-minor": {
+			bin:                "proj-v1.0",
+			module:             projModule + "@v1.0.0",
+			major:              true,
+			expected:           projModule + "@v1.0.5",
+			isUpgradeAvailable: true,
 		},
-		"success-check-major-pinned-version-upgrade-available": {
-			info:       getBinaryInfo(workspace, "mockproj-v1", "v1.1.0", false, true, false),
-			checkMajor: true,
-			mockGetLatestModuleVersionCalls: []mockGetLatestModuleVersionCall{
-				{
-					module:       model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v1")),
-					latestModule: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v1.2.0")),
-				},
-			},
-			expectedInfo: model.BinaryUpgradeInfo{
-				BinaryInfo:         getBinaryInfo(workspace, "mockproj-v1", "v1.1.0", false, true, false),
-				LatestModule:       model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v1.2.0")),
-				IsUpgradeAvailable: true,
-			},
-		},
-		"success-check-minor-pinned-version-upgrade-available": {
-			info:       getBinaryInfo(workspace, "mockproj-v1.1", "v1.1.0", false, true, false),
-			checkMajor: true,
-			mockGetLatestModuleVersionCalls: []mockGetLatestModuleVersionCall{
-				{
-					module:       model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v1.1")),
-					latestModule: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v1.2.0")),
-				},
-			},
-			expectedInfo: model.BinaryUpgradeInfo{
-				BinaryInfo:         getBinaryInfo(workspace, "mockproj-v1.1", "v1.1.0", false, true, false),
-				LatestModule:       model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v1.2.0")),
-				IsUpgradeAvailable: true,
-			},
-		},
-		"error-get-latest-module-minor-version": {
-			info:       getBinaryInfo(workspace, "mockproj", "v0.1.0", false, true, false),
-			checkMajor: true,
-			mockGetLatestModuleVersionCalls: []mockGetLatestModuleVersionCall{
-				{
-					module: model.NewLatestModule("example.com/mockorg/mockproj"),
-					err:    toolchain.ErrModuleInfoNotAvailable,
-				},
-			},
-			expectedErr: toolchain.ErrModuleInfoNotAvailable,
-		},
-		"error-get-latest-module-major-version": {
-			info:       getBinaryInfo(workspace, "mockproj", "v0.1.0", false, true, false),
-			checkMajor: true,
-			mockGetLatestModuleVersionCalls: []mockGetLatestModuleVersionCall{
-				{
-					module:       model.NewLatestModule("example.com/mockorg/mockproj"),
-					latestModule: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v1.0.0")),
-				},
-				{
-					module: model.NewLatestModule("example.com/mockorg/mockproj/v2"),
-					err:    toolchain.ErrModuleInfoNotAvailable,
-				},
-			},
-			expectedErr: toolchain.ErrModuleInfoNotAvailable,
-		},
+		"error-minor": {bin: "local", module: "example.com/local@v1.0.0", expectedErr: toolchain.ErrModuleNotFound},
+		"error-major": {bin: "broken", module: brokenModule + "@v1.0.0", major: true, expectedErr: errToolchain},
 	}
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			toolchain := toolchainmocks.NewToolchain(t)
+			f := newFixture(t)
+			f.toolchain.latest = latest
+			f.toolchain.latestErrs = map[string]error{brokenModule + "/v2@latest": errToolchain}
 
-			expectGetLatestModuleVersion(toolchain, tc.mockGetLatestModuleVersionCalls)
+			path, version, _ := strings.Cut(tc.module, "@")
+			info := model.BinaryInfo{
+				Binary: model.NewBinaryFromString(tc.bin),
+				Module: model.NewModule(path, model.NewVersion(version)),
+			}
 
-			binaryManager := manager.NewGoBinaryManager(nil, nil, toolchain, nil)
-			info, upgradeErr := binaryManager.GetBinaryUpgradeInfo(
-				context.Background(), tc.info, tc.checkMajor,
-			)
-			assert.Equal(t, tc.expectedInfo, info)
-			assert.Equal(t, tc.expectedErr, upgradeErr)
+			actual, err := f.manager.GetBinaryUpgradeInfo(t.Context(), info, tc.major)
+			require.ErrorIs(t, err, tc.expectedErr)
+			if tc.expectedErr != nil {
+				return
+			}
+
+			assert.Equal(t, info, actual.BinaryInfo)
+			assert.Equal(t, tc.expected, actual.LatestModule.String())
+			assert.Equal(t, tc.isUpgradeAvailable, actual.IsUpgradeAvailable)
 		})
 	}
 }
@@ -1084,250 +412,85 @@ func TestGoBinaryManager_GetBinaryUpgradeInfo(t *testing.T) {
 func TestGoBinaryManager_InstallPackage(t *testing.T) {
 	t.Parallel()
 
-	workspace, err := system.NewWorkspace(
-		system.NewEnvironment(),
-		nil,
-		system.NewRuntime(),
-	)
-	require.NoError(t, err)
-
-	goBinPath := workspace.GetGoBinPath()
-	intBinPath := workspace.GetInternalBinPath()
-	tempPath := workspace.GetInternalTempPath()
-
 	cases := map[string]struct {
-		pkg                      model.Package
-		kind                     model.Kind
-		rebuild                  bool
-		callCreateTempDir        bool
-		mockCreateTempDirPattern string
-		mockCreateTempDirPath    string
-		mockCreateTempDirErr     error
-		callInstall              bool
-		mockInstallPackage       model.Package
-		mockInstallErr           error
-		callRuntimeOS            bool
-		mockRuntimeOS            string
-		callGetBuildInfo         bool
-		mockGetBuildInfoPath     string
-		mockGetBuildInfo         *buildinfo.BuildInfo
-		mockGetBuildInfoErr      error
-		callMove                 bool
-		mockMoveSrc              string
-		mockMoveDst              string
-		mockMoveErr              error
-		callReplaceSymlink       bool
-		mockReplaceSymlinkSrc    string
-		mockReplaceSymlinkDst    string
-		mockReplaceSymlinkErr    error
-		expectedErr              error
+		prepare         func(f *fixture)
+		pkg             string
+		kind            model.Kind
+		expectedErr     require.ErrorAssertionFunc
+		expectedLinks   map[string]string
+		expectedManaged []string
 	}{
-		"success-package": {
-			pkg:                      model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj"),
-			kind:                     model.KindLatest,
-			rebuild:                  false,
-			callCreateTempDir:        true,
-			mockCreateTempDirPattern: "mockproj-*",
-			mockCreateTempDirPath:    filepath.Join(tempPath, "mockproj-0123456789"),
-			callInstall:              true,
-			mockInstallPackage:       model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@latest"),
-			callRuntimeOS:            true,
-			mockRuntimeOS:            "linux",
-			callGetBuildInfo:         true,
-			mockGetBuildInfoPath:     filepath.Join(tempPath, "mockproj-0123456789/mockproj"),
-			mockGetBuildInfo:         getBuildInfo("mockproj", "v1.0.0"),
-			callMove:                 true,
-			mockMoveSrc:              filepath.Join(tempPath, "mockproj-0123456789/mockproj"),
-			mockMoveDst:              filepath.Join(intBinPath, "mockproj@v1.0.0"),
-			callReplaceSymlink:       true,
-			mockReplaceSymlinkSrc:    filepath.Join(intBinPath, "mockproj@v1.0.0"),
-			mockReplaceSymlinkDst:    filepath.Join(goBinPath, "mockproj"),
+		"success-latest": {
+			pkg:             projPackage,
+			kind:            model.KindLatest,
+			expectedErr:     require.NoError,
+			expectedLinks:   map[string]string{"proj": "proj@v1.2.0"},
+			expectedManaged: []string{"proj@v1.2.0"},
 		},
-		"success-windows": {
-			pkg:                      model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj"),
-			kind:                     model.KindLatest,
-			rebuild:                  false,
-			callCreateTempDir:        true,
-			mockCreateTempDirPattern: "mockproj-*",
-			mockCreateTempDirPath:    filepath.Join(tempPath, "mockproj-0123456789"),
-			callInstall:              true,
-			mockInstallPackage:       model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@latest"),
-			callRuntimeOS:            true,
-			mockRuntimeOS:            "windows",
-			callGetBuildInfo:         true,
-			mockGetBuildInfoPath:     filepath.Join(tempPath, "mockproj-0123456789/mockproj.exe"),
-			mockGetBuildInfo:         getBuildInfo("mockproj.exe", "v1.0.0"),
-			callMove:                 true,
-			mockMoveSrc:              filepath.Join(tempPath, "mockproj-0123456789/mockproj.exe"),
-			mockMoveDst:              filepath.Join(intBinPath, "mockproj@v1.0.0.exe"),
-			callReplaceSymlink:       true,
-			mockReplaceSymlinkSrc:    filepath.Join(intBinPath, "mockproj@v1.0.0.exe"),
-			mockReplaceSymlinkDst:    filepath.Join(goBinPath, "mockproj.exe"),
+		"success-major": {
+			pkg:             projPackage,
+			kind:            model.KindMajor,
+			expectedErr:     require.NoError,
+			expectedLinks:   map[string]string{"proj-v1": "proj@v1.2.0"},
+			expectedManaged: []string{"proj@v1.2.0"},
 		},
-		"success-package-with-version": {
-			pkg:                      model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v1.0.0"),
-			kind:                     model.KindLatest,
-			rebuild:                  false,
-			callCreateTempDir:        true,
-			mockCreateTempDirPattern: "mockproj-*",
-			mockCreateTempDirPath:    filepath.Join(tempPath, "mockproj-0123456789"),
-			callInstall:              true,
-			mockInstallPackage:       model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v1.0.0"),
-			callRuntimeOS:            true,
-			mockRuntimeOS:            "linux",
-			callGetBuildInfo:         true,
-			mockGetBuildInfoPath:     filepath.Join(tempPath, "mockproj-0123456789/mockproj"),
-			mockGetBuildInfo:         getBuildInfo("mockproj", "v1.0.0"),
-			callMove:                 true,
-			mockMoveSrc:              filepath.Join(tempPath, "mockproj-0123456789/mockproj"),
-			mockMoveDst:              filepath.Join(intBinPath, "mockproj@v1.0.0"),
-			callReplaceSymlink:       true,
-			mockReplaceSymlinkSrc:    filepath.Join(intBinPath, "mockproj@v1.0.0"),
-			mockReplaceSymlinkDst:    filepath.Join(goBinPath, "mockproj"),
+		"success-minor": {
+			pkg:             projPackage,
+			kind:            model.KindMinor,
+			expectedErr:     require.NoError,
+			expectedLinks:   map[string]string{"proj-v1.2": "proj@v1.2.0"},
+			expectedManaged: []string{"proj@v1.2.0"},
 		},
-		"success-package-version-suffix-with-version": {
-			pkg:                      model.NewPackage("example.com/mockorg/mockproj/v2@v2.0.0"),
-			kind:                     model.KindLatest,
-			rebuild:                  false,
-			callCreateTempDir:        true,
-			mockCreateTempDirPattern: "mockproj-*",
-			mockCreateTempDirPath:    filepath.Join(tempPath, "mockproj-0123456789"),
-			callInstall:              true,
-			mockInstallPackage:       model.NewPackage("example.com/mockorg/mockproj/v2@v2.0.0"),
-			callRuntimeOS:            true,
-			mockRuntimeOS:            "linux",
-			callGetBuildInfo:         true,
-			mockGetBuildInfoPath:     filepath.Join(tempPath, "mockproj-0123456789/mockproj"),
-			mockGetBuildInfo:         getBuildInfo("mockproj", "v2.0.0"),
-			callMove:                 true,
-			mockMoveSrc:              filepath.Join(tempPath, "mockproj-0123456789/mockproj"),
-			mockMoveDst:              filepath.Join(intBinPath, "mockproj@v2.0.0"),
-			callReplaceSymlink:       true,
-			mockReplaceSymlinkSrc:    filepath.Join(intBinPath, "mockproj@v2.0.0"),
-			mockReplaceSymlinkDst:    filepath.Join(goBinPath, "mockproj"),
+		"success-version": {
+			pkg:             projPackage + "@v1.0.0",
+			kind:            model.KindLatest,
+			expectedErr:     require.NoError,
+			expectedLinks:   map[string]string{"proj": "proj@v1.0.0"},
+			expectedManaged: []string{"proj@v1.0.0"},
 		},
-		"success-package-kind-major": {
-			pkg:                      model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v1.0.0"),
-			kind:                     model.KindMajor,
-			rebuild:                  false,
-			callCreateTempDir:        true,
-			mockCreateTempDirPattern: "mockproj-*",
-			mockCreateTempDirPath:    filepath.Join(tempPath, "mockproj-0123456789"),
-			callInstall:              true,
-			mockInstallPackage:       model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v1.0.0"),
-			callRuntimeOS:            true,
-			mockRuntimeOS:            "linux",
-			callGetBuildInfo:         true,
-			mockGetBuildInfoPath:     filepath.Join(tempPath, "mockproj-0123456789/mockproj"),
-			mockGetBuildInfo:         getBuildInfo("mockproj", "v1.0.0"),
-			callMove:                 true,
-			mockMoveSrc:              filepath.Join(tempPath, "mockproj-0123456789/mockproj"),
-			mockMoveDst:              filepath.Join(intBinPath, "mockproj@v1.0.0"),
-			callReplaceSymlink:       true,
-			mockReplaceSymlinkSrc:    filepath.Join(intBinPath, "mockproj@v1.0.0"),
-			mockReplaceSymlinkDst:    filepath.Join(goBinPath, "mockproj-v1"),
+		"success-package-ending-in-major-version": {
+			pkg:             projModule + "/v2@v2.0.0",
+			kind:            model.KindLatest,
+			expectedErr:     require.NoError,
+			expectedLinks:   map[string]string{"proj": "proj@v2.0.0"},
+			expectedManaged: []string{"proj@v2.0.0"},
 		},
-		"success-package-kind-minor": {
-			pkg:                      model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v1.0.0"),
-			kind:                     model.KindMinor,
-			rebuild:                  false,
-			callCreateTempDir:        true,
-			mockCreateTempDirPattern: "mockproj-*",
-			mockCreateTempDirPath:    filepath.Join(tempPath, "mockproj-0123456789"),
-			callInstall:              true,
-			mockInstallPackage:       model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v1.0.0"),
-			callRuntimeOS:            true,
-			mockRuntimeOS:            "linux",
-			callGetBuildInfo:         true,
-			mockGetBuildInfoPath:     filepath.Join(tempPath, "mockproj-0123456789/mockproj"),
-			mockGetBuildInfo:         getBuildInfo("mockproj", "v1.0.0"),
-			callMove:                 true,
-			mockMoveSrc:              filepath.Join(tempPath, "mockproj-0123456789/mockproj"),
-			mockMoveDst:              filepath.Join(intBinPath, "mockproj@v1.0.0"),
-			callReplaceSymlink:       true,
-			mockReplaceSymlinkSrc:    filepath.Join(intBinPath, "mockproj@v1.0.0"),
-			mockReplaceSymlinkDst:    filepath.Join(goBinPath, "mockproj-v1.0"),
-		},
-		"error-mkdir-temp": {
-			pkg:                      model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v1.1.0"),
-			kind:                     model.KindLatest,
-			rebuild:                  false,
-			callCreateTempDir:        true,
-			mockCreateTempDirPattern: "mockproj-*",
-			mockCreateTempDirErr:     os.ErrNotExist,
-			expectedErr:              os.ErrNotExist,
+		"success-replace-unmanaged-with-new-major": {
+			prepare:         func(f *fixture) { f.addUnmanaged("proj", projPackage, "v0.1.0") },
+			pkg:             projModule + "/v2/cmd/proj",
+			kind:            model.KindLatest,
+			expectedErr:     require.NoError,
+			expectedLinks:   map[string]string{"proj": "proj@v2.0.0"},
+			expectedManaged: []string{"proj@v2.0.0"},
 		},
 		"error-install": {
-			pkg:                      model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v1.1.0"),
-			kind:                     model.KindLatest,
-			rebuild:                  false,
-			callCreateTempDir:        true,
-			mockCreateTempDirPattern: "mockproj-*",
-			mockCreateTempDirPath:    filepath.Join(tempPath, "mockproj-0123456789"),
-			callInstall:              true,
-			mockInstallPackage:       model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v1.1.0"),
-			mockInstallErr:           errors.New("exit status 1: unexpected error"),
-			expectedErr:              errors.New("exit status 1: unexpected error"),
-		},
-		"error-get-build-info": {
-			pkg:                      model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v1.1.0"),
-			kind:                     model.KindLatest,
-			rebuild:                  false,
-			callCreateTempDir:        true,
-			mockCreateTempDirPattern: "mockproj-*",
-			mockCreateTempDirPath:    filepath.Join(tempPath, "mockproj-0123456789"),
-			callInstall:              true,
-			mockInstallPackage:       model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v1.1.0"),
-			callRuntimeOS:            true,
-			mockRuntimeOS:            "linux",
-			callGetBuildInfo:         true,
-			mockGetBuildInfoPath:     filepath.Join(tempPath, "mockproj-0123456789/mockproj"),
-			mockGetBuildInfo:         getBuildInfo("mockproj", "v1.1.0"),
-			mockGetBuildInfoErr:      os.ErrNotExist,
-			expectedErr:              os.ErrNotExist,
+			prepare:       func(f *fixture) { f.toolchain.installErr = errToolchain },
+			pkg:           projPackage,
+			kind:          model.KindLatest,
+			expectedErr:   isError(errToolchain),
+			expectedLinks: map[string]string{},
 		},
 		"error-move": {
-			pkg:                      model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v1.1.0"),
-			kind:                     model.KindLatest,
-			rebuild:                  false,
-			callCreateTempDir:        true,
-			mockCreateTempDirPattern: "mockproj-*",
-			mockCreateTempDirPath:    filepath.Join(tempPath, "mockproj-0123456789"),
-			callInstall:              true,
-			mockInstallPackage:       model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v1.1.0"),
-			callRuntimeOS:            true,
-			mockRuntimeOS:            "linux",
-			callGetBuildInfo:         true,
-			mockGetBuildInfoPath:     filepath.Join(tempPath, "mockproj-0123456789/mockproj"),
-			mockGetBuildInfo:         getBuildInfo("mockproj", "v1.1.0"),
-			callMove:                 true,
-			mockMoveSrc:              filepath.Join(tempPath, "mockproj-0123456789/mockproj"),
-			mockMoveDst:              filepath.Join(intBinPath, "mockproj@v1.1.0"),
-			mockMoveErr:              os.ErrExist,
-			expectedErr:              os.ErrExist,
+			prepare: func(f *fixture) {
+				f.install(projPackage+"@v1.0.0", model.KindLatest)
+				f.fs.failPath = f.managedPath("proj@v1.2.0")
+			},
+			pkg:             projPackage,
+			kind:            model.KindLatest,
+			expectedErr:     isError(errFileSystem),
+			expectedLinks:   map[string]string{"proj": "proj@v1.0.0"},
+			expectedManaged: []string{"proj@v1.0.0"},
 		},
-		"error-replace-symlink": {
-			pkg:                      model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v1.1.0"),
-			kind:                     model.KindLatest,
-			rebuild:                  false,
-			callCreateTempDir:        true,
-			mockCreateTempDirPattern: "mockproj-*",
-			mockCreateTempDirPath:    filepath.Join(tempPath, "mockproj-0123456789"),
-			callInstall:              true,
-			mockInstallPackage:       model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v1.1.0"),
-			callRuntimeOS:            true,
-			mockRuntimeOS:            "linux",
-			callGetBuildInfo:         true,
-			mockGetBuildInfoPath:     filepath.Join(tempPath, "mockproj-0123456789/mockproj"),
-			mockGetBuildInfo:         getBuildInfo("mockproj", "v1.1.0"),
-			callMove:                 true,
-			mockMoveSrc:              filepath.Join(tempPath, "mockproj-0123456789/mockproj"),
-			mockMoveDst:              filepath.Join(intBinPath, "mockproj@v1.1.0"),
-			callReplaceSymlink:       true,
-			mockReplaceSymlinkSrc:    filepath.Join(intBinPath, "mockproj@v1.1.0"),
-			mockReplaceSymlinkDst:    filepath.Join(goBinPath, "mockproj"),
-			mockReplaceSymlinkErr:    errors.New("unexpected error"),
-			expectedErr:              errors.New("unexpected error"),
+		"error-link": {
+			prepare: func(f *fixture) {
+				f.install(projPackage+"@v1.0.0", model.KindLatest)
+				f.fs.failPath = f.linkPath("proj")
+			},
+			pkg:             projPackage,
+			kind:            model.KindLatest,
+			expectedErr:     isError(errFileSystem),
+			expectedLinks:   map[string]string{"proj": "proj@v1.0.0"},
+			expectedManaged: []string{"proj@v1.0.0", "proj@v1.2.0"},
 		},
 	}
 
@@ -1335,47 +498,16 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			fs := systemmocks.NewFileSystem(t)
-			rt := systemmocks.NewRuntime(t)
-			toolchain := toolchainmocks.NewToolchain(t)
-
-			if tc.callCreateTempDir {
-				fs.EXPECT().CreateTempDir(tempPath, tc.mockCreateTempDirPattern).
-					Return(tc.mockCreateTempDirPath, func() error { return nil }, tc.mockCreateTempDirErr).Once()
+			f := newFixture(t)
+			if tc.prepare != nil {
+				tc.prepare(f)
 			}
 
-			if tc.callInstall {
-				toolchain.EXPECT().Install(
-					context.Background(),
-					tc.mockCreateTempDirPath,
-					tc.pkg,
-					tc.rebuild,
-				).Return(tc.mockInstallErr).Once()
-			}
+			err := f.manager.InstallPackage(t.Context(), model.NewPackage(tc.pkg), tc.kind, false)
+			tc.expectedErr(t, err)
 
-			if tc.callRuntimeOS {
-				rt.EXPECT().OS().Return(tc.mockRuntimeOS).Once()
-			}
-
-			if tc.callGetBuildInfo {
-				toolchain.EXPECT().GetBuildInfo(tc.mockGetBuildInfoPath).
-					Return(tc.mockGetBuildInfo, tc.mockGetBuildInfoErr).
-					Once()
-			}
-
-			if tc.callMove {
-				fs.EXPECT().Move(tc.mockMoveSrc, tc.mockMoveDst).
-					Return(tc.mockMoveErr).Once()
-			}
-
-			if tc.callReplaceSymlink {
-				fs.EXPECT().ReplaceSymlink(tc.mockReplaceSymlinkSrc, tc.mockReplaceSymlinkDst).
-					Return(tc.mockReplaceSymlinkErr).Once()
-			}
-
-			binaryManager := manager.NewGoBinaryManager(fs, rt, toolchain, workspace)
-			gotErr := binaryManager.InstallPackage(context.Background(), tc.pkg, tc.kind, tc.rebuild)
-			assert.Equal(t, tc.expectedErr, gotErr)
+			f.assertLinks(tc.expectedLinks)
+			f.assertManaged(tc.expectedManaged...)
 		})
 	}
 }
@@ -1383,61 +515,28 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 func TestGoBinaryManager_MigrateBinary(t *testing.T) {
 	t.Parallel()
 
-	workspace, err := system.NewWorkspace(
-		system.NewEnvironment(),
-		nil,
-		system.NewRuntime(),
-	)
-	require.NoError(t, err)
-
-	goBinPath := workspace.GetGoBinPath()
-	intBinPath := workspace.GetInternalBinPath()
-
 	cases := map[string]struct {
-		path                    string
-		mockGetBuildInfo        *buildinfo.BuildInfo
-		mockGetBuildInfoErr     error
-		callGetSymlinkTarget    bool
-		mockGetSymlinkTarget    string
-		mockGetSymlinkTargetErr error
-		callMoveWithSymlink     bool
-		mockMoveWithSymlinkSrc  string
-		mockMoveWithSymlinkDst  string
-		mockMoveWithSymlinkErr  error
-		expectedErr             error
+		prepare         func(f *fixture)
+		expectedErr     require.ErrorAssertionFunc
+		expectedLinks   map[string]string
+		expectedManaged []string
 	}{
 		"success": {
-			path:                   filepath.Join(goBinPath, "mockproj"),
-			mockGetBuildInfo:       getBuildInfo("mockproj", "v0.1.0"),
-			callGetSymlinkTarget:   true,
-			mockGetSymlinkTarget:   filepath.Join(goBinPath, "mockproj"),
-			callMoveWithSymlink:    true,
-			mockMoveWithSymlinkSrc: filepath.Join(goBinPath, "mockproj"),
-			mockMoveWithSymlinkDst: filepath.Join(intBinPath, "mockproj@v0.1.0"),
-		},
-		"error-get-binary-info": {
-			path:                filepath.Join(goBinPath, "mockproj"),
-			mockGetBuildInfo:    getBuildInfo("mockproj", "v0.1.0"),
-			mockGetBuildInfoErr: toolchain.ErrBinaryNotFound,
-			expectedErr:         toolchain.ErrBinaryNotFound,
+			prepare:         func(f *fixture) { f.addUnmanaged("proj", projPackage, "v1.0.0") },
+			expectedErr:     require.NoError,
+			expectedLinks:   map[string]string{"proj": "proj@v1.0.0"},
+			expectedManaged: []string{"proj@v1.0.0"},
 		},
 		"error-already-managed": {
-			path:                 filepath.Join(goBinPath, "mockproj"),
-			mockGetBuildInfo:     getBuildInfo("mockproj", "v0.1.0"),
-			callGetSymlinkTarget: true,
-			mockGetSymlinkTarget: filepath.Join(intBinPath, "mockproj@v0.1.0"),
-			expectedErr:          manager.ErrBinaryAlreadyManaged,
+			prepare:         func(f *fixture) { f.install(projPackage+"@v1.0.0", model.KindLatest) },
+			expectedErr:     isError(manager.ErrBinaryAlreadyManaged),
+			expectedLinks:   map[string]string{"proj": "proj@v1.0.0"},
+			expectedManaged: []string{"proj@v1.0.0"},
 		},
-		"error-move-with-symlink": {
-			path:                   filepath.Join(goBinPath, "mockproj"),
-			mockGetBuildInfo:       getBuildInfo("mockproj", "v0.1.0"),
-			callGetSymlinkTarget:   true,
-			mockGetSymlinkTarget:   filepath.Join(goBinPath, "mockproj"),
-			callMoveWithSymlink:    true,
-			mockMoveWithSymlinkSrc: filepath.Join(goBinPath, "mockproj"),
-			mockMoveWithSymlinkDst: filepath.Join(intBinPath, "mockproj@v0.1.0"),
-			mockMoveWithSymlinkErr: errors.New("unexpected error"),
-			expectedErr:            errors.New("unexpected error"),
+		"error-not-found": {
+			prepare:       func(*fixture) {},
+			expectedErr:   isError(toolchain.ErrBinaryNotFound),
+			expectedLinks: map[string]string{},
 		},
 	}
 
@@ -1445,28 +544,13 @@ func TestGoBinaryManager_MigrateBinary(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			fs := systemmocks.NewFileSystem(t)
-			toolchain := toolchainmocks.NewToolchain(t)
+			f := newFixture(t)
+			tc.prepare(f)
 
-			toolchain.EXPECT().GetBuildInfo(tc.path).
-				Return(tc.mockGetBuildInfo, tc.mockGetBuildInfoErr).
-				Once()
+			tc.expectedErr(t, f.manager.MigrateBinary(f.linkPath("proj")))
 
-			if tc.callGetSymlinkTarget {
-				fs.EXPECT().GetSymlinkTarget(tc.path).
-					Return(tc.mockGetSymlinkTarget, tc.mockGetSymlinkTargetErr).
-					Once()
-			}
-
-			if tc.callMoveWithSymlink {
-				fs.EXPECT().MoveWithSymlink(tc.mockMoveWithSymlinkSrc, tc.mockMoveWithSymlinkDst).
-					Return(tc.mockMoveWithSymlinkErr).
-					Once()
-			}
-
-			binaryManager := manager.NewGoBinaryManager(fs, nil, toolchain, workspace)
-			gotErr := binaryManager.MigrateBinary(tc.path)
-			assert.Equal(t, tc.expectedErr, gotErr)
+			f.assertLinks(tc.expectedLinks)
+			f.assertManaged(tc.expectedManaged...)
 		})
 	}
 }
@@ -1474,156 +558,64 @@ func TestGoBinaryManager_MigrateBinary(t *testing.T) {
 func TestGoBinaryManager_PinBinary(t *testing.T) {
 	t.Parallel()
 
-	workspace, err := system.NewWorkspace(
-		system.NewEnvironment(),
-		nil,
-		system.NewRuntime(),
-	)
-	require.NoError(t, err)
-
-	goBinPath := workspace.GetGoBinPath()
-	intBinPath := workspace.GetInternalBinPath()
-
 	cases := map[string]struct {
-		bin                   model.Binary
-		kind                  model.Kind
-		mockListBinaries      []string
-		mockListBinariesErr   error
-		mockBinPath           string
-		callReplaceSymlink    bool
-		mockReplaceSymlinkSrc string
-		mockReplaceSymlinkDst string
-		mockReplaceSymlinkErr error
-		expectedErr           error
+		prepare       func(f *fixture)
+		bin           string
+		kind          model.Kind
+		expectedErr   require.ErrorAssertionFunc
+		expectedLinks map[string]string
 	}{
-		"success-version-latest-kind-latest": {
-			bin:  model.NewBinaryFromString("mockproj2"),
-			kind: model.KindLatest,
-			mockListBinaries: []string{
-				filepath.Join(intBinPath, "mockproj1@v0.3.0"),
-				filepath.Join(intBinPath, "mockproj2@v0.4.0"),
-				filepath.Join(intBinPath, "mockproj2@v1.2.0"),
-				filepath.Join(intBinPath, "mockproj2@v1.3.0"),
-				filepath.Join(intBinPath, "mockproj2@v1.3.1"),
-				filepath.Join(intBinPath, "mockproj3@v2.1.0"),
-				filepath.Join(intBinPath, "mockproj2@v2.2.0"),
-			},
-			mockBinPath:           filepath.Join(goBinPath, "mockproj2"),
-			callReplaceSymlink:    true,
-			mockReplaceSymlinkSrc: filepath.Join(intBinPath, "mockproj2@v2.2.0"),
-			mockReplaceSymlinkDst: filepath.Join(goBinPath, "mockproj2"),
+		"success-latest": {
+			bin:           "proj",
+			kind:          model.KindLatest,
+			expectedErr:   require.NoError,
+			expectedLinks: map[string]string{"proj": "proj@v2.2.0"},
 		},
-		"success-version-latest-kind-major": {
-			bin:  model.NewBinaryFromString("mockproj2"),
-			kind: model.KindMajor,
-			mockListBinaries: []string{
-				filepath.Join(intBinPath, "mockproj1@v0.3.0"),
-				filepath.Join(intBinPath, "mockproj2@v0.4.0"),
-				filepath.Join(intBinPath, "mockproj2@v1.2.0"),
-				filepath.Join(intBinPath, "mockproj2@v1.3.0"),
-				filepath.Join(intBinPath, "mockproj2@v1.3.1"),
-				filepath.Join(intBinPath, "mockproj3@v2.1.0"),
-				filepath.Join(intBinPath, "mockproj2@v2.2.0"),
-			},
-			mockBinPath:           filepath.Join(goBinPath, "mockproj2-v2"),
-			callReplaceSymlink:    true,
-			mockReplaceSymlinkSrc: filepath.Join(intBinPath, "mockproj2@v2.2.0"),
-			mockReplaceSymlinkDst: filepath.Join(goBinPath, "mockproj2-v2"),
+		"success-latest-as-major": {
+			bin:           "proj",
+			kind:          model.KindMajor,
+			expectedErr:   require.NoError,
+			expectedLinks: map[string]string{"proj-v2": "proj@v2.2.0"},
 		},
-		"success-version-latest-kind-minor": {
-			bin:  model.NewBinaryFromString("mockproj2"),
-			kind: model.KindMinor,
-			mockListBinaries: []string{
-				filepath.Join(intBinPath, "mockproj1@v0.3.0"),
-				filepath.Join(intBinPath, "mockproj2@v0.4.0"),
-				filepath.Join(intBinPath, "mockproj2@v1.2.0"),
-				filepath.Join(intBinPath, "mockproj2@v1.3.0"),
-				filepath.Join(intBinPath, "mockproj2@v1.3.1"),
-				filepath.Join(intBinPath, "mockproj3@v2.1.0"),
-				filepath.Join(intBinPath, "mockproj2@v2.2.0"),
-			},
-			mockBinPath:           filepath.Join(goBinPath, "mockproj2-v2.2"),
-			callReplaceSymlink:    true,
-			mockReplaceSymlinkSrc: filepath.Join(intBinPath, "mockproj2@v2.2.0"),
-			mockReplaceSymlinkDst: filepath.Join(goBinPath, "mockproj2-v2.2"),
+		"success-latest-as-minor": {
+			bin:           "proj",
+			kind:          model.KindMinor,
+			expectedErr:   require.NoError,
+			expectedLinks: map[string]string{"proj-v2.2": "proj@v2.2.0"},
 		},
-		"success-version-v1-kind-latest": {
-			bin:  model.NewBinaryFromString("mockproj2@v1"),
-			kind: model.KindLatest,
-			mockListBinaries: []string{
-				filepath.Join(intBinPath, "mockproj1@v0.3.0"),
-				filepath.Join(intBinPath, "mockproj2@v0.4.0"),
-				filepath.Join(intBinPath, "mockproj2@v1.2.0"),
-				filepath.Join(intBinPath, "mockproj2@v1.3.0"),
-				filepath.Join(intBinPath, "mockproj2@v1.3.1"),
-				filepath.Join(intBinPath, "mockproj3@v2.1.0"),
-				filepath.Join(intBinPath, "mockproj2@v2.2.0"),
-			},
-			mockBinPath:           filepath.Join(goBinPath, "mockproj2"),
-			callReplaceSymlink:    true,
-			mockReplaceSymlinkSrc: filepath.Join(intBinPath, "mockproj2@v1.3.1"),
-			mockReplaceSymlinkDst: filepath.Join(goBinPath, "mockproj2"),
+		"success-major-version": {
+			bin:           "proj@v1",
+			kind:          model.KindLatest,
+			expectedErr:   require.NoError,
+			expectedLinks: map[string]string{"proj": "proj@v1.3.1"},
 		},
-		"success-version-v1.2-kind-latest": {
-			bin:  model.NewBinaryFromString("mockproj2@v1.2"),
-			kind: model.KindLatest,
-			mockListBinaries: []string{
-				filepath.Join(intBinPath, "mockproj1@v0.3.0"),
-				filepath.Join(intBinPath, "mockproj2@v0.4.0"),
-				filepath.Join(intBinPath, "mockproj2@v1.2.0"),
-				filepath.Join(intBinPath, "mockproj2@v1.3.0"),
-				filepath.Join(intBinPath, "mockproj2@v1.3.1"),
-				filepath.Join(intBinPath, "mockproj3@v2.1.0"),
-				filepath.Join(intBinPath, "mockproj2@v2.2.0"),
-			},
-			mockBinPath:           filepath.Join(goBinPath, "mockproj2"),
-			callReplaceSymlink:    true,
-			mockReplaceSymlinkSrc: filepath.Join(intBinPath, "mockproj2@v1.2.0"),
-			mockReplaceSymlinkDst: filepath.Join(goBinPath, "mockproj2"),
+		"success-minor-version": {
+			bin:           "proj@v1.2",
+			kind:          model.KindLatest,
+			expectedErr:   require.NoError,
+			expectedLinks: map[string]string{"proj": "proj@v1.2.0"},
 		},
-		"success-version-v1.3.0-kind-latest": {
-			bin:  model.NewBinaryFromString("mockproj2@v1.3.0"),
-			kind: model.KindLatest,
-			mockListBinaries: []string{
-				filepath.Join(intBinPath, "mockproj1@v0.3.0"),
-				filepath.Join(intBinPath, "mockproj2@v0.4.0"),
-				filepath.Join(intBinPath, "mockproj2@v1.2.0"),
-				filepath.Join(intBinPath, "mockproj2@v1.3.0"),
-				filepath.Join(intBinPath, "mockproj2@v1.3.1"),
-				filepath.Join(intBinPath, "mockproj3@v2.1.0"),
-				filepath.Join(intBinPath, "mockproj2@v2.2.0"),
-			},
-			mockBinPath:           filepath.Join(goBinPath, "mockproj2"),
-			callReplaceSymlink:    true,
-			mockReplaceSymlinkSrc: filepath.Join(intBinPath, "mockproj2@v1.3.0"),
-			mockReplaceSymlinkDst: filepath.Join(goBinPath, "mockproj2"),
+		"success-patch-version": {
+			bin:           "proj@v1.3.0",
+			kind:          model.KindMinor,
+			expectedErr:   require.NoError,
+			expectedLinks: map[string]string{"proj-v1.3": "proj@v1.3.0"},
 		},
-		"error-list-binaries": {
-			bin:                 model.NewBinaryFromString("mockproj1"),
-			kind:                model.KindLatest,
-			mockListBinariesErr: os.ErrNotExist,
-			expectedErr:         os.ErrNotExist,
-		},
-		"error-binary-not-found": {
-			bin:  model.NewBinaryFromString("mockproj1@v0.4"),
-			kind: model.KindLatest,
-			mockListBinaries: []string{
-				filepath.Join(intBinPath, "mockproj1@v0.3.0"),
+		"success-version-before-module-moved": {
+			prepare: func(f *fixture) {
+				f.install(movedPackage+"@v1.0.0", model.KindLatest)
+				require.NoError(f.t, f.newManager().UpgradeBinary(f.t.Context(), f.linkPath("moved"), false, false))
 			},
-			expectedErr: toolchain.ErrBinaryNotFound,
+			bin:           "moved@v1.0.0",
+			kind:          model.KindLatest,
+			expectedErr:   require.NoError,
+			expectedLinks: map[string]string{"moved": "moved@v1.0.0"},
 		},
-		"error-replace-symlink": {
-			bin:  model.NewBinaryFromString("mockproj1"),
-			kind: model.KindLatest,
-			mockListBinaries: []string{
-				filepath.Join(intBinPath, "mockproj1@v0.3.0"),
-			},
-			mockBinPath:           filepath.Join(goBinPath, "mockproj1"),
-			callReplaceSymlink:    true,
-			mockReplaceSymlinkSrc: filepath.Join(intBinPath, "mockproj1@v0.3.0"),
-			mockReplaceSymlinkDst: filepath.Join(goBinPath, "mockproj1"),
-			mockReplaceSymlinkErr: errors.New("unexpected error"),
-			expectedErr:           errors.New("unexpected error"),
+		"error-not-found": {
+			bin:           "proj@v3",
+			kind:          model.KindLatest,
+			expectedErr:   isError(toolchain.ErrBinaryNotFound),
+			expectedLinks: map[string]string{},
 		},
 	}
 
@@ -1631,22 +623,16 @@ func TestGoBinaryManager_PinBinary(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			fs := systemmocks.NewFileSystem(t)
-			toolchain := toolchainmocks.NewToolchain(t)
-
-			fs.EXPECT().ListBinaries(intBinPath).
-				Return(tc.mockListBinaries, tc.mockListBinariesErr).
-				Once()
-
-			if tc.callReplaceSymlink {
-				fs.EXPECT().ReplaceSymlink(tc.mockReplaceSymlinkSrc, tc.mockReplaceSymlinkDst).
-					Return(tc.mockReplaceSymlinkErr).
-					Once()
+			f := newFixture(t)
+			f.addManaged("proj@v0.4.0", "proj@v1.2.0", "proj@v1.3.0", "proj@v1.3.1", "proj@v2.2.0", "proj3@v3.0.0")
+			if tc.prepare != nil {
+				tc.prepare(f)
 			}
 
-			binaryManager := manager.NewGoBinaryManager(fs, nil, toolchain, workspace)
-			gotErr := binaryManager.PinBinary(tc.bin, tc.kind)
-			assert.Equal(t, tc.expectedErr, gotErr)
+			err := f.manager.PinBinary(binary(tc.bin), tc.kind)
+			tc.expectedErr(t, err)
+
+			f.assertLinks(tc.expectedLinks)
 		})
 	}
 }
@@ -1654,177 +640,27 @@ func TestGoBinaryManager_PinBinary(t *testing.T) {
 func TestGoBinaryManager_PruneBinary(t *testing.T) {
 	t.Parallel()
 
-	workspace, err := system.NewWorkspace(
-		system.NewEnvironment(),
-		nil,
-		system.NewRuntime(),
-	)
-	require.NoError(t, err)
-
-	goBinPath := workspace.GetGoBinPath()
-	intBinPath := workspace.GetInternalBinPath()
-
 	cases := map[string]struct {
-		bin                       model.Binary
-		mockListBinariesCalls     []mockListBinariesCall
-		mockGetBuildInfoCalls     []mockGetBuildInfoCall
-		mockGetSymlinkTargetCalls []mockGetSymlinkTargetCall
-		mockRemoveCalls           []mockRemoveCall
-		expectedErr               error
+		prepare         func(f *fixture)
+		bin             string
+		expectedErr     require.ErrorAssertionFunc
+		expectedManaged []string
 	}{
-		"success-no-binaries-to-prune": {
-			bin: model.NewBinaryFromString("mockproj"),
-			mockListBinariesCalls: []mockListBinariesCall{
-				{
-					path: intBinPath,
-					binaries: []string{
-						filepath.Join(intBinPath, "mockproj1@v1.2.0"),
-						filepath.Join(intBinPath, "mockproj2@v2.0.0"),
-						filepath.Join(intBinPath, "mockproj2@v2.1.0"),
-					},
-				},
-			},
+		"success-all-versions": {
+			bin:             "proj",
+			expectedErr:     require.NoError,
+			expectedManaged: []string{"other@v1.0.0", "proj@v1.0.0"},
 		},
-		"success-binaries-to-prune": {
-			bin: model.NewBinaryFromString("mockproj2@v2"),
-			mockListBinariesCalls: []mockListBinariesCall{
-				{
-					path: intBinPath,
-					binaries: []string{
-						filepath.Join(intBinPath, "mockproj2@v1.8.0"),
-						filepath.Join(intBinPath, "mockproj2@v2.1.0"),
-					},
-				},
-				{
-					path: goBinPath,
-					binaries: []string{
-						filepath.Join(goBinPath, "mockproj2"),
-					},
-				},
-			},
-			mockGetBuildInfoCalls: []mockGetBuildInfoCall{
-				{
-					path: filepath.Join(intBinPath, "mockproj2@v2.1.0"),
-					info: getBuildInfo("mockproj2@v2", "v2.1.0"),
-				},
-			},
-			mockGetSymlinkTargetCalls: []mockGetSymlinkTargetCall{
-				{
-					path: filepath.Join(intBinPath, "mockproj2@v2.1.0"),
-					err:  os.ErrNotExist,
-				},
-				{
-					path:   filepath.Join(goBinPath, "mockproj2"),
-					target: filepath.Join(intBinPath, "mockproj2@v1.8.0"),
-				},
-			},
-			mockRemoveCalls: []mockRemoveCall{
-				{
-					bin: filepath.Join(intBinPath, "mockproj2@v2.1.0"),
-				},
-			},
+		"success-major-version": {
+			bin:             "proj@v1",
+			expectedErr:     require.NoError,
+			expectedManaged: []string{"other@v1.0.0", "proj@v1.0.0", "proj@v2.0.0"},
 		},
-		"success-skip-pinned-binary": {
-			bin: model.NewBinaryFromString("mockproj2"),
-			mockListBinariesCalls: []mockListBinariesCall{
-				{
-					path: intBinPath,
-					binaries: []string{
-						filepath.Join(intBinPath, "mockproj2@v2.1.0"),
-					},
-				},
-				{
-					path: goBinPath,
-					binaries: []string{
-						filepath.Join(goBinPath, "mockproj2"),
-					},
-				},
-			},
-			mockGetBuildInfoCalls: []mockGetBuildInfoCall{
-				{
-					path: filepath.Join(intBinPath, "mockproj2@v2.1.0"),
-					info: getBuildInfo("mockproj2@v2", "v2.1.0"),
-				},
-			},
-			mockGetSymlinkTargetCalls: []mockGetSymlinkTargetCall{
-				{
-					path: filepath.Join(intBinPath, "mockproj2@v2.1.0"),
-					err:  os.ErrNotExist,
-				},
-				{
-					path:   filepath.Join(goBinPath, "mockproj2"),
-					target: filepath.Join(intBinPath, "mockproj2@v2.1.0"),
-				},
-			},
-		},
-		"error-list-binaries": {
-			bin: model.NewBinaryFromString("mockproj2@v2"),
-			mockListBinariesCalls: []mockListBinariesCall{
-				{
-					path: intBinPath,
-					err:  os.ErrNotExist,
-				},
-			},
-			expectedErr: os.ErrNotExist,
-		},
-		"error-get-binary-info": {
-			bin: model.NewBinaryFromString("mockproj2"),
-			mockListBinariesCalls: []mockListBinariesCall{
-				{
-					path: intBinPath,
-					binaries: []string{
-						filepath.Join(intBinPath, "mockproj2@v2.1.0"),
-					},
-				},
-			},
-			mockGetBuildInfoCalls: []mockGetBuildInfoCall{
-				{
-					path: filepath.Join(intBinPath, "mockproj2@v2.1.0"),
-					err:  toolchain.ErrBinaryBuiltWithoutGoModules,
-				},
-			},
-			expectedErr: toolchain.ErrBinaryBuiltWithoutGoModules,
-		},
-		"error-remove-binary": {
-			bin: model.NewBinaryFromString("mockproj2@v2"),
-			mockListBinariesCalls: []mockListBinariesCall{
-				{
-					path: intBinPath,
-					binaries: []string{
-						filepath.Join(intBinPath, "mockproj2@v1.8.0"),
-						filepath.Join(intBinPath, "mockproj2@v2.1.0"),
-					},
-				},
-				{
-					path: goBinPath,
-					binaries: []string{
-						filepath.Join(goBinPath, "mockproj2"),
-					},
-				},
-			},
-			mockGetBuildInfoCalls: []mockGetBuildInfoCall{
-				{
-					path: filepath.Join(intBinPath, "mockproj2@v2.1.0"),
-					info: getBuildInfo("mockproj2@v2", "v2.1.0"),
-				},
-			},
-			mockGetSymlinkTargetCalls: []mockGetSymlinkTargetCall{
-				{
-					path: filepath.Join(intBinPath, "mockproj2@v2.1.0"),
-					err:  os.ErrNotExist,
-				},
-				{
-					path:   filepath.Join(goBinPath, "mockproj2"),
-					target: filepath.Join(intBinPath, "mockproj2@v1.8.0"),
-				},
-			},
-			mockRemoveCalls: []mockRemoveCall{
-				{
-					bin: filepath.Join(intBinPath, "mockproj2@v2.1.0"),
-					err: errors.New("unexpected error"),
-				},
-			},
-			expectedErr: errors.New("unexpected error"),
+		"error-remove": {
+			prepare:         func(f *fixture) { f.fs.failPath = f.managedPath("proj@v1.1.0") },
+			bin:             "proj",
+			expectedErr:     isError(errFileSystem),
+			expectedManaged: []string{"other@v1.0.0", "proj@v1.0.0", "proj@v1.1.0", "proj@v1.2.0", "proj@v2.0.0"},
 		},
 	}
 
@@ -1832,36 +668,17 @@ func TestGoBinaryManager_PruneBinary(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			fs := systemmocks.NewFileSystem(t)
-			toolchain := toolchainmocks.NewToolchain(t)
-
-			for _, call := range tc.mockListBinariesCalls {
-				fs.EXPECT().ListBinaries(call.path).
-					Return(call.binaries, call.err).
-					Once()
+			f := newFixture(t)
+			f.install(projPackage+"@v1.0.0", model.KindLatest)
+			f.addManaged("proj@v1.1.0", "proj@v1.2.0", "proj@v2.0.0", "other@v1.0.0")
+			if tc.prepare != nil {
+				tc.prepare(f)
 			}
 
-			for _, call := range tc.mockGetBuildInfoCalls {
-				toolchain.EXPECT().GetBuildInfo(call.path).
-					Return(call.info, call.err).
-					Once()
-			}
+			tc.expectedErr(t, f.manager.PruneBinary(binary(tc.bin)))
 
-			for _, call := range tc.mockGetSymlinkTargetCalls {
-				fs.EXPECT().GetSymlinkTarget(call.path).
-					Return(call.target, call.err).
-					Once()
-			}
-
-			for _, call := range tc.mockRemoveCalls {
-				fs.EXPECT().Remove(call.bin).
-					Return(call.err).
-					Once()
-			}
-
-			binaryManager := manager.NewGoBinaryManager(fs, nil, toolchain, workspace)
-			gotErr := binaryManager.PruneBinary(tc.bin)
-			assert.Equal(t, tc.expectedErr, gotErr)
+			f.assertManaged(tc.expectedManaged...)
+			f.assertLinks(map[string]string{"proj": "proj@v1.0.0"})
 		})
 	}
 }
@@ -1869,35 +686,32 @@ func TestGoBinaryManager_PruneBinary(t *testing.T) {
 func TestGoBinaryManager_UninstallBinary(t *testing.T) {
 	t.Parallel()
 
-	workspace, err := system.NewWorkspace(
-		system.NewEnvironment(),
-		nil,
-		system.NewRuntime(),
-	)
-	require.NoError(t, err)
-
-	goBinPath := workspace.GetGoBinPath()
-
 	cases := map[string]struct {
-		bin           model.Binary
-		mockRemoveErr error
-		expectedErr   error
+		prepare       func(f *fixture)
+		bin           string
+		expectedErr   require.ErrorAssertionFunc
+		expectedLinks map[string]string
 	}{
-		"success-unmanaged-binary": {
-			bin: model.NewBinaryFromString("mockproj"),
+		"success-managed": {
+			bin:           "proj",
+			expectedErr:   require.NoError,
+			expectedLinks: map[string]string{"tool": ""},
 		},
-		"success-managed-binary": {
-			bin: model.NewBinaryFromString("mockproj"),
+		"success-unmanaged": {
+			bin:           "tool",
+			expectedErr:   require.NoError,
+			expectedLinks: map[string]string{"proj": "proj@v1.0.0"},
 		},
-		"error-binary-not-found": {
-			bin:           model.NewBinaryFromString("mockproj"),
-			mockRemoveErr: os.ErrNotExist,
-			expectedErr:   os.ErrNotExist,
+		"error-not-found": {
+			bin:           "missing",
+			expectedErr:   isError(os.ErrNotExist),
+			expectedLinks: map[string]string{"proj": "proj@v1.0.0", "tool": ""},
 		},
-		"error-remove-binary": {
-			bin:           model.NewBinaryFromString("mockproj"),
-			mockRemoveErr: errors.New("unexpected error"),
-			expectedErr:   errors.New("unexpected error"),
+		"error-remove": {
+			prepare:       func(f *fixture) { f.fs.failPath = f.linkPath("tool") },
+			bin:           "tool",
+			expectedErr:   isError(errFileSystem),
+			expectedLinks: map[string]string{"proj": "proj@v1.0.0", "tool": ""},
 		},
 	}
 
@@ -1905,15 +719,17 @@ func TestGoBinaryManager_UninstallBinary(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			fs := systemmocks.NewFileSystem(t)
+			f := newFixture(t)
+			f.install(projPackage+"@v1.0.0", model.KindLatest)
+			f.addUnmanaged("tool", "example.com/tool", "v1.0.0")
+			if tc.prepare != nil {
+				tc.prepare(f)
+			}
 
-			fs.EXPECT().Remove(filepath.Join(goBinPath, tc.bin.String())).
-				Return(tc.mockRemoveErr).
-				Once()
+			tc.expectedErr(t, f.manager.UninstallBinary(binary(tc.bin)))
 
-			binaryManager := manager.NewGoBinaryManager(fs, nil, nil, workspace)
-			gotErr := binaryManager.UninstallBinary(tc.bin)
-			assert.Equal(t, tc.expectedErr, gotErr)
+			f.assertLinks(tc.expectedLinks)
+			f.assertManaged("proj@v1.0.0")
 		})
 	}
 }
@@ -1921,270 +737,99 @@ func TestGoBinaryManager_UninstallBinary(t *testing.T) {
 func TestGoBinaryManager_UpgradeBinary(t *testing.T) {
 	t.Parallel()
 
-	workspace, err := system.NewWorkspace(
-		system.NewEnvironment(),
-		nil,
-		system.NewRuntime(),
-	)
-	require.NoError(t, err)
-
-	goBinPath := workspace.GetGoBinPath()
-	intBinPath := workspace.GetInternalBinPath()
-	tempPath := workspace.GetInternalTempPath()
+	installed := func(version string, kind model.Kind) func(f *fixture) {
+		return func(f *fixture) { f.install(projPackage+"@"+version, kind) }
+	}
+	unmanaged := func(name string) func(f *fixture) {
+		return func(f *fixture) { f.addUnmanaged(name, projPackage, "v1.0.0") }
+	}
+	localBuild := func(pkg, version string) func(f *fixture) {
+		return func(f *fixture) { f.writeFile(f.linkPath("proj"), binaryContent(pkg, version, "")) }
+	}
 
 	cases := map[string]struct {
-		binFullPath                     string
-		majorUpgrade                    bool
-		rebuild                         bool
-		mockGetBuildInfo                *buildinfo.BuildInfo
-		mockGetBuildInfoErr             error
-		callGetSymlinkTarget            bool
-		mockGetSymlinkTarget            string
-		mockGetSymlinkTargetErr         error
-		mockGetLatestModuleVersionCalls []mockGetLatestModuleVersionCall
-		callCreateTempDir               bool
-		mockCreateTempDirPattern        string
-		mockCreateTempDirPath           string
-		mockCreateTempDirErr            error
-		callInstall                     bool
-		mockInstallPackage              model.Package
-		mockInstallErr                  error
-		callGetBuildInfo2               bool
-		mockGetBuildInfo2Path           string
-		mockGetBuildInfo2               *buildinfo.BuildInfo
-		mockGetBuildInfo2Err            error
-		callMove                        bool
-		mockMoveSrc                     string
-		mockMoveDst                     string
-		mockMoveErr                     error
-		callReplaceSymlink              bool
-		mockReplaceSymlinkSrc           string
-		mockReplaceSymlinkDst           string
-		mockReplaceSymlinkErr           error
-		expectedErr                     error
+		prepare          func(f *fixture)
+		link             string
+		major            bool
+		expectedErr      require.ErrorAssertionFunc
+		expectedInstalls []string
+		expectedLinks    map[string]string
 	}{
-		"success-no-minor-upgrade-available": {
-			binFullPath:          filepath.Join(goBinPath, "mockproj"),
-			majorUpgrade:         false,
-			rebuild:              false,
-			mockGetBuildInfo:     getBuildInfo("mockproj", "v0.1.0"),
-			callGetSymlinkTarget: true,
-			mockGetSymlinkTarget: filepath.Join(intBinPath, "mockproj@v0.1.0"),
-			mockGetLatestModuleVersionCalls: []mockGetLatestModuleVersionCall{
-				{
-					module:       model.NewLatestModule("example.com/mockorg/mockproj"),
-					latestModule: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-				},
-			},
+		"success-up-to-date": {
+			prepare:       installed("v1.2.0", model.KindLatest),
+			link:          "proj",
+			expectedErr:   require.NoError,
+			expectedLinks: map[string]string{"proj": "proj@v1.2.0"},
 		},
-		"success-no-major-upgrade-available": {
-			binFullPath:          filepath.Join(goBinPath, "mockproj"),
-			majorUpgrade:         true,
-			rebuild:              false,
-			mockGetBuildInfo:     getBuildInfo("mockproj", "v0.1.0"),
-			callGetSymlinkTarget: true,
-			mockGetSymlinkTarget: filepath.Join(intBinPath, "mockproj@v0.1.0"),
-			mockGetLatestModuleVersionCalls: []mockGetLatestModuleVersionCall{
-				{
-					module:       model.NewLatestModule("example.com/mockorg/mockproj"),
-					latestModule: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-				},
-				{
-					module: model.NewLatestModule("example.com/mockorg/mockproj/v2"),
-					err:    toolchain.ErrModuleNotFound,
-				},
-			},
+		"success-minor": {
+			prepare:          installed("v1.0.0", model.KindLatest),
+			link:             "proj",
+			expectedErr:      require.NoError,
+			expectedInstalls: []string{projPackage + "@v1.2.0"},
+			expectedLinks:    map[string]string{"proj": "proj@v1.2.0"},
 		},
-		"success-no-upgrade-available-rebuild": {
-			binFullPath:          filepath.Join(goBinPath, "mockproj"),
-			majorUpgrade:         false,
-			rebuild:              true,
-			mockGetBuildInfo:     getBuildInfo("mockproj", "v0.1.0"),
-			callGetSymlinkTarget: true,
-			mockGetSymlinkTarget: filepath.Join(intBinPath, "mockproj@v0.1.0"),
-			mockGetLatestModuleVersionCalls: []mockGetLatestModuleVersionCall{
-				{
-					module:       model.NewLatestModule("example.com/mockorg/mockproj"),
-					latestModule: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-				},
-			},
-			callCreateTempDir:        true,
-			mockCreateTempDirPattern: "mockproj-*",
-			mockCreateTempDirPath:    filepath.Join(tempPath, "mockproj-0123456789"),
-			callInstall:              true,
-			mockInstallPackage:       model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v0.1.0"),
-			callGetBuildInfo2:        true,
-			mockGetBuildInfo2Path:    filepath.Join(tempPath, "mockproj-0123456789", "mockproj"),
-			mockGetBuildInfo2:        getBuildInfo("mockproj", "v0.1.0"),
-			callMove:                 true,
-			mockMoveSrc:              filepath.Join(tempPath, "mockproj-0123456789", "mockproj"),
-			mockMoveDst:              filepath.Join(intBinPath, "mockproj@v0.1.0"),
-			callReplaceSymlink:       true,
-			mockReplaceSymlinkSrc:    filepath.Join(intBinPath, "mockproj@v0.1.0"),
-			mockReplaceSymlinkDst:    filepath.Join(goBinPath, "mockproj"),
+		"success-major": {
+			prepare:          installed("v1.0.0", model.KindLatest),
+			link:             "proj",
+			major:            true,
+			expectedErr:      require.NoError,
+			expectedInstalls: []string{projModule + "/v2/cmd/proj@v2.0.0"},
+			expectedLinks:    map[string]string{"proj": "proj@v2.0.0"},
 		},
-		"success-minor-upgrade-available": {
-			binFullPath:          filepath.Join(goBinPath, "mockproj"),
-			majorUpgrade:         false,
-			rebuild:              false,
-			mockGetBuildInfo:     getBuildInfo("mockproj", "v1.0.0"),
-			callGetSymlinkTarget: true,
-			mockGetSymlinkTarget: filepath.Join(intBinPath, "mockproj@v0.1.0"),
-			mockGetLatestModuleVersionCalls: []mockGetLatestModuleVersionCall{
-				{
-					module:       model.NewLatestModule("example.com/mockorg/mockproj"),
-					latestModule: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v1.1.0")),
-				},
-			},
-			callCreateTempDir:        true,
-			mockCreateTempDirPattern: "mockproj-*",
-			mockCreateTempDirPath:    filepath.Join(tempPath, "mockproj-0123456789"),
-			callInstall:              true,
-			mockInstallPackage:       model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v1.1.0"),
-			callGetBuildInfo2:        true,
-			mockGetBuildInfo2Path:    filepath.Join(tempPath, "mockproj-0123456789", "mockproj"),
-			mockGetBuildInfo2:        getBuildInfo("mockproj", "v1.1.0"),
-			callMove:                 true,
-			mockMoveSrc:              filepath.Join(tempPath, "mockproj-0123456789", "mockproj"),
-			mockMoveDst:              filepath.Join(intBinPath, "mockproj@v1.1.0"),
-			callReplaceSymlink:       true,
-			mockReplaceSymlinkSrc:    filepath.Join(intBinPath, "mockproj@v1.1.0"),
-			mockReplaceSymlinkDst:    filepath.Join(goBinPath, "mockproj"),
+		"success-pinned-major": {
+			prepare:          installed("v1.0.0", model.KindMajor),
+			link:             "proj-v1",
+			major:            true,
+			expectedErr:      require.NoError,
+			expectedInstalls: []string{projPackage + "@v1.2.0"},
+			expectedLinks:    map[string]string{"proj-v1": "proj@v1.2.0"},
 		},
-		"success-major-upgrade-available": {
-			binFullPath:          filepath.Join(goBinPath, "mockproj"),
-			majorUpgrade:         true,
-			rebuild:              false,
-			mockGetBuildInfo:     getBuildInfo("mockproj", "v0.1.0"),
-			callGetSymlinkTarget: true,
-			mockGetSymlinkTarget: filepath.Join(intBinPath, "mockproj@v0.1.0"),
-			mockGetLatestModuleVersionCalls: []mockGetLatestModuleVersionCall{
-				{
-					module:       model.NewLatestModule("example.com/mockorg/mockproj"),
-					latestModule: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v1.0.0")),
-				},
-				{
-					module:       model.NewLatestModule("example.com/mockorg/mockproj/v2"),
-					latestModule: model.NewModule("example.com/mockorg/mockproj/v2", model.NewVersion("v2.0.0")),
-				},
-				{
-					module: model.NewLatestModule("example.com/mockorg/mockproj/v3"),
-					err:    toolchain.ErrModuleNotFound,
-				},
-			},
-			callCreateTempDir:        true,
-			mockCreateTempDirPattern: "mockproj-*",
-			mockCreateTempDirPath:    filepath.Join(tempPath, "mockproj-0123456789"),
-			callInstall:              true,
-			mockInstallPackage:       model.NewPackage("example.com/mockorg/mockproj/v2/cmd/mockproj@v2.0.0"),
-			callGetBuildInfo2:        true,
-			mockGetBuildInfo2Path:    filepath.Join(tempPath, "mockproj-0123456789", "mockproj"),
-			mockGetBuildInfo2:        getBuildInfo("mockproj", "v2.0.0"),
-			callMove:                 true,
-			mockMoveSrc:              filepath.Join(tempPath, "mockproj-0123456789", "mockproj"),
-			mockMoveDst:              filepath.Join(intBinPath, "mockproj@v2.0.0"),
-			callReplaceSymlink:       true,
-			mockReplaceSymlinkSrc:    filepath.Join(intBinPath, "mockproj@v2.0.0"),
-			mockReplaceSymlinkDst:    filepath.Join(goBinPath, "mockproj"),
+		"success-pinned-minor": {
+			prepare:          installed("v1.0.0", model.KindMinor),
+			link:             "proj-v1.0",
+			major:            true,
+			expectedErr:      require.NoError,
+			expectedInstalls: []string{projPackage + "@v1.0.5"},
+			expectedLinks:    map[string]string{"proj-v1.0": "proj@v1.0.5"},
 		},
-		"success-upgrade-available-kind-major": {
-			binFullPath:          filepath.Join(goBinPath, "mockproj-v0"),
-			majorUpgrade:         true,
-			rebuild:              false,
-			mockGetBuildInfo:     getBuildInfo("mockproj", "v0.1.0"),
-			callGetSymlinkTarget: true,
-			mockGetSymlinkTarget: filepath.Join(intBinPath, "mockproj@v0.1.0"),
-			mockGetLatestModuleVersionCalls: []mockGetLatestModuleVersionCall{
-				{
-					module:       model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0")),
-					latestModule: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.2.0")),
-				},
-			},
-			callCreateTempDir:        true,
-			mockCreateTempDirPattern: "mockproj-*",
-			mockCreateTempDirPath:    filepath.Join(tempPath, "mockproj-0123456789"),
-			callInstall:              true,
-			mockInstallPackage:       model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v0.2.0"),
-			callGetBuildInfo2:        true,
-			mockGetBuildInfo2Path:    filepath.Join(tempPath, "mockproj-0123456789", "mockproj"),
-			mockGetBuildInfo2:        getBuildInfo("mockproj", "v0.2.0"),
-			callMove:                 true,
-			mockMoveSrc:              filepath.Join(tempPath, "mockproj-0123456789", "mockproj"),
-			mockMoveDst:              filepath.Join(intBinPath, "mockproj@v0.2.0"),
-			callReplaceSymlink:       true,
-			mockReplaceSymlinkSrc:    filepath.Join(intBinPath, "mockproj@v0.2.0"),
-			mockReplaceSymlinkDst:    filepath.Join(goBinPath, "mockproj-v0"),
+		"success-moved-module": {
+			prepare:          func(f *fixture) { f.install(movedPackage+"@v1.0.0", model.KindLatest) },
+			link:             "moved",
+			expectedErr:      require.NoError,
+			expectedInstalls: []string{"example.com/after/cmd/moved@v1.1.0"},
+			expectedLinks:    map[string]string{"moved": "moved@v1.1.0"},
 		},
-		"success-upgrade-available-kind-minor": {
-			binFullPath:          filepath.Join(goBinPath, "mockproj-v0.1"),
-			majorUpgrade:         true,
-			rebuild:              false,
-			mockGetBuildInfo:     getBuildInfo("mockproj", "v0.1.0"),
-			callGetSymlinkTarget: true,
-			mockGetSymlinkTarget: filepath.Join(intBinPath, "mockproj@v0.1.0"),
-			mockGetLatestModuleVersionCalls: []mockGetLatestModuleVersionCall{
-				{
-					module:       model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1")),
-					latestModule: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.1")),
-				},
-			},
-			callCreateTempDir:        true,
-			mockCreateTempDirPattern: "mockproj-*",
-			mockCreateTempDirPath:    filepath.Join(tempPath, "mockproj-0123456789"),
-			callInstall:              true,
-			mockInstallPackage:       model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v0.1.1"),
-			callGetBuildInfo2:        true,
-			mockGetBuildInfo2Path:    filepath.Join(tempPath, "mockproj-0123456789", "mockproj"),
-			mockGetBuildInfo2:        getBuildInfo("mockproj", "v0.1.1"),
-			callMove:                 true,
-			mockMoveSrc:              filepath.Join(tempPath, "mockproj-0123456789", "mockproj"),
-			mockMoveDst:              filepath.Join(intBinPath, "mockproj@v0.1.1"),
-			callReplaceSymlink:       true,
-			mockReplaceSymlinkSrc:    filepath.Join(intBinPath, "mockproj@v0.1.1"),
-			mockReplaceSymlinkDst:    filepath.Join(goBinPath, "mockproj-v0.1"),
+		"success-unmanaged": {
+			prepare:          unmanaged("proj"),
+			link:             "proj",
+			expectedErr:      require.NoError,
+			expectedInstalls: []string{projPackage + "@v1.2.0"},
+			expectedLinks:    map[string]string{"proj": "proj@v1.2.0"},
 		},
-		"error-get-binary-info": {
-			binFullPath:         filepath.Join(goBinPath, "mockproj"),
-			majorUpgrade:        false,
-			rebuild:             false,
-			mockGetBuildInfoErr: toolchain.ErrBinaryBuiltWithoutGoModules,
-			expectedErr:         toolchain.ErrBinaryBuiltWithoutGoModules,
+		"success-unmanaged-pinned-major": {
+			prepare:          unmanaged("proj-v1"),
+			link:             "proj-v1",
+			expectedErr:      require.NoError,
+			expectedInstalls: []string{projPackage + "@v1.2.0"},
+			expectedLinks:    map[string]string{"proj-v1": "proj@v1.2.0"},
 		},
-		"error-get-binary-upgrade-info": {
-			binFullPath:          filepath.Join(goBinPath, "mockproj"),
-			majorUpgrade:         false,
-			rebuild:              false,
-			mockGetBuildInfo:     getBuildInfo("mockproj", "v0.1.0"),
-			callGetSymlinkTarget: true,
-			mockGetSymlinkTarget: filepath.Join(intBinPath, "mockproj@v0.1.0"),
-			mockGetLatestModuleVersionCalls: []mockGetLatestModuleVersionCall{
-				{
-					module: model.NewLatestModule("example.com/mockorg/mockproj"),
-					err:    toolchain.ErrModuleInfoNotAvailable,
-				},
-			},
-			expectedErr: toolchain.ErrModuleInfoNotAvailable,
+		"success-local-build-up-to-date": {
+			prepare:       localBuild(projPackage, "v1.2.0+dirty"),
+			link:          "proj",
+			expectedErr:   require.NoError,
+			expectedLinks: map[string]string{"proj": ""},
 		},
-		"error-install-package": {
-			binFullPath:          filepath.Join(goBinPath, "mockproj"),
-			majorUpgrade:         false,
-			rebuild:              false,
-			mockGetBuildInfo:     getBuildInfo("mockproj", "v1.0.0"),
-			callGetSymlinkTarget: true,
-			mockGetSymlinkTarget: filepath.Join(intBinPath, "mockproj@v0.1.0"),
-			mockGetLatestModuleVersionCalls: []mockGetLatestModuleVersionCall{
-				{
-					module:       model.NewLatestModule("example.com/mockorg/mockproj"),
-					latestModule: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v1.1.0")),
-				},
-			},
-			callCreateTempDir:        true,
-			mockCreateTempDirPattern: "mockproj-*",
-			mockCreateTempDirPath:    filepath.Join(tempPath, "mockproj-0123456789"),
-			callInstall:              true,
-			mockInstallPackage:       model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@v1.1.0"),
-			mockInstallErr:           errors.New("exit status 1: unexpected error"),
-			expectedErr:              errors.New("exit status 1: unexpected error"),
+		"error-unpublished-module": {
+			prepare:       localBuild("example.com/local", "(devel)"),
+			link:          "proj",
+			expectedErr:   isError(toolchain.ErrModuleNotFound),
+			expectedLinks: map[string]string{"proj": ""},
+		},
+		"error-not-found": {
+			prepare:       func(*fixture) {},
+			link:          "missing",
+			expectedErr:   isError(toolchain.ErrBinaryNotFound),
+			expectedLinks: map[string]string{},
 		},
 	}
 
@@ -2192,134 +837,308 @@ func TestGoBinaryManager_UpgradeBinary(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			fs := systemmocks.NewFileSystem(t)
-			rt := systemmocks.NewRuntime(t)
-			toolchain := toolchainmocks.NewToolchain(t)
+			f := newFixture(t)
+			tc.prepare(f)
 
-			toolchain.EXPECT().GetBuildInfo(tc.binFullPath).
-				Return(tc.mockGetBuildInfo, tc.mockGetBuildInfoErr).
-				Once()
+			tc.expectedErr(t, f.manager.UpgradeBinary(t.Context(), f.linkPath(tc.link), tc.major, false))
 
-			if tc.callGetSymlinkTarget {
-				fs.EXPECT().GetSymlinkTarget(tc.binFullPath).
-					Return(tc.mockGetSymlinkTarget, tc.mockGetSymlinkTargetErr).
-					Once()
-			}
-
-			expectGetLatestModuleVersion(toolchain, tc.mockGetLatestModuleVersionCalls)
-
-			if tc.callCreateTempDir {
-				fs.EXPECT().CreateTempDir(tempPath, tc.mockCreateTempDirPattern).
-					Return(tc.mockCreateTempDirPath, func() error { return nil }, tc.mockCreateTempDirErr).Once()
-			}
-
-			if tc.callInstall {
-				toolchain.EXPECT().Install(
-					context.Background(),
-					tc.mockCreateTempDirPath,
-					tc.mockInstallPackage,
-					tc.rebuild,
-				).Return(tc.mockInstallErr).Once()
-			}
-
-			if tc.callGetBuildInfo2 {
-				rt.EXPECT().OS().Return("linux").Once()
-
-				toolchain.EXPECT().GetBuildInfo(tc.mockGetBuildInfo2Path).
-					Return(tc.mockGetBuildInfo2, tc.mockGetBuildInfo2Err).
-					Once()
-			}
-
-			if tc.callMove {
-				fs.EXPECT().Move(tc.mockMoveSrc, tc.mockMoveDst).
-					Return(tc.mockMoveErr).Once()
-			}
-
-			if tc.callReplaceSymlink {
-				fs.EXPECT().ReplaceSymlink(tc.mockReplaceSymlinkSrc, tc.mockReplaceSymlinkDst).
-					Return(tc.mockReplaceSymlinkErr).Once()
-			}
-
-			binaryManager := manager.NewGoBinaryManager(fs, rt, toolchain, workspace)
-			gotErr := binaryManager.UpgradeBinary(
-				context.Background(),
-				tc.binFullPath,
-				tc.majorUpgrade,
-				tc.rebuild,
-			)
-			assert.Equal(t, tc.expectedErr, gotErr)
+			assert.Equal(t, tc.expectedInstalls, f.toolchain.installs)
+			f.assertLinks(tc.expectedLinks)
 		})
 	}
 }
 
-// expectGetLatestModuleVersion sets the expected calls to get the latest version
-// of a module.
-func expectGetLatestModuleVersion(
-	toolchain *toolchainmocks.Toolchain,
-	calls []mockGetLatestModuleVersionCall,
-) {
-	for _, call := range calls {
-		toolchain.EXPECT().GetLatestModuleVersion(context.Background(), call.module).
-			Return(call.latestModule, call.err).
-			Once()
+// fakeToolchain is a toolchain where a binary is a text file with its package,
+// module, version and checksum.
+type fakeToolchain struct {
+	toolchain.Toolchain
+
+	// latest holds the module that each module query resolves to.
+	latest map[string]model.Module
+	// installs holds the packages installed so far.
+	installs   []string
+	installErr error
+	// settings holds the build settings of all binaries.
+	settings []debug.BuildSetting
+	// latestErrs holds the errors of module queries.
+	latestErrs map[string]error
+	moduleFile *modfile.File
+	origin     *model.ModuleOrigin
+	// moduleErr is the error of getting the module file or origin.
+	moduleErr error
+	vulns     []model.Vulnerability
+	vulnErr   error
+}
+
+func (f *fakeToolchain) GetBuildInfo(path string) (*buildinfo.BuildInfo, error) {
+	content, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, toolchain.ErrBinaryNotFound
+	} else if err != nil {
+		return nil, err
+	}
+
+	fields := strings.Fields(string(content))
+	if len(fields) < 4 {
+		return nil, toolchain.ErrBinaryBuiltWithoutGoModules
+	}
+
+	info := &buildinfo.BuildInfo{
+		GoVersion: "go1.27.0",
+		Path:      fields[1],
+		Main:      debug.Module{Path: fields[2], Version: fields[3]},
+		Settings:  f.settings,
+	}
+	if len(fields) > 4 {
+		info.Main.Sum = fields[4]
+	}
+
+	return info, nil
+}
+
+func (f *fakeToolchain) GetLatestModuleVersion(_ context.Context, mod model.Module) (model.Module, error) {
+	if err := f.latestErrs[mod.String()]; err != nil {
+		return model.Module{}, err
+	}
+
+	latest, ok := f.latest[mod.String()]
+	if !ok {
+		return model.Module{}, toolchain.ErrModuleNotFound
+	}
+
+	return latest, nil
+}
+
+func (f *fakeToolchain) Install(_ context.Context, path string, pkg model.Package, _ bool) error {
+	if f.installErr != nil {
+		return f.installErr
+	}
+
+	f.installs = append(f.installs, pkg.String())
+	version := pkg.Version.String()
+	if latest, ok := f.latest[moduleOf(pkg.Path)+"@"+version]; ok {
+		version = latest.Version.String()
+	}
+
+	content := binaryContent(pkg.Path, version, "h1:sum")
+
+	return os.WriteFile(filepath.Join(path, exe(pkg.GetBinaryName())), []byte(content), 0700)
+}
+
+func (f *fakeToolchain) GetModuleFile(context.Context, model.Module) (*modfile.File, error) {
+	if f.moduleFile == nil {
+		return &modfile.File{}, f.moduleErr
+	}
+
+	return f.moduleFile, f.moduleErr
+}
+
+func (f *fakeToolchain) GetModuleOrigin(context.Context, model.Module) (*model.ModuleOrigin, error) {
+	return f.origin, f.moduleErr
+}
+
+func (f *fakeToolchain) VulnCheck(context.Context, string) ([]model.Vulnerability, error) {
+	return f.vulns, f.vulnErr
+}
+
+// fakeRuntime is the current runtime with a fixed version and platform.
+type fakeRuntime struct{ system.Runtime }
+
+func (fakeRuntime) Platform() string { return "linux/amd64" }
+
+func (fakeRuntime) Version() string { return "go1.27.0" }
+
+// failingFileSystem is a file system where creating or removing failPath fails.
+type failingFileSystem struct {
+	system.FileSystem
+
+	failPath string
+	// locations holds the paths of every binary in PATH.
+	locations []string
+}
+
+func (f *failingFileSystem) LocateBinaryInPath(string) []string {
+	return f.locations
+}
+
+func (f *failingFileSystem) Move(src, dst string) error {
+	if dst == f.failPath {
+		return errFileSystem
+	}
+
+	return f.FileSystem.Move(src, dst)
+}
+
+func (f *failingFileSystem) ReplaceSymlink(src, dst string) error {
+	if dst == f.failPath {
+		return errFileSystem
+	}
+
+	return f.FileSystem.ReplaceSymlink(src, dst)
+}
+
+func (f *failingFileSystem) Remove(path string) error {
+	if path == f.failPath {
+		return errFileSystem
+	}
+
+	return f.FileSystem.Remove(path)
+}
+
+// fixture is a manager that works on temporary directories.
+type fixture struct {
+	t         *testing.T
+	manager   *manager.GoBinaryManager
+	fs        *failingFileSystem
+	toolchain *fakeToolchain
+	workspace system.Workspace
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+
+	home := t.TempDir()
+	env := systemmocks.NewEnvironment(t)
+	env.EXPECT().UserHomeDir().Return(home, nil)
+	env.EXPECT().Get(mock.Anything).Return("", false)
+
+	fs := &failingFileSystem{FileSystem: system.NewFileSystem()}
+	workspace, err := system.NewWorkspace(env, fs, system.NewRuntime())
+	require.NoError(t, err)
+	require.NoError(t, workspace.Initialize())
+	require.NoError(t, os.MkdirAll(workspace.GetGoBinPath(), 0700))
+
+	f := &fixture{
+		t:  t,
+		fs: fs,
+		toolchain: &fakeToolchain{latest: map[string]model.Module{
+			projModule + "@latest":      model.NewModule(projModule, model.NewVersion("v1.2.0")),
+			projModule + "@v1":          model.NewModule(projModule, model.NewVersion("v1.2.0")),
+			projModule + "@v1.0":        model.NewModule(projModule, model.NewVersion("v1.0.5")),
+			projModule + "/v2@latest":   model.NewModule(projModule+"/v2", model.NewVersion("v2.0.0")),
+			"example.com/before@latest": model.NewModule("example.com/after", model.NewVersion("v1.1.0")),
+		}},
+		workspace: workspace,
+	}
+	f.manager = f.newManager()
+
+	return f
+}
+
+// newManager returns another manager on the same directories. Each command runs
+// in its own process, with a new manager.
+func (f *fixture) newManager() *manager.GoBinaryManager {
+	return manager.NewGoBinaryManager(f.fs, fakeRuntime{system.NewRuntime()}, f.toolchain, f.workspace)
+}
+
+// install installs a package, as an earlier command.
+func (f *fixture) install(pkg string, kind model.Kind) {
+	f.t.Helper()
+
+	err := f.newManager().InstallPackage(f.t.Context(), model.NewPackage(pkg), kind, false)
+	require.NoError(f.t, err)
+	f.toolchain.installs = nil
+}
+
+// addManaged adds binaries to the internal binary directory, without any link.
+func (f *fixture) addManaged(names ...string) {
+	f.t.Helper()
+
+	for _, name := range names {
+		_, version, _ := strings.Cut(name, "@")
+		f.writeFile(f.managedPath(name), binaryContent(projPackage, version, "h1:sum"))
 	}
 }
 
-func getBinaryInfo(
-	workspace system.Workspace,
-	name, version string,
-	internalBinPath, managed, pinned bool,
-) model.BinaryInfo {
-	packagePath := "example.com/mockorg/mockproj/cmd/" + name
-	modulePath := "example.com/mockorg/mockproj"
-	if major := semver.Major(version); major != "v0" && major != "v1" {
-		packagePath = modulePath + "/" + major + "/cmd/" + name
-		modulePath = modulePath + "/" + major
+// addUnmanaged adds a binary to the Go binary directory, like go install.
+func (f *fixture) addUnmanaged(name, pkg, version string) {
+	f.t.Helper()
+
+	f.writeFile(f.linkPath(name), binaryContent(pkg, version, "h1:sum"))
+}
+
+func (f *fixture) writeFile(path, content string) {
+	f.t.Helper()
+
+	require.NoError(f.t, os.WriteFile(path, []byte(content), 0700))
+}
+
+// linkPath returns the path of a name in the Go binary directory.
+func (f *fixture) linkPath(name string) string {
+	return filepath.Join(f.workspace.GetGoBinPath(), exe(name))
+}
+
+// managedPath returns the path of a name in the internal binary directory.
+func (f *fixture) managedPath(name string) string {
+	return filepath.Join(f.workspace.GetInternalBinPath(), exe(name))
+}
+
+// assertLinks checks the entries of the Go binary directory and the name of
+// their link target, which is empty for regular files.
+func (f *fixture) assertLinks(expected map[string]string) {
+	f.t.Helper()
+
+	links := map[string]string{}
+	for _, name := range f.fileNames(f.workspace.GetGoBinPath()) {
+		target, err := os.Readlink(f.linkPath(name))
+		if err == nil {
+			target = strings.TrimSuffix(filepath.Base(target), exe(""))
+		}
+		links[name] = target
+	}
+	assert.Equal(f.t, expected, links)
+}
+
+// assertManaged checks the names in the internal binary directory, and that no
+// temporary files are left.
+func (f *fixture) assertManaged(expected ...string) {
+	f.t.Helper()
+
+	assert.ElementsMatch(f.t, expected, f.fileNames(f.workspace.GetInternalBinPath()))
+	assert.Empty(f.t, f.fileNames(f.workspace.GetInternalTempPath()))
+}
+
+func (f *fixture) fileNames(dir string) []string {
+	f.t.Helper()
+
+	entries, err := os.ReadDir(dir)
+	require.NoError(f.t, err)
+
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, strings.TrimSuffix(entry.Name(), exe("")))
 	}
 
-	binary := model.NewBinaryFromString(name)
-	path := filepath.Join(workspace.GetGoBinPath(), name)
-	if internalBinPath {
-		binary = model.NewBinaryFromString(name + "@" + version)
-		path = filepath.Join(workspace.GetInternalBinPath(), name+"@"+version)
-	}
+	return names
+}
 
-	installPath := path
-	if managed {
-		installPath = filepath.Join(workspace.GetInternalBinPath(), name+"@"+version)
-	}
-
-	return model.BinaryInfo{
-		Binary:      binary,
-		FullPath:    path,
-		InstallPath: installPath,
-		PackagePath: packagePath,
-		Module:      model.NewModule(modulePath, model.NewVersion(version)),
-		ModuleSum:   "h1:Zn6y0QZqqixH1kGqbYWR/Ce4eG9FD4xZ8buAi7rStQc=",
-		GoVersion:   "go1.24.5",
-		OS:          "darwin",
-		Arch:        "arm64",
-		Feature:     "v8.0",
-		EnvVars:     []string{"CGO_ENABLED=1"},
-		IsManaged:   managed,
-		IsPinned:    pinned,
+// isError checks that an error is the given one, or wraps it.
+func isError(target error) require.ErrorAssertionFunc {
+	return func(t require.TestingT, err error, args ...any) {
+		require.ErrorIs(t, err, target, args...)
 	}
 }
 
-func getBuildInfo(name, version string) *buildinfo.BuildInfo {
-	return &buildinfo.BuildInfo{
-		Path: "example.com/mockorg/mockproj/cmd/" + name,
-		Main: debug.Module{
-			Path:    "example.com/mockorg/mockproj",
-			Version: version,
-			Sum:     "h1:Zn6y0QZqqixH1kGqbYWR/Ce4eG9FD4xZ8buAi7rStQc=",
-		},
-		GoVersion: "go1.24.5",
-		Settings: []debug.BuildSetting{
-			{Key: "GOOS", Value: "darwin"},
-			{Key: "GOARCH", Value: "arm64"},
-			{Key: "GOARM64", Value: "v8.0"},
-			{Key: "CGO_ENABLED", Value: "1"},
-		},
+func binary(name string) model.Binary {
+	return model.NewBinaryFromString(exe(name))
+}
+
+// binaryContent returns the content of a fake binary. The first field makes it
+// an executable for gobin on Windows.
+func binaryContent(pkg, version, sum string) string {
+	return strings.Join([]string{"MZ", pkg, moduleOf(pkg), version, sum}, " ")
+}
+
+// moduleOf returns the module path of a package.
+func moduleOf(pkg string) string {
+	modulePath, _, _ := strings.Cut(pkg, "/cmd/")
+	return modulePath
+}
+
+func exe(name string) string {
+	if runtime.GOOS == system.OSWindows {
+		return name + ".exe"
 	}
+
+	return name
 }

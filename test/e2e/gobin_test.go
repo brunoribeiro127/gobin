@@ -16,37 +16,36 @@ func TestGobin(t *testing.T) {
 
 	s := newSuite(t)
 
-	tests := map[string]func(*testing.T, *environment){
-		"install latest version":                  testInstallLatest,
-		"install version queries":                 testInstallVersionQueries,
-		"install with pin kinds":                  testInstallKinds,
-		"install multiple packages":               testInstallMultiple,
-		"install unknown package fails":           testInstallUnknown,
-		"list installed and managed binaries":     testList,
-		"info shows module and location":          testInfo,
-		"pin switches between versions":           testPin,
-		"pin unknown binary fails":                testPinUnknown,
-		"outdated lists new versions":             testOutdated,
-		"outdated respects pinned versions":       testOutdatedPinned,
-		"upgrade to latest minor version":         testUpgrade,
-		"upgrade to latest major version":         testUpgradeMajor,
-		"upgrade respects pinned versions":        testUpgradePinned,
-		"upgrade all binaries":                    testUpgradeAll,
-		"migrate unmanaged binary":                testMigrate,
-		"uninstall keeps managed binary":          testUninstall,
-		"uninstall unknown binary fails":          testUninstallUnknown,
-		"prune removes only unpinned binaries":    testPrune,
-		"prune removes only the given version":    testPruneVersion,
-		"doctor finds no issues":                  testDoctorHealthy,
-		"doctor reports vulnerabilities":          testDoctorVulnerable,
-		"doctor reports old modules":              testDoctorOldModule,
-		"doctor reports local builds":             testDoctorLocalBuild,
-		"doctor reports binaries not in path":     testDoctorNotInPath,
-		"doctor reports duplicates in path":       testDoctorDuplicates,
-		"commands reject missing or invalid args": testInvalidArgs,
-	}
-
-	for name, test := range tests {
+	for name, test := range map[string]func(*testing.T, *environment){
+		"install latest version":                   testInstallLatest,
+		"install version queries":                  testInstallVersionQueries,
+		"install with pin kinds":                   testInstallKinds,
+		"install multiple packages":                testInstallMultiple,
+		"install unknown package fails":            testInstallUnknown,
+		"list installed and managed binaries":      testList,
+		"info shows module and location":           testInfo,
+		"pin switches between versions":            testPin,
+		"pin unknown binary fails":                 testPinUnknown,
+		"outdated lists new versions":              testOutdated,
+		"outdated respects pinned versions":        testOutdatedPinned,
+		"upgrade to latest minor version":          testUpgrade,
+		"upgrade to latest major version":          testUpgradeMajor,
+		"upgrade respects pinned versions":         testUpgradePinned,
+		"upgrade all binaries":                     testUpgradeAll,
+		"upgrade follows a module to its new path": testUpgradeMovedModule,
+		"migrate unmanaged binary":                 testMigrate,
+		"uninstall keeps managed binary":           testUninstall,
+		"uninstall unknown binary fails":           testUninstallUnknown,
+		"prune removes only unpinned binaries":     testPrune,
+		"prune removes only the given version":     testPruneVersion,
+		"doctor finds no issues":                   testDoctorHealthy,
+		"doctor reports vulnerabilities":           testDoctorVulnerable,
+		"doctor reports old modules":               testDoctorOldModule,
+		"doctor reports local builds":              testDoctorLocalBuild,
+		"doctor reports binaries not in path":      testDoctorNotInPath,
+		"doctor reports duplicates in path":        testDoctorDuplicates,
+		"commands reject missing or invalid args":  testInvalidArgs,
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -212,6 +211,21 @@ func testUpgradeAll(t *testing.T, e *environment) {
 	}, e.links(t))
 }
 
+func testUpgradeMovedModule(t *testing.T, e *environment) {
+	e.mustRun(t, "install", movedPackage+"@v1.0.0")
+
+	e.mustRun(t, "upgrade", exe("moved"))
+	assert.Equal(t, map[string]string{"moved": "moved@v1.1.0"}, e.links(t))
+	assert.Contains(t, e.mustRun(t, "info", exe("moved")).stdout, "example.com/after@v1.1.0")
+
+	// The version from the old path is still managed.
+	e.mustRun(t, "upgrade", exe("moved"))
+	assert.Equal(t, map[string]string{"moved": "moved@v1.2.0"}, e.links(t))
+
+	e.mustRun(t, "pin", exe("moved@v1.0.0"))
+	assert.Equal(t, map[string]string{"moved": "moved@v1.0.0"}, e.links(t))
+}
+
 func testMigrate(t *testing.T, e *environment) {
 	res := e.exec(t, "go", "install", toolPackage+"@v1.0.0")
 	require.Zero(t, res.exitCode, res.stderr)
@@ -287,10 +301,7 @@ func testDoctorOldModule(t *testing.T, e *environment) {
 }
 
 func testDoctorLocalBuild(t *testing.T, e *environment) {
-	writeFile(t, filepath.Join(e.work, "go.mod"), "module example.com/local\n\ngo 1.21\n")
-	writeFile(t, filepath.Join(e.work, "main.go"), "package main\n\nfunc main() {}\n")
-	res := e.exec(t, "go", "install", ".")
-	require.Zero(t, res.exitCode, res.stderr)
+	installLocal(t, e, "example.com/local")
 
 	report := e.mustRun(t, "doctor").stdout
 	assert.Contains(t, report, "orphaned: unknown source, likely built locally")

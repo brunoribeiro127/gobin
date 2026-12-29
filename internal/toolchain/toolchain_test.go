@@ -176,7 +176,7 @@ func TestGoToolchain_GetLatestModuleVersion(t *testing.T) {
 			execCombinedOutput := systemmocks.NewExecCombinedOutput(t)
 
 			exec.EXPECT().CombinedOutput(
-				context.Background(),
+				t.Context(),
 				"go",
 				[]string{"list", "-m", "-json", tc.module.String()},
 			).Return(execCombinedOutput).Once()
@@ -186,7 +186,7 @@ func TestGoToolchain_GetLatestModuleVersion(t *testing.T) {
 				Once()
 
 			toolchain := toolchain.NewGoToolchain(nil, exec, nil)
-			module, err := toolchain.GetLatestModuleVersion(context.Background(), tc.module)
+			module, err := toolchain.GetLatestModuleVersion(t.Context(), tc.module)
 			assert.Equal(t, tc.expectedModule, module)
 			if tc.expectedErr != nil {
 				assert.EqualError(t, err, tc.expectedErr.Error())
@@ -299,7 +299,7 @@ func TestGoToolchain_GetModuleFile(t *testing.T) {
 			execCombinedOutput := systemmocks.NewExecCombinedOutput(t)
 
 			exec.EXPECT().CombinedOutput(
-				context.Background(),
+				t.Context(),
 				"go",
 				[]string{"mod", "download", "-json", tc.module.String()},
 			).Return(execCombinedOutput).Once()
@@ -309,7 +309,7 @@ func TestGoToolchain_GetModuleFile(t *testing.T) {
 				Once()
 
 			toolchain := toolchain.NewGoToolchain(nil, exec, nil)
-			modFile, err := toolchain.GetModuleFile(context.Background(), tc.module)
+			modFile, err := toolchain.GetModuleFile(t.Context(), tc.module)
 			assert.Equal(t, tc.expectedModFile, modFile)
 			if tc.expectedErr != nil {
 				assert.EqualError(t, err, tc.expectedErr.Error())
@@ -393,7 +393,7 @@ func TestGoToolchain_GetModuleOrigin(t *testing.T) {
 			execCombinedOutput := systemmocks.NewExecCombinedOutput(t)
 
 			exec.EXPECT().CombinedOutput(
-				context.Background(),
+				t.Context(),
 				"go",
 				[]string{"mod", "download", "-json", tc.module.String()},
 			).Return(execCombinedOutput).Once()
@@ -403,7 +403,7 @@ func TestGoToolchain_GetModuleOrigin(t *testing.T) {
 				Once()
 
 			toolchain := toolchain.NewGoToolchain(nil, exec, nil)
-			modOrigin, err := toolchain.GetModuleOrigin(context.Background(), tc.module)
+			modOrigin, err := toolchain.GetModuleOrigin(t.Context(), tc.module)
 			assert.Equal(t, tc.expectedModOrigin, modOrigin)
 			if tc.expectedErr != nil {
 				assert.EqualError(t, err, tc.expectedErr.Error())
@@ -474,7 +474,7 @@ func TestGoToolchain_Install(t *testing.T) {
 			execRun := systemmocks.NewExecRun(t)
 
 			exec.EXPECT().Run(
-				context.Background(),
+				t.Context(),
 				"go",
 				tc.mockExecCmdArgs,
 			).Return(execRun).Once()
@@ -483,7 +483,7 @@ func TestGoToolchain_Install(t *testing.T) {
 			execRun.EXPECT().InjectEnv([]string{"GOBIN=" + tc.path}).Once()
 
 			toolchain := toolchain.NewGoToolchain(nil, exec, nil)
-			err := toolchain.Install(context.Background(), tc.path, tc.pkg, tc.rebuild)
+			err := toolchain.Install(t.Context(), tc.path, tc.pkg, tc.rebuild)
 			if tc.expectedErr != nil {
 				assert.EqualError(t, err, tc.expectedErr.Error())
 			} else {
@@ -560,7 +560,7 @@ func TestGoToolchain_VulnCheck(t *testing.T) {
 			}
 
 			toolchain := toolchain.NewGoToolchain(nil, nil, execCmdFunc)
-			vulns, err := toolchain.VulnCheck(context.Background(), tc.path)
+			vulns, err := toolchain.VulnCheck(t.Context(), tc.path)
 			assert.Equal(t, tc.expectedVulns, vulns)
 			if tc.expectedErr != nil {
 				assert.EqualError(t, err, tc.expectedErr.Error())
