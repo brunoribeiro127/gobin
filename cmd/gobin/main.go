@@ -393,9 +393,8 @@ func newListCmd(gobin *gobin.Gobin) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List binaries",
-		Long: `List binaries in the Go binary path, or if managed is true, list all managed binaries.
-For installed binaries, the green color indicates that the binary is managed by gobin. For managed binaries,
-the green color indicates that the binary is pinned.`,
+		Long: `List binaries in the Go binary path, and mark the ones that are not managed by gobin. With --managed, list all
+managed binaries, and mark the ones that are pinned.`,
 		Example: `  gobin list            # List binaries in the Go binary path
   gobin list --managed  # List all managed binaries`,
 		Args: cobra.NoArgs,

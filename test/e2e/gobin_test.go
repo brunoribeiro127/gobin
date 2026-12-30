@@ -266,18 +266,20 @@ func testInstallNameTakenSameModule(t *testing.T, e *environment) {
 }
 
 func testList(t *testing.T, e *environment) {
+	assert.Equal(t, "No binaries installed\n", e.mustRun(t, "list").stdout)
+
 	e.mustRun(t, "install", toolPackage+"@v1.0.0")
 	e.mustRun(t, "install", toolPackage+"@v1.1.0", otherPackage)
 
 	installed := e.mustRun(t, "list").stdout
-	assert.Regexp(t, `other +→ example\.com/other +@ v1\.0\.0`, installed)
-	assert.Regexp(t, `tool +→ example\.com/tool +@ v1\.1\.0`, installed)
+	assert.Regexp(t, `other +v1\.0\.0 +example\.com/other`, installed)
+	assert.Regexp(t, `tool +v1\.1\.0 +example\.com/tool\n`, installed)
 	assert.NotContains(t, installed, "v1.0.1")
-	assert.NotRegexp(t, `example\.com/tool +@ v1\.0\.0`, installed)
+	assert.NotRegexp(t, `tool +v1\.0\.0`, installed)
 
 	managed := e.mustRun(t, "list", "--managed").stdout
-	assert.Regexp(t, `tool +→ example\.com/tool +@ v1\.0\.0`, managed)
-	assert.Regexp(t, `tool +→ example\.com/tool +@ v1\.1\.0`, managed)
+	assert.Regexp(t, `tool +v1\.0\.0 +example\.com/tool\n`, managed)
+	assert.Regexp(t, `tool +v1\.1\.0 +example\.com/tool +pinned\n`, managed)
 }
 
 func testInfo(t *testing.T, e *environment) {
@@ -341,18 +343,18 @@ func testOutdated(t *testing.T, e *environment) {
 	assert.Contains(t, e.mustRun(t, "outdated").stdout, "All binaries are up to date")
 
 	major := e.mustRun(t, "outdated", "--major").stdout
-	assert.Regexp(t, `tool .* v1\.1\.0 +↑ v2\.0\.0`, major)
+	assert.Regexp(t, `tool +v1\.1\.0 +v2\.0\.0`, major)
 	assert.NotContains(t, major, "other")
 
 	e.mustRun(t, "install", toolPackage+"@v1.0.0")
-	assert.Regexp(t, `tool .* v1\.0\.0 +↑ v1\.1\.0`, e.mustRun(t, "outdated").stdout)
+	assert.Regexp(t, `tool +v1\.0\.0 +v1\.1\.0`, e.mustRun(t, "outdated").stdout)
 }
 
 func testOutdatedPinned(t *testing.T, e *environment) {
 	e.mustRun(t, "install", toolPackage+"@v1.0.0", "--kind", "minor")
 
 	outdated := e.mustRun(t, "outdated", "--major").stdout
-	assert.Regexp(t, `tool-v1\.0 .* v1\.0\.0 +↑ v1\.0\.1`, outdated)
+	assert.Regexp(t, `tool-v1\.0 +v1\.0\.0 +v1\.0\.1`, outdated)
 }
 
 func testUpgrade(t *testing.T, e *environment) {

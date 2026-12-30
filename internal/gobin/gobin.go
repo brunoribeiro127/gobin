@@ -1,6 +1,7 @@
 package gobin
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"sync"
 	"text/template"
 
+	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/brunoribeiro127/gobin/internal/manager"
@@ -24,6 +26,12 @@ import (
 const (
 	// linkConflictRemedy tells how to install several versions of a binary.
 	linkConflictRemedy = "To install several versions, give each its own link: --kind major or --kind minor"
+
+	// columnGap separates the columns of a table.
+	columnGap = "  "
+
+	// maxColumnWidth is the width of the longest cell that others align with.
+	maxColumnWidth = 60
 
 	// doctorTemplate is the template for the doctor command.
 	doctorTemplate = `{{- range .Diags -}}
@@ -93,32 +101,6 @@ Go Version    {{.GoVersion}}
 Platform      {{.OS}}/{{.Arch}}/{{.Feature}}
 Env Vars      {{range $index, $env := .EnvVars}}{{if eq $index 0}}{{$env}}{{else}}
               {{$env}}{{end}}{{end}}
-`
-
-	// listInstalledTemplate is the template for the list command for installed
-	// binaries.
-	listInstalledTemplate = `{{printf "%-*s" $.NameWidth "Name"}} → {{printf "%-*s" $.ModulePathWidth "Module"}} @ {{printf "%-*s" $.ModuleVersionWidth "Version"}}
-{{repeat "-" (add $.NameWidth $.ModulePathWidth $.ModuleVersionWidth 6)}}
-{{range .Binaries -}}
-{{if .IsManaged}}{{color (printf "%-*s" $.NameWidth .Binary.Name) "green"}}{{else}}{{printf "%-*s" $.NameWidth .Binary.Name}}{{end}} → {{printf "%-*s" $.ModulePathWidth .Module.Path}} @ {{printf "%-*s" $.ModuleVersionWidth .Module.Version.String}}
-{{end -}}
-`
-
-	// listManagedTemplate is the template for the list command for managed
-	// binaries.
-	listManagedTemplate = `{{printf "%-*s" $.NameWidth "Name"}} → {{printf "%-*s" $.ModulePathWidth "Module"}} @ {{printf "%-*s" $.ModuleVersionWidth "Version"}}
-{{repeat "-" (add $.NameWidth $.ModulePathWidth $.ModuleVersionWidth 6)}}
-{{range .Binaries -}}
-{{if .IsPinned}}{{color (printf "%-*s" $.NameWidth .Binary.Name) "green"}}{{else}}{{printf "%-*s" $.NameWidth .Binary.Name}}{{end}} → {{printf "%-*s" $.ModulePathWidth .Module.Path}} @ {{printf "%-*s" $.ModuleVersionWidth .Module.Version.String}}
-{{end -}}
-`
-
-	// outdatedTemplate is the template for the outdated command.
-	outdatedTemplate = `{{printf "%-*s" $.NameWidth "Name"}} → {{printf "%-*s" $.ModulePathWidth "Module"}} @ {{printf "%-*s" $.ModuleVersionWidth "Current"}} ↑ {{printf "%-*s" $.LatestVersionWidth "Latest"}}
-{{repeat "-" (add $.NameWidth $.ModulePathWidth $.ModuleVersionWidth $.LatestVersionWidth 9)}}
-{{range .Binaries -}}
-{{printf "%-*s" $.NameWidth .Binary.Name}} → {{printf "%-*s" $.ModulePathWidth .Module.Path}} @ {{color (printf "%-*s" $.ModuleVersionWidth .Module.Version.String) "red"}} ↑ {{color (printf "%-*s" $.LatestVersionWidth .LatestModule.Version.String) "green"}}
-{{end -}}
 `
 )
 
@@ -249,25 +231,52 @@ func (g *Gobin) InstallPackages(
 	)
 }
 
-// ListBinaries lists all binaries in the Go binary directory, or if managed is
-// true, it lists all binaries in the internal binary directory. It prints a
-// template with the binaries to the standard output (or another defined
-// [io.Writer]), or an error if the binary directory cannot be determined or
-// listed.
+// ListBinaries prints a table with the binaries in the Go binary directory, or
+// with the managed binaries if managed is true. It marks the ones that are not
+// managed, or the managed ones that are pinned. It returns an error if the
+// binaries cannot be listed.
 func (g *Gobin) ListBinaries(managed bool) error {
 	binInfos, err := g.binaryManager.GetAllBinaryInfos(managed)
 	if err != nil {
 		return err
 	}
 
-	return g.printBinaries(binInfos, managed)
+	if len(binInfos) == 0 {
+		message := "No binaries installed"
+		if managed {
+			message = "No managed binaries"
+		}
+
+		_, err = fmt.Fprintln(g.stdOut, message)
+		return err
+	}
+
+	slices.SortFunc(binInfos, func(a, b model.BinaryInfo) int {
+		return cmp.Or(
+			strings.Compare(a.Binary.Name, b.Binary.Name),
+			b.Module.Version.Compare(a.Module.Version),
+		)
+	})
+
+	rows := [][]string{{"NAME", "VERSION", "MODULE", ""}}
+	for _, info := range binInfos {
+		var mark string
+		if managed && info.IsPinned {
+			mark = g.colorize("pinned", "green")
+		} else if !managed && !info.IsManaged {
+			mark = g.colorize("not managed", "grey")
+		}
+
+		rows = append(rows, []string{info.Binary.Name, info.Module.Version.String(), info.Module.Path, mark})
+	}
+
+	return g.printRows(rows)
 }
 
-// ListOutdatedBinaries lists all outdated binaries in the Go binary directory.
-// It prints a template with the outdated binaries to the standard output (or
-// another defined [io.Writer]), or an error if the binary directory cannot be
-// determined or listed. The command runs in parallel, launching go routines to
-// check the upgrade information of the binaries up to the given parallelism.
+// ListOutdatedBinaries prints a table with the outdated binaries in the Go binary
+// directory, and how to upgrade them. It returns an error if the binaries cannot
+// be listed or checked. The command runs in parallel, launching go routines to
+// check the binaries up to the given parallelism.
 func (g *Gobin) ListOutdatedBinaries(
 	ctx context.Context,
 	checkMajor bool,
@@ -281,34 +290,66 @@ func (g *Gobin) ListOutdatedBinaries(
 	var (
 		mutex    sync.Mutex
 		outdated = make([]model.BinaryUpgradeInfo, 0, len(binInfos))
+		getName  = func(info model.BinaryInfo) string { return filepath.Base(info.FullPath) }
 	)
 
-	checkErr := forEach(parallelism, binInfos, func(info model.BinaryInfo) error {
-		binUpInfo, infoErr := g.binaryManager.GetBinaryUpgradeInfo(ctx, info, checkMajor)
-		if errors.Is(infoErr, toolchain.ErrBinaryBuiltWithoutGoModules) {
-			return nil
-		} else if infoErr != nil {
-			return binaryError("checking", filepath.Base(info.FullPath), infoErr)
-		}
+	checkErr := runWithProgress(ctx, g, parallelism, binInfos, getName, "", "",
+		func(info model.BinaryInfo, onProgress func(string)) (result, error) {
+			onProgress("checking for updates")
 
-		if binUpInfo.IsUpgradeAvailable {
-			mutex.Lock()
-			outdated = append(outdated, binUpInfo)
-			mutex.Unlock()
-		}
+			upgradeInfo, infoErr := g.binaryManager.GetBinaryUpgradeInfo(ctx, info, checkMajor)
+			if errors.Is(infoErr, toolchain.ErrBinaryBuiltWithoutGoModules) {
+				return result{}, nil
+			} else if infoErr != nil {
+				return result{}, binaryError("checking", getName(info), infoErr)
+			}
 
-		return nil
-	})
+			if upgradeInfo.IsUpgradeAvailable {
+				mutex.Lock()
+				defer mutex.Unlock()
+				outdated = append(outdated, upgradeInfo)
+			}
 
-	if len(outdated) > 0 {
-		if err = g.printOutdatedBinaries(outdated); err != nil {
-			return err
-		}
-	} else if checkErr == nil {
-		fmt.Fprintln(g.stdOut, "✅ All binaries are up to date")
+			return result{}, nil
+		},
+	)
+
+	if ctx.Err() != nil {
+		return checkErr
 	}
 
-	return checkErr
+	if len(outdated) == 0 {
+		if checkErr == nil {
+			_, err = fmt.Fprintln(g.stdOut, g.colorize("✓", "green")+" All binaries are up to date")
+		}
+
+		return errors.Join(checkErr, err)
+	}
+
+	slices.SortFunc(outdated, func(a, b model.BinaryUpgradeInfo) int {
+		return strings.Compare(a.Binary.Name, b.Binary.Name)
+	})
+
+	rows := [][]string{{"NAME", "CURRENT", "LATEST", "MODULE"}}
+	for _, info := range outdated {
+		rows = append(rows, []string{
+			info.Binary.Name,
+			g.colorize(info.Module.Version.String(), "red"),
+			g.colorize(info.LatestModule.Version.String(), "green"),
+			info.Module.Path,
+		})
+	}
+
+	upgradeCommand := "gobin upgrade --all"
+	if checkMajor {
+		upgradeCommand += " --major"
+	}
+
+	rows = append(rows, []string{""}, []string{fmt.Sprintf(
+		"%d of %d binaries outdated. To upgrade them: %s", len(outdated), len(binInfos), upgradeCommand,
+	)})
+
+	return errors.Join(checkErr, g.printRows(rows))
 }
 
 // MigrateBinaries migrates the given binaries to be managed internally. It
@@ -629,117 +670,38 @@ func (g *Gobin) printBinaryDiagnostics(diags []model.BinaryDiagnostic) error {
 	return g.print(doctorTemplate, data)
 }
 
-// printBinaries prints the binaries to the standard output (or another defined
-// [io.Writer]). If managed is false, it prints the installed binaries, highlighting
-// the managed binaries in green. If managed is true, it prints the managed
-// binaries, highlighting the pinned binaries in green.
-func (g *Gobin) printBinaries(binInfos []model.BinaryInfo, managed bool) error {
-	sort.Slice(binInfos, func(i, j int) bool {
-		if binInfos[i].Binary.Name != binInfos[j].Binary.Name {
-			return binInfos[i].Binary.Name < binInfos[j].Binary.Name
-		}
-
-		return binInfos[i].Module.Version.Compare(binInfos[j].Module.Version) > 0
-	})
-
-	maxNameWidth := getColumnMaxWidth(
-		"Name",
-		binInfos,
-		func(bin model.BinaryInfo) string { return bin.Binary.Name },
-	)
-	maxModulePathWidth := getColumnMaxWidth(
-		"Module",
-		binInfos,
-		func(bin model.BinaryInfo) string { return bin.Module.Path },
-	)
-	maxModuleVersionWidth := getColumnMaxWidth(
-		"Version",
-		binInfos,
-		func(bin model.BinaryInfo) string { return bin.Module.Version.String() },
-	)
-
-	data := struct {
-		Binaries           []model.BinaryInfo
-		NameWidth          int
-		ModulePathWidth    int
-		ModuleVersionWidth int
-	}{
-		Binaries:           binInfos,
-		NameWidth:          maxNameWidth,
-		ModulePathWidth:    maxModulePathWidth,
-		ModuleVersionWidth: maxModuleVersionWidth,
-	}
-
-	tmpl := listInstalledTemplate
-	if managed {
-		tmpl = listManagedTemplate
-	}
-
-	return g.print(tmpl, data)
-}
-
-// printOutdatedBinaries prints the outdated binaries to the standard output
-// (or another defined [io.Writer]).
-func (g *Gobin) printOutdatedBinaries(binInfos []model.BinaryUpgradeInfo) error {
-	sort.Slice(binInfos, func(i, j int) bool {
-		return binInfos[i].Binary.Name < binInfos[j].Binary.Name
-	})
-
-	maxNameWidth := getColumnMaxWidth(
-		"Name",
-		binInfos,
-		func(bin model.BinaryUpgradeInfo) string { return bin.Binary.Name },
-	)
-	maxModulePathWidth := getColumnMaxWidth(
-		"Module",
-		binInfos,
-		func(bin model.BinaryUpgradeInfo) string { return bin.Module.Path },
-	)
-	maxModuleVersionWidth := getColumnMaxWidth(
-		"Current",
-		binInfos,
-		func(bin model.BinaryUpgradeInfo) string { return bin.Module.Version.String() },
-	)
-	maxLatestVersionWidth := getColumnMaxWidth(
-		"Latest",
-		binInfos,
-		func(bin model.BinaryUpgradeInfo) string { return bin.LatestModule.Version.String() },
-	)
-
-	data := struct {
-		Binaries           []model.BinaryUpgradeInfo
-		NameWidth          int
-		ModulePathWidth    int
-		ModuleVersionWidth int
-		LatestVersionWidth int
-	}{
-		Binaries:           binInfos,
-		NameWidth:          maxNameWidth,
-		ModulePathWidth:    maxModulePathWidth,
-		ModuleVersionWidth: maxModuleVersionWidth,
-		LatestVersionWidth: maxLatestVersionWidth,
-	}
-
-	return g.print(outdatedTemplate, data)
-}
-
 // print prints a template to the standard output (or another defined
 // [io.Writer]).
 func (g *Gobin) print(tmpl string, data any) error {
 	return template.Must(template.New("").Funcs(template.FuncMap{
-		"add":    add,
-		"color":  g.colorize,
-		"repeat": strings.Repeat,
+		"color": g.colorize,
 	}).Parse(tmpl)).Execute(g.stdOut, data)
 }
 
-// add adds the given integers.
-func add(args ...int) int {
-	sum := 0
-	for _, v := range args {
-		sum += v
+// printRows prints rows with aligned columns. The last cell of a row can have
+// any length, as it does not change the width of its column.
+func (g *Gobin) printRows(rows [][]string) error {
+	widths := map[int]int{}
+	for _, row := range rows {
+		for i, cell := range row[:len(row)-1] {
+			if width := ansi.StringWidth(cell); width <= maxColumnWidth {
+				widths[i] = max(widths[i], width)
+			}
+		}
 	}
-	return sum
+
+	var output strings.Builder
+	for _, row := range rows {
+		var line strings.Builder
+		for i, cell := range row {
+			padding := max(0, widths[i]-ansi.StringWidth(cell))
+			line.WriteString(cell + strings.Repeat(" ", padding) + columnGap)
+		}
+		output.WriteString(strings.TrimRight(line.String(), " ") + "\n")
+	}
+
+	_, err := io.WriteString(g.stdOut, output.String())
+	return err
 }
 
 // colorize colorizes a given string with a given color, if colors are used.
@@ -751,19 +713,8 @@ func (g *Gobin) colorize(s, color string) string {
 	colors := map[string]string{
 		"red":   "\033[31m",
 		"green": "\033[32m",
+		"grey":  "\033[90m",
 		"reset": "\033[0m",
 	}
 	return colors[color] + s + colors["reset"]
-}
-
-// getColumnMaxWidth gets the maximum width of a column for a given header and
-// items.
-func getColumnMaxWidth[T any](header string, items []T, accessor func(T) string) int {
-	maxWidth := len(header)
-	for _, item := range items {
-		if width := len(accessor(item)); width > maxWidth {
-			maxWidth = width
-		}
-	}
-	return maxWidth
 }

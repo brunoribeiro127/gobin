@@ -26,7 +26,8 @@ type result struct {
 // runWithProgress runs a command for each item, with up to the given number of
 // them in parallel. It shows the current step of each one in a line that updates
 // in place, then their results and a summary, which uses the done and unchanged
-// words. Without a terminal, it only prints the results and the summary.
+// words. If the done word is empty, there is no summary. Without a terminal, it
+// only prints the results and the summary.
 func runWithProgress[T any](
 	ctx context.Context,
 	g *Gobin,
@@ -59,7 +60,7 @@ func runWithProgress[T any](
 			return err
 		case res.unchanged:
 			unchanged.Add(1)
-			symbol = "-"
+			symbol = g.colorize("-", "grey")
 		default:
 			done.Add(1)
 		}
@@ -73,7 +74,7 @@ func runWithProgress[T any](
 
 	progress.stop()
 
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || doneWord == "" {
 		return err
 	}
 

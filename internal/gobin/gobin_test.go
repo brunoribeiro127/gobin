@@ -349,26 +349,25 @@ func TestGobin_ListBinaries(t *testing.T) {
 		"success-installed": {
 			useColors:             true,
 			mockGetAllBinaryInfos: []model.BinaryInfo{managed, unmanaged},
-			expectedStdOut: "Name  → Module                  @ Version\n" +
-				"-----------------------------------------\n" +
-				"tool1 → example.com/org/tool    @ v0.1.0 \n" +
-				"\033[32mtool2\033[0m → example.com/org/tool/v2 @ v2.1.0 \n",
+			expectedStdOut: "NAME   VERSION  MODULE\n" +
+				"tool1  v0.1.0   example.com/org/tool     \033[90mnot managed\033[0m\n" +
+				"tool2  v2.1.0   example.com/org/tool/v2\n",
 		},
 		"success-managed": {
 			managed:               true,
 			useColors:             true,
 			mockGetAllBinaryInfos: []model.BinaryInfo{unpinned, pinned},
-			expectedStdOut: "Name → Module                  @ Version\n" +
-				"----------------------------------------\n" +
-				"\033[32mtool\033[0m → example.com/org/tool/v2 @ v2.1.0 \n" +
-				"tool → example.com/org/tool    @ v1.1.0 \n",
+			expectedStdOut: "NAME  VERSION  MODULE\n" +
+				"tool  v2.1.0   example.com/org/tool/v2  \033[32mpinned\033[0m\n" +
+				"tool  v1.1.0   example.com/org/tool\n",
 		},
 		"success-without-colors": {
-			mockGetAllBinaryInfos: []model.BinaryInfo{managed},
-			expectedStdOut: "Name  → Module                  @ Version\n" +
-				"-----------------------------------------\n" +
-				"tool2 → example.com/org/tool/v2 @ v2.1.0 \n",
+			mockGetAllBinaryInfos: []model.BinaryInfo{unmanaged},
+			expectedStdOut: "NAME   VERSION  MODULE\n" +
+				"tool1  v0.1.0   example.com/org/tool  not managed\n",
 		},
+		"success-none-installed": {expectedStdOut: "No binaries installed\n"},
+		"success-none-managed":   {managed: true, expectedStdOut: "No managed binaries\n"},
 		"error-get-all-binary-infos": {
 			mockGetAllBinaryInfosErr: errUnexpected,
 			expectedErr:              "unexpected error",
@@ -401,9 +400,9 @@ func TestGobin_ListBinaries(t *testing.T) {
 func TestGobin_ListOutdatedBinaries(t *testing.T) {
 	t.Parallel()
 
-	const table = "Name  → Module                @ Current ↑ Latest\n" +
-		"------------------------------------------------\n" +
-		"tool1 → example.com/org/tool1 @ \033[31mv0.1.0 \033[0m ↑ \033[32mv0.2.0\033[0m\n"
+	const table = "NAME   CURRENT  LATEST  MODULE\n" +
+		"tool1  \033[31mv0.1.0\033[0m   \033[32mv0.2.0\033[0m  example.com/org/tool1\n\n" +
+		"1 of 2 binaries outdated. To upgrade them: gobin upgrade --all --major\n"
 
 	outdated := model.BinaryUpgradeInfo{
 		BinaryInfo:         newBinaryInfo("tool1", "example.com/org/tool1", "v0.1.0"),
@@ -431,12 +430,12 @@ func TestGobin_ListOutdatedBinaries(t *testing.T) {
 		},
 		"success-up-to-date": {
 			mockUpgradeInfos: []model.BinaryUpgradeInfo{upToDate},
-			expectedStdOut:   "✅ All binaries are up to date\n",
+			expectedStdOut:   "\033[32m✓\033[0m All binaries are up to date\n",
 		},
 		"success-skip-built-without-go-modules": {
 			callOther:      true,
 			mockOtherErr:   toolchain.ErrBinaryBuiltWithoutGoModules,
-			expectedStdOut: "✅ All binaries are up to date\n",
+			expectedStdOut: "\033[32m✓\033[0m All binaries are up to date\n",
 		},
 		"error-with-outdated": {
 			mockUpgradeInfos: []model.BinaryUpgradeInfo{outdated},
