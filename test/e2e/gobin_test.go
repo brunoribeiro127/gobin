@@ -290,6 +290,10 @@ func testInfo(t *testing.T, e *environment) {
 	assert.Contains(t, info, filepath.Join(e.managedDir(), exe("tool@v1.1.0")))
 	assert.Contains(t, info, "example.com/tool@v1.1.0")
 	assert.Contains(t, info, toolPackage)
+	assert.Regexp(t, `Pinned +latest`, info)
+
+	e.mustRun(t, "install", toolPackage, "--kind", "major")
+	assert.Regexp(t, `Pinned +v1\n`, e.mustRun(t, "info", exe("tool-v1")).stdout)
 }
 
 func testPin(t *testing.T, e *environment) {
@@ -442,7 +446,7 @@ func testMigrateSimilarDirectory(t *testing.T, e *environment) {
 	res := similar.exec(t, "go", "install", toolPackage+"@v1.0.0")
 	require.Zero(t, res.exitCode, res.stderr)
 
-	assert.Contains(t, similar.mustRun(t, "info", exe("tool")).stdout, "<unmanaged>")
+	assert.Contains(t, similar.mustRun(t, "info", exe("tool")).stdout, "not managed")
 	similar.mustRun(t, "migrate", exe("tool"))
 	assert.Equal(t, map[string]string{"tool": "tool@v1.0.0"}, similar.links(t))
 }

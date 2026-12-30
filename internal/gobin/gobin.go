@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"text/template"
 
 	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/sync/errgroup"
@@ -36,21 +35,6 @@ const (
 	// maxVulnerabilities is how many vulnerabilities doctor shows for a binary,
 	// unless the output is verbose.
 	maxVulnerabilities = 3
-
-	// infoTemplate is the template for the info command.
-	infoTemplate = `Path          {{.FullPath}}
-Location      {{if eq .FullPath .InstallPath}}<unmanaged>{{else}}{{.InstallPath}}{{end}}
-Package       {{.PackagePath}}
-Module        {{.Module.String}}
-Module Sum    {{if .ModuleSum}}{{.ModuleSum}}{{else}}<none>{{end}}
-{{- if .CommitRevision}}
-Commit        {{.CommitRevision}}{{if .CommitTime}} ({{.CommitTime}}){{end}}
-{{- end}}
-Go Version    {{.GoVersion}}
-Platform      {{.OS}}/{{.Arch}}/{{.Feature}}
-Env Vars      {{range $index, $env := .EnvVars}}{{if eq $index 0}}{{$env}}{{else}}
-              {{$env}}{{end}}{{end}}
-`
 )
 
 // Gobin is an application that manages Go binaries.
@@ -331,18 +315,65 @@ func (g *Gobin) PinBinaries(kind model.Kind, bins ...model.Binary) error {
 	})
 }
 
-// PrintBinaryInfo prints the binary info for a given binary. It prints a
-// template with the binary info to the standard output (or another defined
-// [io.Writer]), or an error if the binary cannot be found.
+// PrintBinaryInfo prints the information of a binary. It returns an error if the
+// binary cannot be found.
 func (g *Gobin) PrintBinaryInfo(bin model.Binary) error {
-	binInfo, err := g.binaryManager.GetBinaryInfo(
+	info, err := g.binaryManager.GetBinaryInfo(
 		filepath.Join(g.workspace.GetGoBinPath(), bin.String()),
 	)
 	if err != nil {
 		return binaryError("getting info for", bin.String(), err)
 	}
 
-	return g.print(infoTemplate, binInfo)
+	size, err := g.fs.GetFileSize(info.FullPath)
+	if err != nil {
+		return binaryError("getting info for", bin.String(), err)
+	}
+
+	location, pinned := "not managed", "no"
+	if info.IsManaged {
+		_, _, version := info.GetPin()
+		location, pinned = info.InstallPath, version.String()
+	}
+
+	rows := [][]string{
+		{info.Binary.Name + columnGap + info.Module.Version.String()},
+		{""},
+		{"Path", info.FullPath},
+		{"Location", location},
+		{"Pinned", pinned},
+		{"Size", formatSize(size)},
+		{"Package", info.PackagePath},
+		{"Module", info.Module.String()},
+		{"Module Sum", cmp.Or(info.ModuleSum, "none")},
+	}
+
+	if info.CommitRevision != "" {
+		commit := info.CommitRevision
+		if info.CommitTime != "" {
+			commit += " (" + info.CommitTime + ")"
+		}
+		rows = append(rows, []string{"Commit", commit})
+	}
+
+	rows = append(rows,
+		[]string{"Go Version", info.GoVersion},
+		[]string{"Platform", info.OS + "/" + info.Arch + "/" + info.Feature},
+	)
+
+	label := "Env Vars"
+	for _, envVar := range info.EnvVars {
+		rows = append(rows, []string{label, envVar})
+		label = ""
+	}
+
+	for _, row := range rows {
+		if len(row) > 1 {
+			row[0] = g.colorize(row[0], "grey")
+		}
+	}
+
+	return g.printRows(rows)
 }
 
 // PrintShortVersion prints the short version of a given binary. It prints the
@@ -726,14 +757,6 @@ func getVulnerabilityLines(ctx context.Context, vulns []model.Vulnerability) []s
 	)}
 }
 
-// print prints a template to the standard output (or another defined
-// [io.Writer]).
-func (g *Gobin) print(tmpl string, data any) error {
-	return template.Must(template.New("").Funcs(template.FuncMap{
-		"color": g.colorize,
-	}).Parse(tmpl)).Execute(g.stdOut, data)
-}
-
 // printRows prints rows with aligned columns. The last cell of a row can have
 // any length, as it does not change the width of its column.
 func (g *Gobin) printRows(rows [][]string) error {
@@ -773,4 +796,11 @@ func (g *Gobin) colorize(s, color string) string {
 		"reset": "\033[0m",
 	}
 	return colors[color] + s + colors["reset"]
+}
+
+// formatSize formats a number of bytes to show to the user.
+func formatSize(size int64) string {
+	const megabyte = 1_000_000
+
+	return fmt.Sprintf("%.1f MB", float64(size)/megabyte)
 }

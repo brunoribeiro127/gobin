@@ -178,6 +178,66 @@ func (_c *FileSystem_CreateTempDir_Call) RunAndReturn(run func(dir string, patte
 	return _c
 }
 
+// GetFileSize provides a mock function for the type FileSystem
+func (_mock *FileSystem) GetFileSize(path string) (int64, error) {
+	ret := _mock.Called(path)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetFileSize")
+	}
+
+	var r0 int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string) (int64, error)); ok {
+		return returnFunc(path)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string) int64); ok {
+		r0 = returnFunc(path)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
+		r1 = returnFunc(path)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// FileSystem_GetFileSize_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetFileSize'
+type FileSystem_GetFileSize_Call struct {
+	*mock.Call
+}
+
+// GetFileSize is a helper method to define mock.On call
+//   - path string
+func (_e *FileSystem_Expecter) GetFileSize(path any) *FileSystem_GetFileSize_Call {
+	return &FileSystem_GetFileSize_Call{Call: _e.mock.On("GetFileSize", path)}
+}
+
+func (_c *FileSystem_GetFileSize_Call) Run(run func(path string)) *FileSystem_GetFileSize_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *FileSystem_GetFileSize_Call) Return(n int64, err error) *FileSystem_GetFileSize_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *FileSystem_GetFileSize_Call) RunAndReturn(run func(path string) (int64, error)) *FileSystem_GetFileSize_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetSymlinkTarget provides a mock function for the type FileSystem
 func (_mock *FileSystem) GetSymlinkTarget(path string) (string, error) {
 	ret := _mock.Called(path)

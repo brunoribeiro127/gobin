@@ -571,6 +571,7 @@ func TestGobin_PrintBinaryInfo(t *testing.T) {
 
 	managed := newBinaryInfo("tool", "example.com/org/tool", "v0.1.0")
 	managed.FullPath = path
+	managed.IsManaged = true
 	managed.InstallPath = "/internal/tool@v0.1.0"
 	managed.PackagePath = "example.com/org/tool/cmd/tool"
 	managed.ModuleSum = "h1:sum="
@@ -580,41 +581,60 @@ func TestGobin_PrintBinaryInfo(t *testing.T) {
 
 	unmanaged := managed
 	unmanaged.InstallPath = path
+	unmanaged.IsManaged = false
 	unmanaged.ModuleSum = ""
 	unmanaged.CommitRevision, unmanaged.CommitTime = "dac745d", "2025-07-29T19:14:54Z"
 
 	cases := map[string]struct {
 		mockGetBinaryInfo    model.BinaryInfo
 		mockGetBinaryInfoErr error
+		callGetFileSize      bool
+		mockGetFileSizeErr   error
 		expectedErr          string
 		expectedStdOut       string
 	}{
 		"success-managed": {
 			mockGetBinaryInfo: managed,
-			expectedStdOut: `Path          ` + path + `
-Location      /internal/tool@v0.1.0
-Package       example.com/org/tool/cmd/tool
-Module        example.com/org/tool@v0.1.0
-Module Sum    h1:sum=
-Go Version    go1.24.5
-Platform      darwin/arm64/v8.0
-Env Vars      CGO_ENABLED=1
-              GOFLAGS=-trimpath
+			callGetFileSize:   true,
+			expectedStdOut: `tool  v0.1.0
+
+Path        ` + path + `
+Location    /internal/tool@v0.1.0
+Pinned      latest
+Size        8.1 MB
+Package     example.com/org/tool/cmd/tool
+Module      example.com/org/tool@v0.1.0
+Module Sum  h1:sum=
+Go Version  go1.24.5
+Platform    darwin/arm64/v8.0
+Env Vars    CGO_ENABLED=1
+            GOFLAGS=-trimpath
 `,
 		},
 		"success-unmanaged": {
 			mockGetBinaryInfo: unmanaged,
-			expectedStdOut: `Path          ` + path + `
-Location      <unmanaged>
-Package       example.com/org/tool/cmd/tool
-Module        example.com/org/tool@v0.1.0
-Module Sum    <none>
-Commit        dac745d (2025-07-29T19:14:54Z)
-Go Version    go1.24.5
-Platform      darwin/arm64/v8.0
-Env Vars      CGO_ENABLED=1
-              GOFLAGS=-trimpath
+			callGetFileSize:   true,
+			expectedStdOut: `tool  v0.1.0
+
+Path        ` + path + `
+Location    not managed
+Pinned      no
+Size        8.1 MB
+Package     example.com/org/tool/cmd/tool
+Module      example.com/org/tool@v0.1.0
+Module Sum  none
+Commit      dac745d (2025-07-29T19:14:54Z)
+Go Version  go1.24.5
+Platform    darwin/arm64/v8.0
+Env Vars    CGO_ENABLED=1
+            GOFLAGS=-trimpath
 `,
+		},
+		"error-get-file-size": {
+			mockGetBinaryInfo:  managed,
+			callGetFileSize:    true,
+			mockGetFileSizeErr: errUnexpected,
+			expectedErr:        `error getting info for binary "tool": unexpected error`,
 		},
 		"error-get-binary-info": {
 			mockGetBinaryInfoErr: errUnexpected,
@@ -631,8 +651,13 @@ Env Vars      CGO_ENABLED=1
 				Return(tc.mockGetBinaryInfo, tc.mockGetBinaryInfoErr).
 				Once()
 
+			fs := systemmocks.NewFileSystem(t)
+			if tc.callGetFileSize {
+				fs.EXPECT().GetFileSize(path).Return(8_123_456, tc.mockGetFileSizeErr).Once()
+			}
+
 			var stdOut bytes.Buffer
-			gobin := gobin.NewGobin(binaryManager, nil, nil, &stdOut, false, false, workspace)
+			gobin := gobin.NewGobin(binaryManager, fs, nil, &stdOut, false, false, workspace)
 			assertError(t, tc.expectedErr, gobin.PrintBinaryInfo(model.NewBinaryFromString("tool")))
 			assert.Equal(t, tc.expectedStdOut, stdOut.String())
 		})

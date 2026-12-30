@@ -347,6 +347,22 @@ func TestFileSystem_ResolvePath(t *testing.T) {
 	}
 }
 
+func TestFileSystem_GetFileSize(t *testing.T) {
+	t.Parallel()
+
+	fs := system.NewFileSystem()
+	path := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(path, []byte("12345"), 0o600))
+	require.NoError(t, os.Symlink(path, path+"-link"))
+
+	size, err := fs.GetFileSize(path + "-link")
+	require.NoError(t, err)
+	assert.Equal(t, int64(5), size)
+
+	_, err = fs.GetFileSize(path + "-missing")
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
 func TestFileSystem_GetSymlinkTarget(t *testing.T) {
 	t.Parallel()
 
