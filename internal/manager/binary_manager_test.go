@@ -554,6 +554,14 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 			expectedLinks:   map[string]string{"proj": "proj@v2.0.0"},
 			expectedManaged: []string{"proj@v2.0.0"},
 		},
+		"success-unreadable-managed-binary": {
+			prepare:         func(f *fixture) { f.writeFile(f.managedPath("proj@v1.0.0"), "MZ") },
+			pkg:             projPackage,
+			kind:            model.KindLatest,
+			expectedErr:     require.NoError,
+			expectedLinks:   map[string]string{"proj": "proj@v1.2.0"},
+			expectedManaged: []string{"proj@v1.0.0", "proj@v1.2.0"},
+		},
 		"error-install": {
 			prepare:       func(f *fixture) { f.toolchain.installErr = errToolchain },
 			pkg:           projPackage,
@@ -759,6 +767,16 @@ func TestGoBinaryManager_MigrateBinary(t *testing.T) {
 			expectedErr:     require.NoError,
 			expectedLinks:   map[string]string{"proj1.2.3": "proj1.2.3@v1.0.0"},
 			expectedManaged: []string{"proj1.2.3@v1.0.0"},
+		},
+		"success-unreadable-managed-binary": {
+			prepare: func(f *fixture) {
+				f.writeFile(f.managedPath("proj@v0.9.0"), "MZ")
+				f.addUnmanaged("proj", projPackage, "v1.0.0")
+			},
+			link:            "proj",
+			expectedErr:     require.NoError,
+			expectedLinks:   map[string]string{"proj": "proj@v1.0.0"},
+			expectedManaged: []string{"proj@v0.9.0", "proj@v1.0.0"},
 		},
 		"success-dry-run": {
 			prepare:       func(f *fixture) { f.addUnmanaged("proj", projPackage, "v1.0.0") },

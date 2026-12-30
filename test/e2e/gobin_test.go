@@ -37,6 +37,7 @@ func TestGobin(t *testing.T) {
 		"install rejects a name used by another file":       testInstallNameTakenByFile,
 		"install rejects two modules with the same name":    testInstallSameNameTogether,
 		"install with a custom name":                        testInstallCustomName,
+		"install fails if it builds several binaries":       testInstallSeveralBinaries,
 		"install rejects invalid custom names":              testInstallInvalidName,
 		"install rejects a name used in the same module":    testInstallNameTakenSameModule,
 		"list installed and managed binaries":               testList,
@@ -159,6 +160,15 @@ func testInstallMultiple(t *testing.T, e *environment) {
 		"tool":  "tool@v1.1.0",
 		"other": "other@v1.0.0",
 	}, e.links(t))
+}
+
+func testInstallSeveralBinaries(t *testing.T, e *environment) {
+	res := e.run(t, "install", "example.com/multi/...")
+
+	assert.Equal(t, 1, res.exitCode)
+	assert.Contains(t, res.stderr, "the package must build exactly one binary")
+	assert.Empty(t, e.links(t))
+	assert.Empty(t, e.managed(t))
 }
 
 func testInstallUnknown(t *testing.T, e *environment) {
@@ -670,7 +680,9 @@ func testInvalidArgs(t *testing.T, e *environment) {
 		{"prune", "tool", "--all"},
 		{"migrate"},
 		{"uninstall"},
+		{"uninstall", "tool@"},
 		{"list", "--unknown"},
+		{"list", "--parallelism", "0"},
 	} {
 		res := e.run(t, args...)
 		assert.NotZero(t, res.exitCode, args)

@@ -64,6 +64,13 @@ func TestStore(t *testing.T) {
 		assert.ElementsMatch(t, expected, dirs)
 	})
 
+	t.Run("unwritable", func(t *testing.T) {
+		t.Parallel()
+
+		store := state.NewStore(filepath.Join(t.TempDir(), "missing", "state.json"))
+		require.ErrorContains(t, store.AddBinDir(t.TempDir()), "writing state file")
+	})
+
 	t.Run("unreadable", func(t *testing.T) {
 		t.Parallel()
 

@@ -534,6 +534,11 @@ func TestGobin_ListOutdatedBinaries(t *testing.T) {
 		BinaryInfo:   newBinaryInfo("tool2", "example.com/org/tool2", "v1.1.0"),
 		LatestModule: model.NewModule("example.com/org/tool2", model.NewVersion("v1.1.0")),
 	}
+	alsoOutdated := model.BinaryUpgradeInfo{
+		BinaryInfo:         newBinaryInfo("tool4", "example.com/org/tool4", "v1.0.0"),
+		LatestModule:       model.NewModule("example.com/org/tool4", model.NewVersion("v1.1.0")),
+		IsUpgradeAvailable: true,
+	}
 	other := newBinaryInfo("tool3", "example.com/org/tool3", "v1.0.0")
 
 	cases := map[string]struct {
@@ -549,6 +554,13 @@ func TestGobin_ListOutdatedBinaries(t *testing.T) {
 		"success-outdated": {
 			mockUpgradeInfos: []model.BinaryUpgradeInfo{upToDate, outdated},
 			expectedStdOut:   table,
+		},
+		"success-outdated-sorted-by-name": {
+			mockUpgradeInfos: []model.BinaryUpgradeInfo{alsoOutdated, outdated},
+			expectedStdOut: "NAME   CURRENT  LATEST  MODULE\n" +
+				"tool1  \033[31mv0.1.0\033[0m   \033[32mv0.2.0\033[0m  example.com/org/tool1\n" +
+				"tool4  \033[31mv1.0.0\033[0m   \033[32mv1.1.0\033[0m  example.com/org/tool4\n\n" +
+				"2 of 2 binaries outdated. To upgrade them: gobin upgrade --all --major\n",
 		},
 		"success-up-to-date": {
 			mockUpgradeInfos: []model.BinaryUpgradeInfo{upToDate},
@@ -642,7 +654,7 @@ func TestGobin_ListOutdatedBinaries(t *testing.T) {
 
 			var stdOut bytes.Buffer
 			gobin := gobin.NewGobin(binaryManager, nil, nil, writer(&stdOut, tc.writeErr), false, true, nil)
-			assertError(t, tc.expectedErr, gobin.ListOutdatedBinaries(t.Context(), true, tc.asJSON, 2))
+			assertError(t, tc.expectedErr, gobin.ListOutdatedBinaries(t.Context(), true, tc.asJSON, 1))
 			assert.Equal(t, tc.expectedStdOut, stdOut.String())
 		})
 	}
@@ -957,6 +969,14 @@ func TestGobin_PruneBinaries(t *testing.T) {
 			callListBinaries: true,
 			mockPrunable:     allPrunable,
 			expectedStdOut:   question + "Nothing deleted\n",
+		},
+		"success-all-one-confirmed": {
+			stdIn:            strings.NewReader("y\n"),
+			callListBinaries: true,
+			mockPrunable:     map[string][]string{"tool1": nil, "tool2": allPaths[2:]},
+			mockPruneErrs:    map[string]error{"tool2@v1.1.0": nil},
+			expectedStdOut: "These binaries will be deleted:\n  tool2  v1.1.0    3.4 MB\n" +
+				"\nDelete 1 binary (3.4 MB)? [y/N] ✓ tool2  v1.1.0\n1 pruned, 3.4 MB freed\n",
 		},
 		"success-all-without-asking": {
 			callListBinaries: true,

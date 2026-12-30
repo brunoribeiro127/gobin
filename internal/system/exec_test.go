@@ -1,15 +1,22 @@
 package system_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/brunoribeiro127/gobin/internal/system"
 )
 
 func TestExecRun(t *testing.T) {
 	t.Parallel()
+
+	partial := filepath.Join(t.TempDir(), "main.go")
+	source := "package main\n\nfunc main() { print(\"complete\\npartial\") }\n"
+	require.NoError(t, os.WriteFile(partial, []byte(source), 0600))
 
 	cases := map[string]struct {
 		args          []string
@@ -19,6 +26,10 @@ func TestExecRun(t *testing.T) {
 		"success": {
 			args:          []string{"env", "GOBIN", "GOFLAGS"},
 			expectedLines: []string{"/bin/dir", ""},
+		},
+		"success-without-final-new-line": {
+			args:          []string{"run", partial},
+			expectedLines: []string{"complete", "partial"},
 		},
 		"error": {
 			args:          []string{"unknown"},
