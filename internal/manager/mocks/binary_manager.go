@@ -307,6 +307,63 @@ func (_c *BinaryManager_BinaryUpgradeInfo_Call) RunAndReturn(run func(ctx contex
 	return _c
 }
 
+// CheckDownloadable provides a mock function for the type BinaryManager
+func (_mock *BinaryManager) CheckDownloadable(ctx context.Context, info model.BinaryInfo) error {
+	ret := _mock.Called(ctx, info)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CheckDownloadable")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, model.BinaryInfo) error); ok {
+		r0 = returnFunc(ctx, info)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// BinaryManager_CheckDownloadable_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CheckDownloadable'
+type BinaryManager_CheckDownloadable_Call struct {
+	*mock.Call
+}
+
+// CheckDownloadable is a helper method to define mock.On call
+//   - ctx context.Context
+//   - info model.BinaryInfo
+func (_e *BinaryManager_Expecter) CheckDownloadable(ctx any, info any) *BinaryManager_CheckDownloadable_Call {
+	return &BinaryManager_CheckDownloadable_Call{Call: _e.mock.On("CheckDownloadable", ctx, info)}
+}
+
+func (_c *BinaryManager_CheckDownloadable_Call) Run(run func(ctx context.Context, info model.BinaryInfo)) *BinaryManager_CheckDownloadable_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 model.BinaryInfo
+		if args[1] != nil {
+			arg1 = args[1].(model.BinaryInfo)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *BinaryManager_CheckDownloadable_Call) Return(err error) *BinaryManager_CheckDownloadable_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *BinaryManager_CheckDownloadable_Call) RunAndReturn(run func(ctx context.Context, info model.BinaryInfo) error) *BinaryManager_CheckDownloadable_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // DiagnoseBinary provides a mock function for the type BinaryManager
 func (_mock *BinaryManager) DiagnoseBinary(ctx context.Context, path string) (model.BinaryDiagnostic, error) {
 	ret := _mock.Called(ctx, path)

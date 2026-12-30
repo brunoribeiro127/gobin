@@ -1051,6 +1051,44 @@ func TestGoBinaryManager_PruneBinary(t *testing.T) {
 	}
 }
 
+func TestGoBinaryManager_CheckDownloadable(t *testing.T) {
+	t.Parallel()
+
+	const commit = "v1.0.1-0.20261230174559-af6aedc722f0"
+
+	cases := map[string]struct {
+		version     string
+		sum         string
+		pushed      bool
+		expectedErr error
+	}{
+		"success-released":      {version: "v1.0.0", sum: "h1:sum"},
+		"success-pushed-commit": {version: commit, pushed: true},
+		"error-not-pushed":      {version: commit, expectedErr: manager.ErrCommitNotAvailable},
+		"error-dirty":           {version: commit + "+dirty", pushed: true, expectedErr: manager.ErrLocalBuild},
+		"error-dirty-incompatible": {
+			version: "v2.0.0+incompatible.dirty", pushed: true, expectedErr: manager.ErrLocalBuild,
+		},
+		"error-unknown-commit": {version: "(devel)", pushed: true, expectedErr: manager.ErrLocalBuild},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			module := model.NewModule(projModule, model.NewVersion(tc.version))
+			f := newFixture(t)
+			f.toolchain.latest = map[string]model.Module{}
+			if tc.pushed {
+				f.toolchain.latest[module.String()] = module
+			}
+
+			err := f.manager.CheckDownloadable(t.Context(), model.BinaryInfo{Module: module, ModuleSum: tc.sum})
+			assert.ErrorIs(t, err, tc.expectedErr)
+		})
+	}
+}
+
 func TestGoBinaryManager_RebuildBinary(t *testing.T) {
 	t.Parallel()
 

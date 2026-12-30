@@ -19,8 +19,8 @@ var (
 
 // Package represents a package.
 type Package struct {
-	Path    string
-	Version Version
+	Path    string  `json:"package"`
+	Version Version `json:"version"`
 }
 
 // NewPackage creates a new package from a package version string. If the

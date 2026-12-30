@@ -40,6 +40,8 @@ func TestGobin(t *testing.T) {
 		"install fails if it builds several binaries":       testInstallSeveralBinaries,
 		"install rejects invalid custom names":              testInstallInvalidName,
 		"install rejects a name used in the same module":    testInstallNameTakenSameModule,
+		"import installs what was exported":                 testExportImport,
+		"import installs the other tools if one fails":      testImportPartialFailure,
 		"list installed and managed binaries":               testList,
 		"info shows module and location":                    testInfo,
 		"pin switches between versions":                     testPin,
@@ -268,6 +270,45 @@ func testInstallCustomName(t *testing.T, e *environment) {
 	e.mustRun(t, "pin", exe("mytool@v1.0.0"))
 	upgraded["mytool"] = "mytool@v1.0.0"
 	assert.Equal(t, upgraded, e.links(t))
+}
+
+func testExportImport(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0", otherPackage)
+	e.mustRun(t, "install", toolPackage+"@v1.0.0", "--name", "mytool", "--kind", "minor")
+	installLocal(t, e, "example.com/org/script")
+
+	exported := e.mustRun(t, "export")
+	assert.Contains(t, exported.stderr, "- script  binary built from local source code, skipped\n")
+	assert.Contains(t, exported.stdout, toolPackage+"@v1.0.0 --name mytool --kind minor\n")
+
+	other := e.suite.newEnvironment(t)
+	file := filepath.Join(other.work, "binaries.txt")
+	writeFile(t, file, exported.stdout)
+	assert.Contains(t, other.mustRun(t, "import", file).stdout, "3 installed\n")
+
+	expected := e.links(t)
+	delete(expected, "script")
+	assert.Equal(t, expected, other.links(t))
+
+	writeFile(t, file, e.mustRun(t, "export", "--json").stdout)
+	assert.Equal(t, "0 installed, 3 already installed\n", other.mustRun(t, "import", file).stdout)
+}
+
+func testImportPartialFailure(t *testing.T, e *environment) {
+	file := filepath.Join(e.work, "binaries.txt")
+	writeFile(t, file, "example.com/unknown@v1.0.0\n"+toolPackage+"@v1.0.0\n")
+
+	res := e.run(t, "import", file)
+	assert.Equal(t, 1, res.exitCode)
+	assert.Contains(t, res.stdout, "1 installed, 1 failed")
+	assert.Contains(t, res.stderr, "example.com/unknown@v1.0.0")
+	assert.Equal(t, map[string]string{"tool": "tool@v1.0.0"}, e.links(t))
+
+	res = e.run(t, "import", filepath.Join(e.work, "missing.txt"))
+	assert.Equal(t, 1, res.exitCode)
+	assert.Contains(t, res.stderr, "missing.txt")
+
+	assert.Equal(t, 1, e.run(t, "import", e.work).exitCode)
 }
 
 func testInstallInvalidName(t *testing.T, e *environment) {
@@ -933,6 +974,9 @@ func testCompletion(t *testing.T, e *environment) {
 	assert.Equal(t, exe("tool")+"\n:4\n", e.mustRun(t, "__complete", "info", "to").stdout)
 	assert.Equal(t, exe("tool@v1.1.0")+"\n:4\n", e.mustRun(t, "__complete", "pin", "to").stdout)
 
+	assert.Equal(t, ":0\n", e.mustRun(t, "__complete", "import", "").stdout)
+	assert.Equal(t, ":4\n", e.mustRun(t, "__complete", "import", "binaries.txt", "").stdout)
+
 	for _, command := range []string{"install", "doctor", "list", "outdated", "version"} {
 		assert.Equal(t, ":4\n", e.mustRun(t, "__complete", command, "").stdout, command)
 	}
@@ -987,6 +1031,7 @@ func testJSON(t *testing.T, e *environment) {
 		{[]string{"list"}, `"pinnedVersion": "latest"`},
 		{[]string{"info", exe("tool")}, `"size"`},
 		{[]string{"outdated"}, `"latestModule": {`},
+		{[]string{"export"}, `"package": "` + toolPackage + `"`},
 		{[]string{"doctor"}, `"id": "` + vulnerabilityID + `"`},
 	} {
 		output := e.mustRun(t, append(tc.args, "--json")...).stdout

@@ -7,8 +7,8 @@ weight: 6
 
 ## JSON
 
-`list`, `outdated`, `info` and `doctor` print JSON with `--json`. For example, to
-get the names of the vulnerable binaries:
+`list`, `outdated`, `info`, `doctor` and `export` print JSON with `--json`. For
+example, to get the names of the vulnerable binaries:
 
 ```sh
 gobin doctor --json | jq -r '.[] | select(any(.issues[]; .type == "vulnerable")) | .name'

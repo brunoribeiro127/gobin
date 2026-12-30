@@ -339,6 +339,185 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 	}
 }
 
+func TestGobin_ExportBinaries(t *testing.T) {
+	t.Parallel()
+
+	released := newBinaryInfo("tool", "example.com/org/tool", "v1.0.0")
+	released.PackagePath, released.ModuleSum = "example.com/org/tool", "h1:sum"
+	commit := newBinaryInfo("commit", "example.com/commit", "v1.0.1-0.20261230174559-af6aedc722f0")
+	commit.PackagePath = "example.com/commit"
+
+	local := newBinaryInfo("local", "example.com/local", "(devel)")
+	const warnings = "- local  binary built from local source code, skipped\n"
+
+	cases := map[string]struct {
+		asJSON           bool
+		mockInfosErr     error
+		writeErr         bool
+		expectedErr      string
+		expectedStdOut   string
+		expectedWarnings string
+	}{
+		"success": {
+			expectedStdOut: "example.com/commit@v1.0.1-0.20261230174559-af6aedc722f0\n" +
+				"example.com/org/tool@v1.0.0\n",
+			expectedWarnings: warnings,
+		},
+		"success-json": {
+			asJSON: true,
+			expectedStdOut: `[
+  {
+    "package": "example.com/commit",
+    "version": "v1.0.1-0.20261230174559-af6aedc722f0",
+    "kind": "latest"
+  },
+  {
+    "package": "example.com/org/tool",
+    "version": "v1.0.0",
+    "kind": "latest"
+  }
+]
+`,
+			expectedWarnings: warnings,
+		},
+		"error-list-binaries": {mockInfosErr: errUnexpected, expectedErr: "unexpected error"},
+		"error-write": {
+			writeErr: true, expectedErr: "unexpected error", expectedWarnings: warnings,
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			binaryManager := managermocks.NewBinaryManager(t)
+			binaryManager.EXPECT().AllBinaryInfos(false).
+				Return([]model.BinaryInfo{released, local, commit}, tc.mockInfosErr).
+				Once()
+			if tc.mockInfosErr == nil {
+				binaryManager.EXPECT().CheckDownloadable(t.Context(), released).Return(nil).Once()
+				binaryManager.EXPECT().CheckDownloadable(t.Context(), local).Return(manager.ErrLocalBuild).Once()
+				binaryManager.EXPECT().CheckDownloadable(t.Context(), commit).Return(nil).Once()
+			}
+
+			var stdOut, stdErr bytes.Buffer
+			gobin := gobin.NewGobin(binaryManager, nil, nil, writer(&stdOut, tc.writeErr), false, false, nil)
+			assertError(t, tc.expectedErr, gobin.ExportBinaries(t.Context(), tc.asJSON, &stdErr))
+			assert.Equal(t, tc.expectedStdOut, stdOut.String())
+			assert.Equal(t, tc.expectedWarnings, stdErr.String())
+		})
+	}
+}
+
+func TestGobin_ImportBinaries(t *testing.T) {
+	t.Parallel()
+
+	const pkg = "example.com/org/tool"
+
+	installed := newBinaryInfo("tool", pkg, "v1.0.0")
+	installed.PackagePath = pkg
+
+	cases := map[string]struct {
+		file            string
+		callInfos       bool
+		mockInfosErr    error
+		expectedInstall *model.ExportedBinary
+		mockInstallErr  error
+		expectedErr     string
+		expectedStdOut  string
+	}{
+		"success-skip-installed": {
+			file:      "# Tools\n\n" + pkg + "@v1.0.0 # keep\n" + pkg + "@v1.0.0 --name other --kind major\n",
+			callInfos: true,
+			expectedInstall: &model.ExportedBinary{
+				Package: model.NewPackage(pkg + "@v1.0.0"),
+				Name:    "other",
+				Kind:    model.KindMajor,
+			},
+			expectedStdOut: "✓ other-v1  v1.0.0\n1 installed, 1 already installed\n",
+		},
+		"success-replace-version": {
+			file:            pkg + "@v1.1.0",
+			callInfos:       true,
+			expectedInstall: &model.ExportedBinary{Package: model.NewPackage(pkg + "@v1.1.0"), Kind: model.KindLatest},
+			expectedStdOut:  "✓ tool  v1.1.0\n1 installed\n",
+		},
+		"success-link-not-known-yet": {
+			file:      pkg + "@v1.0.0\n" + pkg + " --kind major\n",
+			callInfos: true,
+			expectedInstall: &model.ExportedBinary{
+				Package: model.NewPackage(pkg),
+				Kind:    model.KindMajor,
+			},
+			expectedStdOut: "✓ tool  latest\n1 installed, 1 already installed\n",
+		},
+		"error-install": {
+			file:            pkg + "@v1.1.0",
+			callInfos:       true,
+			expectedInstall: &model.ExportedBinary{Package: model.NewPackage(pkg + "@v1.1.0"), Kind: model.KindLatest},
+			mockInstallErr:  errUnexpected,
+			expectedErr:     `error installing package "example.com/org/tool@v1.1.0": unexpected error`,
+			expectedStdOut:  "0 installed, 1 failed\n",
+		},
+		"error-invalid-line": {
+			file:        pkg + "\n" + pkg + " --kind patch\n",
+			expectedErr: `line 2: invalid value "patch" for flag -kind: invalid kind "patch", allowed values are: [latest major minor]`,
+		},
+		"error-same-link": {
+			file:        pkg + "@v1.0.0\n\n" + pkg + "@v1.1.0\n",
+			expectedErr: pkg + "@v1.0.0 and " + pkg + `@v1.1.0 would both be linked as "tool"`,
+		},
+		"success-json": {
+			file:      `[{"package": "` + pkg + `", "version": "v1.0.0"}, {"package": "` + pkg + `", "name": "other"}]`,
+			callInfos: true,
+			expectedInstall: &model.ExportedBinary{
+				Package: model.NewPackage(pkg),
+				Name:    "other",
+				Kind:    model.KindLatest,
+			},
+			expectedStdOut: "✓ other  latest\n1 installed, 1 already installed\n",
+		},
+		"error-json-unknown-field": {
+			file:        `[{"package": "` + pkg + `", "path": "/go/bin/tool"}]`,
+			expectedErr: `invalid JSON: json: unknown field "path"`,
+		},
+		"error-json-invalid-kind": {
+			file:        `[{"package": "` + pkg + `", "kind": "patch"}]`,
+			expectedErr: `invalid JSON: invalid kind "patch", allowed values are: [latest major minor]`,
+		},
+		"error-json-missing-package": {
+			file:        `[{"package": "` + pkg + `"}, {"name": "other"}]`,
+			expectedErr: "item 2: invalid package: @latest",
+		},
+		"error-list-binaries": {
+			file: pkg, callInfos: true, mockInfosErr: errUnexpected, expectedErr: "unexpected error",
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			binaryManager := managermocks.NewBinaryManager(t)
+			if tc.callInfos {
+				binaryManager.EXPECT().AllBinaryInfos(false).
+					Return([]model.BinaryInfo{installed}, tc.mockInfosErr).
+					Once()
+			}
+			if bin := tc.expectedInstall; bin != nil {
+				binaryManager.EXPECT().InstallPackage(t.Context(), bin.Package, bin.Name, bin.Kind, mock.Anything).
+					Return(model.NewBinary("tool", bin.Package.Version, ""), tc.mockInstallErr).
+					Once()
+			}
+
+			var stdOut bytes.Buffer
+			gobin := gobin.NewGobin(binaryManager, nil, nil, &stdOut, false, false, nil)
+			assertError(t, tc.expectedErr, gobin.ImportBinaries(t.Context(), 1, strings.NewReader(tc.file)))
+			assert.Equal(t, tc.expectedStdOut, stdOut.String())
+		})
+	}
+}
+
 func TestGobin_InstallPackages(t *testing.T) {
 	t.Parallel()
 

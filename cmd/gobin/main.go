@@ -193,6 +193,7 @@ func newRootCmd(
 	cmd.SetUsageTemplate(strings.ReplaceAll(cmd.UsageTemplate(), ".FlagUsages", ".FlagUsages | hideBoolValues"))
 
 	addGroup(cmd, "Manage binaries:", workspace, goEnvErr,
+		newImportCmd(gobin),
 		newInstallCmd(gobin),
 		newMigrateCmd(gobin, fs, workspace),
 		newPinCmd(gobin, fs, workspace),
@@ -203,6 +204,7 @@ func newRootCmd(
 	)
 	addGroup(cmd, "Inspect binaries:", workspace, goEnvErr,
 		newDoctorCmd(gobin),
+		newExportCmd(gobin),
 		newInfoCmd(gobin, fs, workspace),
 		newListCmd(gobin),
 		newOutdatedCmd(gobin),
@@ -296,6 +298,64 @@ Run this command regularly to make sure everything is ok with your installed bin
 	cmd.Flags().BoolVar(&asJSON, "json", false, "prints the result as JSON")
 
 	return cmd
+}
+
+// newExportCmd creates an export command to print what is needed to install the
+// binaries again.
+func newExportCmd(gobin *gobin.Gobin) *cobra.Command {
+	var asJSON bool
+
+	cmd := &cobra.Command{
+		Use:   "export",
+		Short: "Print the installed binaries, to import them later",
+		Long: `Print the package and version of each binary in the Go binary path, with its name and pin kind if they are not the
+default ones. The import command installs them again, for example on another computer.
+Binaries built from local source code are only included if all the changes were committed and pushed.`,
+		Example: `  gobin export > binaries.txt          # Save the installed binaries to a file
+  gobin export --json > binaries.json  # Save them as JSON`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return gobin.ExportBinaries(cmd.Context(), asJSON, os.Stderr)
+		},
+	}
+
+	cmd.Flags().BoolVar(&asJSON, "json", false, "prints the result as JSON")
+
+	return cmd
+}
+
+// newImportCmd creates an import command to install the binaries of an exported
+// file.
+func newImportCmd(gobin *gobin.Gobin) *cobra.Command {
+	return &cobra.Command{
+		Use:   "import [file]",
+		Short: "Install the binaries of an exported file",
+		Long: `Install the binaries of a file created with the export command, in the same versions. Binaries that are already
+installed in that version are skipped, and the ones in another version are replaced. Other binaries are kept.
+
+Each line has a package, as in the install command, and can have its --name and --kind flags. The text after a # is
+ignored. The file can also be the JSON of the export command.`,
+		Example: `  gobin import binaries.txt  # Install the binaries of a file`,
+		Args:    cobra.ExactArgs(1),
+		ValidArgsFunction: func(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+			if len(args) > 0 {
+				return nil, cobra.ShellCompDirectiveNoFileComp
+			}
+
+			return nil, cobra.ShellCompDirectiveDefault
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			parallelism, _ := cmd.Flags().GetInt("parallelism")
+
+			file, err := os.Open(args[0])
+			if err != nil {
+				return err
+			}
+			defer file.Close()
+
+			return gobin.ImportBinaries(cmd.Context(), parallelism, file)
+		},
+	}
 }
 
 // newInfoCmd creates a info command to print information about a binary.

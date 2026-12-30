@@ -82,6 +82,41 @@ $ gobin migrate goimports
 
 Use `--all` to migrate all of them. Upgrading a binary also makes it managed.
 
+## Use the same binaries on another computer
+
+`gobin export` prints the installed binaries. Save them to a file:
+
+```sh
+gobin export > binaries.txt
+```
+
+On the other computer, `gobin import` installs them in the same versions:
+
+```console
+$ gobin import binaries.txt
+✓ gofumpt    v0.12.0
+✓ goimports  v0.54.0
+2 installed
+```
+
+It skips the ones that are already installed, and replaces the ones in another
+version. It never removes other binaries.
+
+The file has a package in each line, with the `--name` and `--kind` flags of
+`gobin install` if needed, so you can also write it by hand:
+
+```text
+# Formatters
+mvdan.cc/gofumpt@v0.12.0
+golang.org/x/tools/cmd/goimports@v0.54.0 --kind minor
+```
+
+`gobin import` also reads the JSON of `gobin export --json`.
+
+A binary built from local source code is only exported if all the changes were
+committed and pushed, which needs the network to check. `gobin export` shows a
+warning for the others.
+
 ## See changes first
 
 `migrate`, `upgrade` and `prune` have a `--dry-run` flag, which shows what they

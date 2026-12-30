@@ -53,8 +53,7 @@ func (b BinaryInfo) Pin() (string, Kind, Version) {
 	return name, kind, NewVersion(suffix[1:])
 }
 
-// IsLocalBuild checks if the binary was built from local source code. There is
-// no way to build it again from its module version.
+// IsLocalBuild checks if the binary was built from local source code.
 func (b BinaryInfo) IsLocalBuild() bool {
 	return b.ModuleSum == ""
 }

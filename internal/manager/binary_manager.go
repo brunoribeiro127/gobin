@@ -55,6 +55,12 @@ type BinaryManager interface {
 		info model.BinaryInfo,
 		checkMajor bool,
 	) (model.BinaryUpgradeInfo, error)
+	// CheckDownloadable returns an error if the source code of a binary cannot be
+	// downloaded.
+	CheckDownloadable(
+		ctx context.Context,
+		info model.BinaryInfo,
+	) error
 	// PrunablePaths returns the paths of the managed binaries that match the given
 	// one and are not pinned.
 	PrunablePaths(
@@ -385,6 +391,29 @@ func (m *GoBinaryManager) BinaryUpgradeInfo(
 	binUpInfo.IsUpgradeAvailable = binUpInfo.Module.Version.Compare(binUpInfo.LatestModule.Version) < 0
 
 	return binUpInfo, nil
+}
+
+// CheckDownloadable checks if the source code of a binary can be downloaded, which
+// needs the network only for local builds. Go gives them a version if it knows the
+// commit, and marks it as dirty if there were other changes. It returns
+// [ErrLocalBuild] without a clean commit, or [ErrCommitNotAvailable] if the commit
+// cannot be downloaded.
+func (m *GoBinaryManager) CheckDownloadable(ctx context.Context, info model.BinaryInfo) error {
+	if !info.IsLocalBuild() {
+		return nil
+	}
+
+	version := info.Module.Version
+	if !version.IsValid() || strings.HasSuffix(version.String(), "dirty") {
+		return ErrLocalBuild
+	}
+
+	if _, err := m.toolchain.LatestModuleVersion(ctx, info.Module); err != nil {
+		slog.Default().WarnContext(ctx, "commit not available", "module", info.Module.String(), "err", err)
+		return ErrCommitNotAvailable
+	}
+
+	return nil
 }
 
 // PrunablePaths returns the paths of the binaries in the internal binary directory

@@ -47,6 +47,11 @@ func (k *Kind) Set(value string) error {
 	return nil
 }
 
+// UnmarshalText sets the kind from a JSON string.
+func (k *Kind) UnmarshalText(text []byte) error {
+	return k.Set(string(text))
+}
+
 // Type returns the type of the kind.
 func (k *Kind) Type() string {
 	return "kind"

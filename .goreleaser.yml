@@ -96,6 +96,8 @@ homebrew_casks:
       - man/gobin-completion-zsh.1
       - man/gobin-completion.1
       - man/gobin-doctor.1
+      - man/gobin-export.1
+      - man/gobin-import.1
       - man/gobin-info.1
       - man/gobin-install.1
       - man/gobin-list.1

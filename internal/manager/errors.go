@@ -13,7 +13,11 @@ var (
 	// binary directory has a link to it.
 	ErrBinaryPinned = errors.New("binary is pinned")
 
-	// ErrLocalBuild is returned when a binary cannot be rebuilt because it was
+	// ErrCommitNotAvailable is returned when the commit of a local build cannot be
+	// downloaded. Go does not tell apart a missing commit from a missing network.
+	ErrCommitNotAvailable = errors.New("commit not pushed, or no network to check it")
+
+	// ErrLocalBuild is returned when a binary cannot be built again because it was
 	// built from local source code.
 	ErrLocalBuild = errors.New("binary built from local source code")
 

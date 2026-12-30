@@ -3,6 +3,7 @@ package gobin
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -150,6 +151,77 @@ func (g *Gobin) DiagnoseBinaries(ctx context.Context, asJSON bool, parallelism i
 	}
 
 	return diagErr
+}
+
+// ExportBinaries prints what [Gobin.ImportBinaries] needs to install each binary in the
+// Go binary directory again, as a line or as JSON if asJSON is true. It writes a
+// warning for each binary that is not included, because its source code cannot be
+// downloaded.
+func (g *Gobin) ExportBinaries(ctx context.Context, asJSON bool, warnings io.Writer) error {
+	infos, err := g.binaryManager.AllBinaryInfos(false)
+	if err != nil {
+		return err
+	}
+
+	slices.SortFunc(infos, func(a, b model.BinaryInfo) int { return strings.Compare(a.Binary.Name, b.Binary.Name) })
+
+	binaries := make([]model.ExportedBinary, 0, len(infos))
+	var lines strings.Builder
+	for _, info := range infos {
+		if checkErr := g.binaryManager.CheckDownloadable(ctx, info); checkErr != nil {
+			fmt.Fprintf(warnings, "- %s  %s, skipped\n", info.Binary.Name, checkErr)
+			continue
+		}
+
+		bin := model.NewExportedBinary(info)
+		binaries = append(binaries, bin)
+		lines.WriteString(bin.String() + "\n")
+	}
+
+	if asJSON {
+		return g.printJSON(binaries)
+	}
+
+	_, err = io.WriteString(g.stdOut, lines.String())
+	return err
+}
+
+// ImportBinaries installs the binaries of an exported file, except the ones that
+// are already installed in the same version. It installs nothing if the file is not
+// valid. It returns an error if any of the binaries cannot be installed. The
+// command runs in parallel, launching go routines to install binaries up to the
+// given parallelism.
+func (g *Gobin) ImportBinaries(ctx context.Context, parallelism int, file io.Reader) error {
+	binaries, err := parseExportedFile(file)
+	if err != nil {
+		return err
+	}
+
+	infos, err := g.binaryManager.AllBinaryInfos(false)
+	if err != nil {
+		return err
+	}
+
+	installed := map[string]model.Package{}
+	for _, info := range infos {
+		installed[info.Binary.Name] = model.NewPackageWithVersion(info.PackagePath, info.Module.Version)
+	}
+
+	getName := func(bin model.ExportedBinary) string {
+		name, _ := bin.LinkName()
+		return name
+	}
+
+	return runWithProgress(ctx, g, parallelism, binaries, getName, "installed", "already installed",
+		func(bin model.ExportedBinary, onProgress func(string)) (result, error) {
+			if installed[getName(bin)] == bin.Package {
+				return result{unchanged: true}, nil
+			}
+
+			newBin, installErr := g.binaryManager.InstallPackage(ctx, bin.Package, bin.Name, bin.Kind, onProgress)
+			return result{text: newBin.Version.String()}, installError(bin.Package, installErr)
+		},
+	)
 }
 
 // InstallPackages installs the given packages. If name is not empty, the binary
@@ -810,6 +882,83 @@ func checkLinkConflicts(packages []model.Package, kind model.Kind) error {
 	}
 
 	return nil
+}
+
+// parseExportedFile parses an exported file, which is JSON if it starts with a list.
+// Two binaries cannot have the same link.
+func parseExportedFile(file io.Reader) ([]model.ExportedBinary, error) {
+	content, err := io.ReadAll(file)
+	if err != nil {
+		return nil, err
+	}
+
+	parse := parseExportedLines
+	if bytes.HasPrefix(bytes.TrimSpace(content), []byte("[")) {
+		parse = parseExportedJSON
+	}
+
+	binaries, err := parse(content)
+	if err != nil {
+		return nil, err
+	}
+
+	links := map[string]model.Package{}
+	for _, bin := range binaries {
+		link, known := bin.LinkName()
+		if !known {
+			continue
+		}
+
+		if other, ok := links[link]; ok {
+			return nil, fmt.Errorf("%s and %s would both be linked as %q", other, bin.Package, link)
+		}
+		links[link] = bin.Package
+	}
+
+	return binaries, nil
+}
+
+// parseExportedLines parses a binary in each line, ignoring comments.
+func parseExportedLines(content []byte) ([]model.ExportedBinary, error) {
+	var binaries []model.ExportedBinary
+	for i, line := range strings.Split(string(content), "\n") {
+		line, _, _ = strings.Cut(line, "#")
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+
+		bin, err := model.ParseExportedBinary(line)
+		if err != nil {
+			return nil, fmt.Errorf("line %d: %w", i+1, err)
+		}
+
+		binaries = append(binaries, bin)
+	}
+
+	return binaries, nil
+}
+
+// parseExportedJSON parses a list of binaries. The version and the kind are
+// optional, as in the install command. Unknown fields are errors, because the list can come from
+// another command.
+func parseExportedJSON(content []byte) ([]model.ExportedBinary, error) {
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.DisallowUnknownFields()
+
+	var binaries []model.ExportedBinary
+	if err := decoder.Decode(&binaries); err != nil {
+		return nil, fmt.Errorf("invalid JSON: %w", err)
+	}
+
+	for i := range binaries {
+		binaries[i].Version = cmp.Or(binaries[i].Version, model.NewLatestVersion())
+		binaries[i].Kind = cmp.Or(binaries[i].Kind, model.KindLatest)
+		if err := binaries[i].Validate(); err != nil {
+			return nil, fmt.Errorf("item %d: %w", i+1, err)
+		}
+	}
+
+	return binaries, nil
 }
 
 // printDiagnostics prints the report of the doctor command. The Go binary

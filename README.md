@@ -22,6 +22,7 @@
 - List installed and outdated binaries
 - Find issues in the installed binaries, such as vulnerabilities, and how to solve them
 - Migrate binaries installed with `go install`
+- Install the same binaries on another computer
 
 ## Installation
 
