@@ -93,6 +93,12 @@ These flags can be used with any command:
 | `-v`, `--verbose` | Enable verbose output (debug logging) |
 | `-p`, `--parallelism` | Number of concurrent operations (default: number of CPU cores) |
 
+### Output
+
+Colors are only used in a terminal. To turn them off there too, set the `NO_COLOR` environment variable.
+
+Errors are printed at the end, one per binary or package. The exit code is 1 if there is any error, or 130 if the command is stopped with Ctrl-C.
+
 ## Binary Management
 
 Installation of multiple versions of the same binary is supported. The `GOBIN` environment variable is used to redirect the binary installation to an internal temporary directory. Then, the binary is moved to the internal binary path with the format `<binary>@<version>`. Finally, a symbolic link is created to the Go binary path to ensure the binary is available in the system path.

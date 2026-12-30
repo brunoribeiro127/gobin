@@ -178,7 +178,7 @@ func TestWorkspace(t *testing.T) {
 		},
 		"error-user-home-dir": {
 			mockUserHomeDirErr: errors.New("unexpected error"),
-			expectedErr:        errors.New("unexpected error"),
+			expectedErr:        errors.New("failed to get user home directory: unexpected error"),
 		},
 		"error-mkdir-all": {
 			mockUserHomeDir: filepath.Join("home", "user"),
@@ -225,7 +225,7 @@ func TestWorkspace(t *testing.T) {
 
 			workspace, err := system.NewWorkspace(env, tc.goEnv, fs, rt)
 			if err != nil {
-				assert.Equal(t, tc.expectedErr, err)
+				assert.EqualError(t, err, tc.expectedErr.Error())
 			} else {
 				assert.Equal(t, tc.expectedGoBinPath, workspace.GetGoBinPath())
 				assert.Equal(t, tc.expectedInternalBasePath, workspace.GetInternalBasePath())

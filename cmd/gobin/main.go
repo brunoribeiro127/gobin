@@ -33,24 +33,42 @@ func main() {
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
 
-	resChan := make(chan int, 1)
+	resChan := make(chan error, 1)
 	go func() {
 		resChan <- run(ctx)
 	}()
 
 	select {
-	case exitCode := <-resChan:
+	case err := <-resChan:
 		cancel()
-		os.Exit(exitCode)
-	case <-sigChan:
+		if err != nil {
+			printErrors(err)
+			os.Exit(1)
+		}
+	case sig := <-sigChan:
 		cancel()
 
+		// A second signal does not wait for the command to stop.
 		select {
-		case exitCode := <-resChan:
-			os.Exit(exitCode)
-		case sig := <-sigChan:
-			exitWithSignal(sig)
+		case err := <-resChan:
+			slog.Default().Info("command interrupted", "err", err)
+		case <-sigChan:
 		}
+
+		exitWithSignal(sig)
+	}
+}
+
+// printErrors prints an error, or each of them if it joins several.
+func printErrors(err error) {
+	joined, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		fmt.Fprintf(os.Stderr, "❌ %s\n", err)
+		return
+	}
+
+	for _, err = range joined.Unwrap() {
+		printErrors(err)
 	}
 }
 
@@ -66,7 +84,7 @@ func exitWithSignal(sig os.Signal) {
 // run inits and runs the gobin command. It creates a new Gobin application,
 // configures the command-line interface, and runs the requested command. It
 // propagates the context to ensure a graceful shutdown.
-func run(ctx context.Context) int {
+func run(ctx context.Context) error {
 	env := system.NewEnvironment()
 	exec := system.NewExec()
 	fs := system.NewFileSystem()
@@ -76,11 +94,7 @@ func run(ctx context.Context) int {
 
 	workspace, err := system.NewWorkspace(env, goEnv, fs, rt)
 	if err != nil {
-		return 1
-	}
-
-	if err = workspace.Initialize(); err != nil {
-		return 1
+		return err
 	}
 
 	gobin := gobin.NewGobin(
@@ -99,18 +113,24 @@ func run(ctx context.Context) int {
 		system.NewResource(exec, rt),
 		os.Stderr,
 		os.Stdout,
+		useColors(),
 		workspace,
 	)
 
-	if err = newRootCmd(gobin, fs, workspace, goEnvErr).ExecuteContext(ctx); err != nil {
-		return 1
-	}
-
-	return 0
+	return newRootCmd(gobin, fs, workspace, goEnvErr).ExecuteContext(ctx)
 }
 
-// newRootCmd creates the gobin command with all its subcommands. If the Go
-// settings could not be read, goEnvErr makes the commands that need them fail.
+// useColors checks if the output is a terminal and the user wants colors in it
+// (https://no-color.org).
+func useColors() bool {
+	info, err := os.Stdout.Stat()
+
+	return err == nil && info.Mode()&os.ModeCharDevice != 0 && os.Getenv("NO_COLOR") == ""
+}
+
+// newRootCmd creates the gobin command with all its subcommands. Errors are
+// returned, not printed. If the Go settings could not be read, goEnvErr makes the
+// commands that need them fail.
 func newRootCmd(
 	gobin *gobin.Gobin,
 	fs system.FileSystem,
@@ -121,77 +141,109 @@ func newRootCmd(
 	var parallelism int
 
 	cmd := &cobra.Command{
-		Use:   "gobin",
-		Short: "gobin - CLI to manage Go binaries",
+		Use:               "gobin",
+		Short:             "CLI to manage Go binaries",
+		SilenceErrors:     true,
+		SilenceUsage:      true,
+		DisableAutoGenTag: true,
 		PersistentPreRunE: func(_ *cobra.Command, _ []string) error {
-			level := slog.LevelError
+			logger := slog.New(slog.DiscardHandler)
 			if verbose {
-				level = slog.LevelInfo
+				logger = internal.NewLoggerWithLevel(slog.LevelInfo)
 			}
 
-			slog.SetDefault(internal.NewLoggerWithLevel(level))
+			slog.SetDefault(logger)
 
 			if parallelism < 1 {
-				parallelismErr := errors.New("parallelism must be greater than 0")
-				fmt.Fprintf(os.Stderr, "error: %s\n\n", parallelismErr.Error())
-				return parallelismErr
+				return errors.New("parallelism must be greater than 0")
 			}
 
 			return nil
 		},
 	}
 
-	cmd.PersistentFlags().BoolVarP(
-		&verbose,
-		"verbose",
-		"v",
-		false,
-		"enable verbose output",
-	)
-
+	cmd.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "enable verbose output")
 	cmd.PersistentFlags().IntVarP(
-		&parallelism,
-		"parallelism",
-		"p",
-		runtime.NumCPU(),
-		"number of concurrent operations (default: number of CPU cores)",
+		&parallelism, "parallelism", "p", runtime.NumCPU(), "number of concurrent operations",
 	)
+	cmd.PersistentFlags().Lookup("parallelism").DefValue = "number of CPU cores"
 
-	cmd.AddCommand(newDoctorCmd(gobin))
-	cmd.AddCommand(newInfoCmd(gobin, fs, workspace))
-	cmd.AddCommand(newInstallCmd(gobin))
-	cmd.AddCommand(newListCmd(gobin))
-	cmd.AddCommand(newMigrateCmd(gobin, fs, workspace))
-	cmd.AddCommand(newOutdatedCmd(gobin))
-	cmd.AddCommand(newPinCmd(gobin, fs, workspace))
-	cmd.AddCommand(newPruneCmd(gobin, fs, workspace))
-	cmd.AddCommand(newRebuildCmd(gobin, fs, workspace))
-	cmd.AddCommand(newRepoCmd(gobin, fs, workspace))
-	cmd.AddCommand(newUninstallCmd(gobin, fs, workspace))
-	cmd.AddCommand(newUpgradeCmd(gobin, fs, workspace))
+	cmd.SetFlagErrorFunc(usageError)
+	cmd.CompletionOptions.SetDefaultShellCompDirective(cobra.ShellCompDirectiveNoFileComp)
 
-	// Without the Go settings, the Go binary path is unknown. Only the version,
-	// help and completion commands work.
-	if goEnvErr != nil {
-		disableCommands(cmd.Commands(), goEnvErr)
-	}
+	// The spaces keep the descriptions aligned.
+	const boolValues = "[=true|false]"
+	cobra.AddTemplateFunc("hideBoolValues", func(usages string) string {
+		return strings.ReplaceAll(usages, boolValues, strings.Repeat(" ", len(boolValues)))
+	})
+	cmd.SetUsageTemplate(strings.ReplaceAll(cmd.UsageTemplate(), ".FlagUsages", ".FlagUsages | hideBoolValues"))
+
+	addGroup(cmd, "Manage binaries:", workspace, goEnvErr,
+		newInstallCmd(gobin),
+		newMigrateCmd(gobin, fs, workspace),
+		newPinCmd(gobin, fs, workspace),
+		newPruneCmd(gobin, fs, workspace),
+		newRebuildCmd(gobin, fs, workspace),
+		newUninstallCmd(gobin, fs, workspace),
+		newUpgradeCmd(gobin, fs, workspace),
+	)
+	addGroup(cmd, "Inspect binaries:", workspace, goEnvErr,
+		newDoctorCmd(gobin),
+		newInfoCmd(gobin, fs, workspace),
+		newListCmd(gobin),
+		newOutdatedCmd(gobin),
+		newRepoCmd(gobin, fs, workspace),
+	)
 
 	cmd.AddCommand(newVersionCmd(gobin))
 
 	return cmd
 }
 
-// disableCommands makes the commands fail with an error about the Go settings.
-func disableCommands(cmds []*cobra.Command, err error) {
-	for _, cmd := range cmds {
-		cmd.ValidArgsFunction = cobra.NoFileCompletions
-		cmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
-			cmd.SilenceUsage = true
-			fmt.Fprintf(os.Stderr, "❌ error reading Go settings: %s\n", err)
+// addGroup adds commands that work with binaries, under a title in the help. They
+// create the internal directories before running, or fail if the Go settings could
+// not be read, because the Go binary path is unknown.
+func addGroup(
+	root *cobra.Command,
+	title string,
+	workspace system.Workspace,
+	goEnvErr error,
+	cmds ...*cobra.Command,
+) {
+	root.AddGroup(&cobra.Group{ID: title, Title: title})
 
-			return err
+	for _, cmd := range cmds {
+		cmd.GroupID = title
+
+		validateArgs := cmd.Args
+		cmd.Args = func(cmd *cobra.Command, args []string) error {
+			return usageError(cmd, validateArgs(cmd, args))
+		}
+
+		cmd.PreRunE = func(*cobra.Command, []string) error {
+			if goEnvErr != nil {
+				return fmt.Errorf("error reading Go settings: %w", goEnvErr)
+			}
+
+			return workspace.Initialize()
+		}
+
+		if goEnvErr != nil {
+			cmd.ValidArgsFunction = cobra.NoFileCompletions
 		}
 	}
+
+	root.AddCommand(cmds...)
+}
+
+// usageError adds how to get help to an error about the arguments or flags of a
+// command. It returns nil if there is no error.
+func usageError(cmd *cobra.Command, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("%w\n   Run '%s --help' for usage", err, cmd.CommandPath())
 }
 
 // newDoctorCmd creates a doctor command to diagnose issues with installed
@@ -217,11 +269,8 @@ Checks for:
 Set the GOVULNDB environment variable to use another vulnerability database.
 
 Run this command regularly to make sure everything is ok with your installed binaries.`,
-		Args:          cobra.NoArgs,
-		SilenceErrors: true,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cmd.SilenceUsage = true
-
 			parallelism, _ := cmd.Flags().GetInt("parallelism")
 
 			return gobin.DiagnoseBinaries(cmd.Context(), parallelism)
@@ -240,10 +289,7 @@ func newInfoCmd(
 		Short:             "Print information about a binary",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
-		SilenceErrors:     true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SilenceUsage = true
-
+		RunE: func(_ *cobra.Command, args []string) error {
 			bins, err := parseBinaries(args)
 			if err != nil {
 				return err
@@ -265,29 +311,23 @@ func newInstallCmd(gobin *gobin.Gobin) *cobra.Command {
 		Long: `Install compiles and installs the packages named by the import paths. You can specify the pin kind to create
 [latest (default), major, minor].
 
-Examples:
-  gobin install github.com/go-delve/delve/cmd/dlv                      # Install latest version (dlv)
-  gobin install github.com/go-delve/delve/cmd/dlv@latest               # Install latest version (dlv)
-  gobin install github.com/go-delve/delve/cmd/dlv@v1                   # Install latest v1 minor version (dlv)
-  gobin install github.com/go-delve/delve/cmd/dlv@v1.25                # Install latest v1.25 patch version (dlv)
-  gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1              # Install specific version (dlv)
-  gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1 --kind major # Install and pin latest version (dlv)
-  gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1 --kind major # Install and pin major version (dlv-v1)
-  gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1 --kind minor # Install and pin minor version (dlv-v1.25)
-  gobin install github.com/go-delve/delve/cmd/dlv --name debugger      # Install with another name (debugger)
-
 The package version is optional, defaults to "latest".
 The GOFLAGS environment variable can be used to define build flags.`,
-		Args:          cobra.MinimumNArgs(1),
-		SilenceErrors: true,
+		Example: `  gobin install github.com/go-delve/delve/cmd/dlv                        # Install latest version (dlv)
+  gobin install github.com/go-delve/delve/cmd/dlv@latest                 # Install latest version (dlv)
+  gobin install github.com/go-delve/delve/cmd/dlv@v1                     # Install latest v1 minor version (dlv)
+  gobin install github.com/go-delve/delve/cmd/dlv@v1.25                  # Install latest v1.25 patch version (dlv)
+  gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1                # Install specific version (dlv)
+  gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1 --kind latest  # Install and pin latest version (dlv)
+  gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1 --kind major   # Install and pin major version (dlv-v1)
+  gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1 --kind minor   # Install and pin minor version (dlv-v1.25)
+  gobin install github.com/go-delve/delve/cmd/dlv --name debugger        # Install with another name (debugger)`,
+		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SilenceUsage = true
-
 			parallelism, _ := cmd.Flags().GetInt("parallelism")
 
 			if cmd.Flags().Changed("name") {
 				if err := validateName(name, args); err != nil {
-					fmt.Fprintln(os.Stderr, err.Error())
 					return err
 				}
 			}
@@ -296,9 +336,7 @@ The GOFLAGS environment variable can be used to define build flags.`,
 			for i, arg := range args {
 				pkg := model.NewPackage(arg)
 				if !pkg.IsValid() {
-					err := fmt.Errorf("invalid package argument: %s", arg)
-					fmt.Fprintln(os.Stderr, err.Error())
-					return err
+					return fmt.Errorf("invalid package argument: %s", arg)
 				}
 
 				packages[i] = pkg
@@ -312,7 +350,7 @@ The GOFLAGS environment variable can be used to define build flags.`,
 		&kind,
 		"kind",
 		"k",
-		"pin kind [latest (default), major, minor]",
+		"pin kind [latest, major, minor]",
 	)
 
 	cmd.Flags().StringVar(
@@ -343,16 +381,11 @@ func newListCmd(gobin *gobin.Gobin) *cobra.Command {
 		Short: "List binaries",
 		Long: `List binaries in the Go binary path, or if managed is true, list all managed binaries.
 For installed binaries, the green color indicates that the binary is managed by gobin. For managed binaries,
-the green color indicates that the binary is pinned.
-
-Examples:
-  gobin list                   # List binaries in the Go binary path
-  gobin list --managed         # List all managed binaries`,
-		Args:          cobra.NoArgs,
-		SilenceErrors: true,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			cmd.SilenceUsage = true
-
+the green color indicates that the binary is pinned.`,
+		Example: `  gobin list            # List binaries in the Go binary path
+  gobin list --managed  # List all managed binaries`,
+		Args: cobra.NoArgs,
+		RunE: func(_ *cobra.Command, _ []string) error {
 			return gobin.ListBinaries(managed)
 		},
 	}
@@ -380,18 +413,13 @@ func newMigrateCmd(
 	cmd := &cobra.Command{
 		Use:   "migrate [binaries]",
 		Short: "Migrate specific binaries or all with --all",
-		Long: `Migrate binaries to be managed internally. You can migrate specific binaries or all binaries.
-
-Examples:
-  gobin migrate dlv                        # Migrate specific binary
-  gobin migrate dlv golangci-lint mockery  # Migrate multiple binaries  
-  gobin migrate --all                 	   # Migrate all binaries`,
+		Long:  `Migrate binaries to be managed internally. You can migrate specific binaries or all binaries.`,
+		Example: `  gobin migrate dlv                        # Migrate specific binary
+  gobin migrate dlv golangci-lint mockery  # Migrate multiple binaries
+  gobin migrate --all                      # Migrate all binaries`,
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
-		SilenceErrors:     true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SilenceUsage = true
-
+		RunE: func(_ *cobra.Command, args []string) error {
 			bins, err := parseBinaries(args)
 			if err != nil {
 				return err
@@ -425,16 +453,11 @@ func newOutdatedCmd(gobin *gobin.Gobin) *cobra.Command {
 		Short: "List outdated binaries",
 		Long: `List binaries that have newer versions available. By default, only minor and patch
 updates are shown. Use --major to include potentially breaking major version upgrades. If a binary
-is pinned, it will check the latest version available for the pinned version. 
-
-Examples:
-  gobin outdated                       # Show outdated binaries (minor/patch only)
-  gobin outdated --major               # Include major version upgrades`,
-		Args:          cobra.NoArgs,
-		SilenceErrors: true,
+is pinned, it will check the latest version available for the pinned version. `,
+		Example: `  gobin outdated          # Show outdated binaries (minor/patch only)
+  gobin outdated --major  # Include major version upgrades`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cmd.SilenceUsage = true
-
 			parallelism, _ := cmd.Flags().GetInt("parallelism")
 
 			return gobin.ListOutdatedBinaries(cmd.Context(), checkMajor, parallelism)
@@ -463,22 +486,17 @@ func newPinCmd(
 	cmd := &cobra.Command{
 		Use:   "pin [binaries]",
 		Short: "Pin binaries to the Go binary path",
-		Long: `Pin managed binaries to the Go binary path.
-
-Examples:
-  gobin pin dlv                              # Pin latest version (dlv)
-  gobin pin dlv@v1                           # Pin latest v1 minor version (dlv)
-  gobin pin dlv@v1.25                        # Pin latest v1.25 patch version (dlv)
-  gobin pin dlv@v1.25.1                      # Pin specific version (dlv)
-  gobin pin dlv mockery@3.5                  # Pin multiple binaries to latest version (dlv, mockery)
-  gobin pin dlv@v1 --kind major              # Pin latest v1 minor version (dlv-v1)
-  gobin pin dlv@v1.25 --kind minor           # Pin latest v1.25 patch version (dlv-v1.25)`,
+		Long:  `Pin managed binaries to the Go binary path.`,
+		Example: `  gobin pin dlv                     # Pin latest version (dlv)
+  gobin pin dlv@v1                  # Pin latest v1 minor version (dlv)
+  gobin pin dlv@v1.25               # Pin latest v1.25 patch version (dlv)
+  gobin pin dlv@v1.25.1             # Pin specific version (dlv)
+  gobin pin dlv mockery@v3.5        # Pin multiple binaries to latest version (dlv, mockery)
+  gobin pin dlv@v1 --kind major     # Pin latest v1 minor version (dlv-v1)
+  gobin pin dlv@v1.25 --kind minor  # Pin latest v1.25 patch version (dlv-v1.25)`,
 		Args:              cobra.MinimumNArgs(1),
 		ValidArgsFunction: completeBinaries(fs, workspace.GetInternalBinPath()),
-		SilenceErrors:     true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SilenceUsage = true
-
+		RunE: func(_ *cobra.Command, args []string) error {
 			bins, err := parseBinaries(args)
 			if err != nil {
 				return err
@@ -492,7 +510,7 @@ Examples:
 		&kind,
 		"kind",
 		"k",
-		"pin kind [latest (default), major, minor]",
+		"pin kind [latest, major, minor]",
 	)
 
 	return cmd
@@ -509,21 +527,16 @@ func newPruneCmd(
 	cmd := &cobra.Command{
 		Use:   "prune [binaries]",
 		Short: "Prune specific binaries or all with --all",
-		Long: `Prune binaries from the internal binary directory. You can prune specific binaries or all binaries.
-
-Examples:
-  gobin prune dlv                        # Prune specific binary
+		Long:  `Prune binaries from the internal binary directory. You can prune specific binaries or all binaries.`,
+		Example: `  gobin prune dlv                        # Prune specific binary
   gobin prune dlv@v1                     # Prune specific binary with major version
   gobin prune dlv@v1.25                  # Prune specific binary with minor version
   gobin prune dlv@v1.25.1                # Prune specific binary with patch version
   gobin prune dlv golangci-lint mockery  # Prune multiple binaries
-  gobin prune --all                 	 # Prune all binaries`,
+  gobin prune --all                      # Prune all binaries`,
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: completeBinaries(fs, workspace.GetInternalBinPath()),
-		SilenceErrors:     true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SilenceUsage = true
-
+		RunE: func(_ *cobra.Command, args []string) error {
 			bins, err := parseBinaries(args)
 			if err != nil {
 				return err
@@ -560,19 +573,14 @@ func newRebuildCmd(
 		Use:   "rebuild [binaries]",
 		Short: "Rebuild specific binaries or all with --all",
 		Long: `Rebuild binaries and their dependencies with the current Go version. It always builds the installed version again,
-even if there is a newer one. Binaries built from local source code are skipped.
-
-Examples:
-  gobin rebuild dlv                        # Rebuild specific binary
+even if there is a newer one. Binaries built from local source code are skipped.`,
+		Example: `  gobin rebuild dlv                        # Rebuild specific binary
   gobin rebuild dlv-v1                     # Rebuild specific pinned binary
   gobin rebuild dlv golangci-lint mockery  # Rebuild multiple binaries
   gobin rebuild --all                      # Rebuild all binaries`,
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
-		SilenceErrors:     true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SilenceUsage = true
-
 			parallelism, _ := cmd.Flags().GetInt("parallelism")
 
 			bins, err := parseBinaries(args)
@@ -580,9 +588,7 @@ Examples:
 				return err
 			}
 
-			if rebuildAll == (len(args) > 0) {
-				err = errors.New("specify either binaries or --all")
-				fmt.Fprintln(os.Stderr, err.Error())
+			if err = checkAllFlag(rebuildAll, args, "rebuild"); err != nil {
 				return err
 			}
 
@@ -609,18 +615,13 @@ func newRepoCmd(
 		Short: "Show binary repository",
 		Long: `Show the repository URL for a Go binary.
 
-Examples:
-  gobin repo dlv                       # Print repository URL
-  gobin repo dlv --open                # Open repository in browser
-
 The repository URL is determined from the module's origin information,
 falling back to constructing the URL from the module path if not available.`,
+		Example: `  gobin repo dlv         # Print repository URL
+  gobin repo dlv --open  # Open repository in browser`,
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
-		SilenceErrors:     true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SilenceUsage = true
-
 			bins, err := parseBinaries(args)
 			if err != nil {
 				return err
@@ -652,10 +653,7 @@ func newUninstallCmd(
 		Short:             "Uninstall binaries",
 		Args:              cobra.MinimumNArgs(1),
 		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
-		SilenceErrors:     true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SilenceUsage = true
-
+		RunE: func(_ *cobra.Command, args []string) error {
 			bins, err := parseBinaries(args)
 			if err != nil {
 				return err
@@ -680,19 +678,14 @@ func newUpgradeCmd(
 		Short: "Upgrade specific binaries or all with --all",
 		Long: `Upgrade binaries to their latest versions. You can upgrade specific binaries or all outdated ones.
 If a binary is pinned, it will be upgraded to the latest pinned version available.
-If --major flag is specified, the binary will be upgraded to the latest major version available.
-
-Examples:
-  gobin upgrade dlv                        # Upgrade specific binary
-  gobin upgrade dlv golangci-lint mockery  # Upgrade multiple binaries  
-  gobin upgrade --all                 	   # Upgrade all outdated binaries
+If --major flag is specified, the binary will be upgraded to the latest major version available.`,
+		Example: `  gobin upgrade dlv                        # Upgrade specific binary
+  gobin upgrade dlv golangci-lint mockery  # Upgrade multiple binaries
+  gobin upgrade --all                      # Upgrade all outdated binaries
   gobin upgrade --all --major              # Include major version upgrades`,
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
-		SilenceErrors:     true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SilenceUsage = true
-
 			parallelism, _ := cmd.Flags().GetInt("parallelism")
 
 			bins, err := parseBinaries(args)
@@ -732,13 +725,10 @@ func newVersionCmd(gobin *gobin.Gobin) *cobra.Command {
 	var short bool
 
 	var cmd = &cobra.Command{
-		Use:           "version",
-		Short:         "Shows the package version",
-		Args:          cobra.NoArgs,
-		SilenceErrors: true,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			cmd.SilenceUsage = true
-
+		Use:   "version",
+		Short: "Shows the package version",
+		Args:  cobra.NoArgs,
+		RunE: func(_ *cobra.Command, _ []string) error {
 			path, err := os.Executable()
 			if err != nil {
 				return err
@@ -763,15 +753,13 @@ func newVersionCmd(gobin *gobin.Gobin) *cobra.Command {
 	return cmd
 }
 
-// parseBinaries parses binary arguments. It prints the first invalid one.
+// parseBinaries parses binary arguments.
 func parseBinaries(args []string) ([]model.Binary, error) {
 	bins := make([]model.Binary, len(args))
 	for i, arg := range args {
 		bins[i] = model.NewBinaryFromString(arg)
 		if !bins[i].IsValid() {
-			err := fmt.Errorf("invalid binary argument: %s", arg)
-			fmt.Fprintln(os.Stderr, err.Error())
-			return nil, err
+			return nil, fmt.Errorf("invalid binary argument: %s", arg)
 		}
 	}
 
@@ -781,18 +769,13 @@ func parseBinaries(args []string) ([]model.Binary, error) {
 // checkAllFlag checks that a command gets either binaries or the --all flag. The
 // action is the name of the command, to use in the error.
 func checkAllFlag(all bool, args []string, action string) error {
-	var err error
 	if all && len(args) > 0 {
-		err = errors.New("cannot use --all with specific binaries")
+		return errors.New("cannot use --all with specific binaries")
 	} else if !all && len(args) == 0 {
-		err = fmt.Errorf("no binaries specified (use --all to %s all)", action)
+		return fmt.Errorf("no binaries specified (use --all to %s all)", action)
 	}
 
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err.Error())
-	}
-
-	return err
+	return nil
 }
 
 // completeBinaries returns a function that completes arguments with the names of
@@ -801,7 +784,7 @@ func completeBinaries(fs system.FileSystem, path string) cobra.CompletionFunc {
 	return func(_ *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		bins, err := fs.ListBinaries(path)
 		if err != nil {
-			return nil, cobra.ShellCompDirectiveError
+			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
 
 		var matches []string
@@ -811,6 +794,6 @@ func completeBinaries(fs system.FileSystem, path string) cobra.CompletionFunc {
 			}
 		}
 
-		return matches, cobra.ShellCompDirectiveDefault
+		return matches, cobra.ShellCompDirectiveNoFileComp
 	}
 }

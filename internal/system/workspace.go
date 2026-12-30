@@ -1,7 +1,7 @@
 package system
 
 import (
-	"log/slog"
+	"fmt"
 	"path/filepath"
 )
 
@@ -52,8 +52,7 @@ func NewWorkspace(
 
 	homeDir, err := w.env.UserHomeDir()
 	if err != nil {
-		slog.Default().Error("failed to get user home directory", "err", err)
-		return nil, err
+		return nil, fmt.Errorf("failed to get user home directory: %w", err)
 	}
 
 	w.loadGoBinPath(goEnv, homeDir)
@@ -93,7 +92,6 @@ func (w *workspace) GetStatePath() string {
 func (w *workspace) Initialize() error {
 	for _, dir := range []string{w.internalBasePath, w.internalBinPath, w.internalTempPath} {
 		if err := w.fs.CreateDir(dir, internalDirPerm); err != nil {
-			slog.Default().Error("failed to create directory", "dir", dir, "err", err)
 			return err
 		}
 	}

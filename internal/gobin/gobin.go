@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -131,16 +130,19 @@ type Gobin struct {
 	resource      system.Resource
 	stdErr        io.Writer
 	stdOut        io.Writer
+	useColors     bool
 	workspace     system.Workspace
 }
 
-// NewGobin creates a new Gobin application.
+// NewGobin creates a new Gobin application. It only writes warnings to stdErr,
+// errors are returned. If useColors is false, the output has no color codes.
 func NewGobin(
 	binaryManager manager.BinaryManager,
 	fs system.FileSystem,
 	resource system.Resource,
 	stdErr io.Writer,
 	stdOut io.Writer,
+	useColors bool,
 	workspace system.Workspace,
 ) *Gobin {
 	return &Gobin{
@@ -149,6 +151,7 @@ func NewGobin(
 		resource:      resource,
 		stdErr:        stdErr,
 		stdOut:        stdOut,
+		useColors:     useColors,
 		workspace:     workspace,
 	}
 }
@@ -172,10 +175,7 @@ func (g *Gobin) DiagnoseBinaries(ctx context.Context, parallelism int) error {
 	var (
 		mutex sync.Mutex
 		diags = make([]model.BinaryDiagnostic, 0, len(bins)+len(brokenLinks))
-		grp   = new(errgroup.Group)
 	)
-
-	grp.SetLimit(parallelism)
 
 	for _, link := range brokenLinks {
 		target, linkErr := g.fs.GetSymlinkTarget(link)
@@ -186,31 +186,31 @@ func (g *Gobin) DiagnoseBinaries(ctx context.Context, parallelism int) error {
 		diags = append(diags, model.BinaryDiagnostic{Name: filepath.Base(link), BrokenLink: target})
 	}
 
-	for _, bin := range bins {
-		grp.Go(func() error {
-			diag, diagErr := g.binaryManager.DiagnoseBinary(ctx, bin)
-			if errors.Is(diagErr, toolchain.ErrNotGoBinary) {
-				return nil
-			} else if diagErr != nil {
-				fmt.Fprintf(g.stdErr, "❌ error diagnosing binary %q\n", filepath.Base(bin))
-				return diagErr
-			}
+	diagErr := forEach(parallelism, bins, func(bin string) error {
+		diag, binErr := g.binaryManager.DiagnoseBinary(ctx, bin)
+		if errors.Is(binErr, toolchain.ErrNotGoBinary) {
+			return nil
+		} else if binErr != nil {
+			return binaryError("diagnosing", filepath.Base(bin), binErr)
+		}
 
-			mutex.Lock()
-			diags = append(diags, diag)
-			mutex.Unlock()
+		mutex.Lock()
+		diags = append(diags, diag)
+		mutex.Unlock()
 
-			return errors.Join(diag.FailedChecks...)
-		})
-	}
-
-	waitErr := grp.Wait()
+		return nil
+	})
 
 	if err = g.printBinaryDiagnostics(diags); err != nil {
 		return err
 	}
 
-	return waitErr
+	// The report has the reason of each failed check.
+	if slices.ContainsFunc(diags, func(d model.BinaryDiagnostic) bool { return len(d.FailedChecks) > 0 }) {
+		return errors.Join(diagErr, errors.New("some checks could not be done"))
+	}
+
+	return diagErr
 }
 
 // InstallPackages installs the given packages. If name is not empty, the binary
@@ -230,23 +230,12 @@ func (g *Gobin) InstallPackages(
 	packages = slices.Compact(packages)
 
 	if err := checkLinkConflicts(packages, kind); err != nil {
-		fmt.Fprintf(g.stdErr, "❌ %s\n", err)
 		return err
 	}
 
-	grp := new(errgroup.Group)
-	grp.SetLimit(parallelism)
-
-	for _, pkg := range packages {
-		grp.Go(func() error {
-			err := g.binaryManager.InstallPackage(ctx, pkg, name, kind)
-			g.printInstallError(pkg, err)
-
-			return err
-		})
-	}
-
-	return grp.Wait()
+	return forEach(parallelism, packages, func(pkg model.Package) error {
+		return installError(pkg, g.binaryManager.InstallPackage(ctx, pkg, name, kind))
+	})
 }
 
 // ListBinaries lists all binaries in the Go binary directory, or if managed is
@@ -281,105 +270,56 @@ func (g *Gobin) ListOutdatedBinaries(
 	var (
 		mutex    sync.Mutex
 		outdated = make([]model.BinaryUpgradeInfo, 0, len(binInfos))
-		grp      = new(errgroup.Group)
 	)
 
-	grp.SetLimit(parallelism)
-
-	for _, info := range binInfos {
-		grp.Go(func() error {
-			binUpInfo, infoErr := g.binaryManager.GetBinaryUpgradeInfo(
-				ctx, info, checkMajor,
-			)
-			if errors.Is(infoErr, toolchain.ErrBinaryBuiltWithoutGoModules) {
-				return nil
-			} else if infoErr != nil {
-				return infoErr
-			}
-
-			if binUpInfo.IsUpgradeAvailable {
-				mutex.Lock()
-				outdated = append(outdated, binUpInfo)
-				mutex.Unlock()
-			}
-
+	checkErr := forEach(parallelism, binInfos, func(info model.BinaryInfo) error {
+		binUpInfo, infoErr := g.binaryManager.GetBinaryUpgradeInfo(ctx, info, checkMajor)
+		if errors.Is(infoErr, toolchain.ErrBinaryBuiltWithoutGoModules) {
 			return nil
-		})
-	}
-
-	waitErr := grp.Wait()
-
-	if len(outdated) == 0 {
-		if waitErr == nil {
-			fmt.Fprintln(g.stdOut, "✅ All binaries are up to date")
-			return nil
+		} else if infoErr != nil {
+			return binaryError("checking", filepath.Base(info.FullPath), infoErr)
 		}
 
-		return waitErr
+		if binUpInfo.IsUpgradeAvailable {
+			mutex.Lock()
+			outdated = append(outdated, binUpInfo)
+			mutex.Unlock()
+		}
+
+		return nil
+	})
+
+	if len(outdated) > 0 {
+		if err = g.printOutdatedBinaries(outdated); err != nil {
+			return err
+		}
+	} else if checkErr == nil {
+		fmt.Fprintln(g.stdOut, "✅ All binaries are up to date")
 	}
 
-	if err = g.printOutdatedBinaries(outdated); err != nil {
-		return err
-	}
-
-	return waitErr
+	return checkErr
 }
 
 // MigrateBinaries migrates the given binaries to be managed internally. It
 // returns an error if any of the binaries cannot be migrated due to the binary
 // being not found or the binary being already managed or any other error.
 func (g *Gobin) MigrateBinaries(bins ...model.Binary) error {
-	var err error
-	var binPaths []string
-
-	goBinPath := g.workspace.GetGoBinPath()
-
-	if len(bins) == 0 {
-		binPaths, err = g.fs.ListBinaries(goBinPath)
-		if err != nil {
-			return err
-		}
-	} else {
-		for _, bin := range bins {
-			binPaths = append(binPaths, filepath.Join(goBinPath, bin.String()))
-		}
+	binPaths, err := g.getBinaryPaths(bins)
+	if err != nil {
+		return err
 	}
 
-	for _, path := range binPaths {
-		if migrateErr := g.binaryManager.MigrateBinary(path); migrateErr != nil {
-			switch {
-			case errors.Is(migrateErr, manager.ErrBinaryAlreadyManaged):
-				fmt.Fprintf(g.stdErr, "❌ binary %q already managed\n", filepath.Base(path))
-			case errors.Is(migrateErr, toolchain.ErrBinaryNotFound):
-				fmt.Fprintf(g.stdErr, "❌ binary %q not found\n", filepath.Base(path))
-			default:
-				fmt.Fprintf(g.stdErr, "❌ error migrating binary %q: %s\n", filepath.Base(path), migrateErr)
-			}
-
-			err = migrateErr
-			continue
-		}
-	}
-
-	return err
+	return forEach(1, binPaths, func(path string) error {
+		return binaryError("migrating", filepath.Base(path), g.binaryManager.MigrateBinary(path))
+	})
 }
 
 // PinBinaries pins the given binaries to the Go binary directory. It returns an
 // error if any of the binaries cannot be pinned.
 func (g *Gobin) PinBinaries(kind model.Kind, bins ...model.Binary) error {
-	var errs []error
-	for _, bin := range bins {
-		err := g.binaryManager.PinBinary(bin, kind)
-		if errors.Is(err, toolchain.ErrBinaryNotFound) {
-			fmt.Fprintf(g.stdErr, "❌ binary %q not found\n", bin.String())
-		} else if err != nil {
-			fmt.Fprintf(g.stdErr, "❌ error pinning binary %q: %s\n", bin.String(), err)
-		}
-
-		errs = append(errs, err)
-	}
-
-	return errors.Join(errs...)
+	return forEach(1, bins, func(bin model.Binary) error {
+		return binaryError("pinning", bin.String(), g.binaryManager.PinBinary(bin, kind))
+	})
 }
 
 // PrintBinaryInfo prints the binary info for a given binary. It prints a
@@ -390,22 +330,10 @@ func (g *Gobin) PrintBinaryInfo(bin model.Binary) error {
 		filepath.Join(g.workspace.GetGoBinPath(), bin.String()),
 	)
 	if err != nil {
-		if errors.Is(err, toolchain.ErrBinaryNotFound) {
-			fmt.Fprintf(g.stdErr, "❌ binary %q not found\n", bin.String())
-		} else {
-			fmt.Fprintf(g.stdErr, "❌ error getting info for binary %q\n", bin.String())
-		}
-
-		return err
+		return binaryError("getting info for", bin.String(), err)
 	}
 
-	tmplParsed := template.Must(template.New("info").Parse(infoTemplate))
-	if err = tmplParsed.Execute(g.stdOut, binInfo); err != nil {
-		slog.Default().Error("error executing template", "template", tmplParsed.Name(), "err", err)
-		return err
-	}
-
-	return nil
+	return g.print(infoTemplate, binInfo)
 }
 
 // PrintShortVersion prints the short version of a given binary. It prints the
@@ -461,19 +389,9 @@ func (g *Gobin) PruneBinaries(bins ...model.Binary) error {
 		bins = slices.Compact(bins)
 	}
 
-	var errs []error
-	for _, bin := range bins {
-		err := g.binaryManager.PruneBinary(bin)
-		if errors.Is(err, toolchain.ErrBinaryNotFound) {
-			fmt.Fprintf(g.stdErr, "❌ binary %q not found\n", bin)
-		} else if err != nil {
-			fmt.Fprintf(g.stdErr, "❌ error pruning binary %q: %s\n", bin, err)
-		}
-
-		errs = append(errs, err)
-	}
-
-	return errors.Join(errs...)
+	return forEach(1, bins, func(bin model.Binary) error {
+		return binaryError("pruning", bin.String(), g.binaryManager.PruneBinary(bin))
+	})
 }
 
 // RebuildBinaries builds the installed version of the given binaries, or of all
@@ -487,29 +405,16 @@ func (g *Gobin) RebuildBinaries(ctx context.Context, parallelism int, bins ...mo
 		return err
 	}
 
-	grp := new(errgroup.Group)
-	grp.SetLimit(parallelism)
+	return forEach(parallelism, binPaths, func(path string) error {
+		name := filepath.Base(path)
+		rebuildErr := g.binaryManager.RebuildBinary(ctx, path)
+		if errors.Is(rebuildErr, manager.ErrLocalBuild) {
+			fmt.Fprintf(g.stdErr, "⚠️  binary %q was built from local source code, rebuild skipped\n", name)
+			return nil
+		}
 
-	for _, bin := range binPaths {
-		grp.Go(func() error {
-			name := filepath.Base(bin)
-			rebuildErr := g.binaryManager.RebuildBinary(ctx, bin)
-
-			switch {
-			case errors.Is(rebuildErr, manager.ErrLocalBuild):
-				fmt.Fprintf(g.stdErr, "⚠️  binary %q was built from local source code, rebuild skipped\n", name)
-				return nil
-			case errors.Is(rebuildErr, toolchain.ErrBinaryNotFound):
-				fmt.Fprintf(g.stdErr, "❌ binary %q not found\n", name)
-			case rebuildErr != nil:
-				fmt.Fprintf(g.stdErr, "❌ error rebuilding binary %q: %s\n", name, rebuildErr)
-			}
-
-			return rebuildErr
-		})
-	}
-
-	return grp.Wait()
+		return binaryError("rebuilding", name, rebuildErr)
+	})
 }
 
 // ShowBinaryRepository shows the repository URL for a given binary. It prints
@@ -519,17 +424,15 @@ func (g *Gobin) RebuildBinaries(ctx context.Context, parallelism int, bins ...mo
 func (g *Gobin) ShowBinaryRepository(ctx context.Context, bin model.Binary, open bool) error {
 	repoURL, err := g.binaryManager.GetBinaryRepository(ctx, bin)
 	if err != nil {
-		if errors.Is(err, toolchain.ErrBinaryNotFound) {
-			fmt.Fprintf(g.stdErr, "❌ binary %q not found\n", bin.String())
-		} else {
-			fmt.Fprintf(g.stdErr, "❌ error getting repository for binary %q\n", bin.String())
-		}
-
-		return err
+		return binaryError("getting repository for", bin.String(), err)
 	}
 
 	if open {
-		return g.resource.Open(ctx, repoURL)
+		if err = g.resource.Open(ctx, repoURL); err != nil {
+			return fmt.Errorf("error opening %s: %w", repoURL, err)
+		}
+
+		return nil
 	}
 
 	fmt.Fprintln(g.stdOut, repoURL)
@@ -539,19 +442,14 @@ func (g *Gobin) ShowBinaryRepository(ctx context.Context, bin model.Binary, open
 // UninstallBinaries uninstalls the given binaries by removing the binary files.
 // It returns an error if the binary cannot be found or removed.
 func (g *Gobin) UninstallBinaries(bins ...model.Binary) error {
-	var errs []error
-	for _, bin := range bins {
+	return forEach(1, bins, func(bin model.Binary) error {
 		err := g.binaryManager.UninstallBinary(bin)
 		if errors.Is(err, os.ErrNotExist) {
-			fmt.Fprintf(g.stdErr, "❌ binary %q not found\n", bin)
-		} else if err != nil {
-			fmt.Fprintf(g.stdErr, "❌ error uninstalling binary %q\n", bin)
+			err = toolchain.ErrBinaryNotFound
 		}
 
-		errs = append(errs, err)
-	}
-
-	return errors.Join(errs...)
+		return binaryError("uninstalling", bin.String(), err)
+	})
 }
 
 // UpgradeBinaries upgrades the given binaries or all binaries in the Go binary
@@ -570,23 +468,9 @@ func (g *Gobin) UpgradeBinaries(
 		return err
 	}
 
-	grp := new(errgroup.Group)
-	grp.SetLimit(parallelism)
-
-	for _, bin := range binPaths {
-		grp.Go(func() error {
-			upErr := g.binaryManager.UpgradeBinary(ctx, bin, majorUpgrade)
-			if errors.Is(upErr, toolchain.ErrBinaryNotFound) {
-				fmt.Fprintf(g.stdErr, "❌ binary %q not found\n", filepath.Base(bin))
-			} else if upErr != nil {
-				fmt.Fprintf(g.stdErr, "❌ error upgrading binary %q: %s\n", filepath.Base(bin), upErr)
-			}
-
-			return upErr
-		})
-	}
-
-	return grp.Wait()
+	return forEach(parallelism, binPaths, func(path string) error {
+		return binaryError("upgrading", filepath.Base(path), g.binaryManager.UpgradeBinary(ctx, path, majorUpgrade))
+	})
 }
 
 // getBinaryPaths returns the paths of the given binaries in the Go binary
@@ -605,11 +489,50 @@ func (g *Gobin) getBinaryPaths(bins []model.Binary) ([]string, error) {
 	return binPaths, nil
 }
 
-// printInstallError prints why a package was not installed, and how to solve it
-// if possible. It ignores failures of the go command, which prints its own errors.
-func (g *Gobin) printInstallError(pkg model.Package, err error) {
-	if _, isExitErr := errors.AsType[*exec.ExitError](err); err == nil || isExitErr {
-		return
+// forEach calls a function for each item, with up to the given number of calls in
+// parallel. It returns the errors of all calls, in the order of the items.
+func forEach[T any](parallelism int, items []T, call func(T) error) error {
+	grp := new(errgroup.Group)
+	grp.SetLimit(parallelism)
+
+	errs := make([]error, len(items))
+	for i, item := range items {
+		grp.Go(func() error {
+			errs[i] = call(item)
+			return nil
+		})
+	}
+
+	_ = grp.Wait()
+
+	return errors.Join(errs...)
+}
+
+// binaryError adds the binary and the action that failed to an error. It returns
+// nil if there is no error.
+func binaryError(action, name string, err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, toolchain.ErrBinaryNotFound):
+		return fmt.Errorf("binary %q not found", name)
+	case errors.Is(err, manager.ErrBinaryAlreadyManaged):
+		return fmt.Errorf("binary %q already managed", name)
+	default:
+		return fmt.Errorf("error %s binary %q: %w", action, name, err)
+	}
+}
+
+// installError adds the package to an installation error, and how to solve it if
+// possible. It returns nil if there is no error.
+func installError(pkg model.Package, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	// The go command has already printed the reason.
+	if _, ok := errors.AsType[*exec.ExitError](err); ok {
+		return fmt.Errorf("error installing package %q", pkg)
 	}
 
 	var remedyMsg string
@@ -624,7 +547,7 @@ func (g *Gobin) printInstallError(pkg model.Package, err error) {
 		remedyMsg = "\n   " + linkConflictRemedy
 	}
 
-	fmt.Fprintf(g.stdErr, "❌ error installing package %q: %s%s\n", pkg, err, remedyMsg)
+	return fmt.Errorf("error installing package %q: %w%s", pkg, err, remedyMsg)
 }
 
 // checkLinkConflicts checks if two packages need the same link, as far as that
@@ -690,13 +613,7 @@ func (g *Gobin) printBinaryDiagnostics(diags []model.BinaryDiagnostic) error {
 		Diags:      reported,
 	}
 
-	tmplParsed := template.Must(template.New("doctor").Parse(doctorTemplate))
-	if err := tmplParsed.Execute(g.stdOut, data); err != nil {
-		slog.Default().Error("error executing template", "template", tmplParsed.Name(), "err", err)
-		return err
-	}
-
-	return nil
+	return g.print(doctorTemplate, data)
 }
 
 // printBinaries prints the binaries to the standard output (or another defined
@@ -745,18 +662,7 @@ func (g *Gobin) printBinaries(binInfos []model.BinaryInfo, managed bool) error {
 		tmpl = listManagedTemplate
 	}
 
-	tmplParsed := template.Must(template.New("list").Funcs(template.FuncMap{
-		"add":    add,
-		"color":  colorize,
-		"repeat": strings.Repeat,
-	}).Parse(tmpl))
-
-	if err := tmplParsed.Execute(g.stdOut, data); err != nil {
-		slog.Default().Error("error executing template", "template", tmplParsed.Name(), "err", err)
-		return err
-	}
-
-	return nil
+	return g.print(tmpl, data)
 }
 
 // printOutdatedBinaries prints the outdated binaries to the standard output
@@ -801,18 +707,17 @@ func (g *Gobin) printOutdatedBinaries(binInfos []model.BinaryUpgradeInfo) error 
 		LatestVersionWidth: maxLatestVersionWidth,
 	}
 
-	tmplParsed := template.Must(template.New("outdated").Funcs(template.FuncMap{
+	return g.print(outdatedTemplate, data)
+}
+
+// print prints a template to the standard output (or another defined
+// [io.Writer]).
+func (g *Gobin) print(tmpl string, data any) error {
+	return template.Must(template.New("").Funcs(template.FuncMap{
 		"add":    add,
-		"color":  colorize,
+		"color":  g.colorize,
 		"repeat": strings.Repeat,
-	}).Parse(outdatedTemplate))
-
-	if err := tmplParsed.Execute(g.stdOut, data); err != nil {
-		slog.Default().Error("error executing template", "err", err)
-		return err
-	}
-
-	return nil
+	}).Parse(tmpl)).Execute(g.stdOut, data)
 }
 
 // add adds the given integers.
@@ -824,8 +729,12 @@ func add(args ...int) int {
 	return sum
 }
 
-// colorize colorizes a given string with a given color.
-func colorize(s, color string) string {
+// colorize colorizes a given string with a given color, if colors are used.
+func (g *Gobin) colorize(s, color string) string {
+	if !g.useColors {
+		return s
+	}
+
 	colors := map[string]string{
 		"red":   "\033[31m",
 		"green": "\033[32m",

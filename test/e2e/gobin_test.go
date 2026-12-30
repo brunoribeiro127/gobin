@@ -3,8 +3,14 @@
 package e2e_test
 
 import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -79,6 +85,11 @@ func TestGobin(t *testing.T) {
 		"project in the working directory is ignored":       testProjectDirectory,
 		"go command warnings are ignored":                   testGoWarnings,
 		"missing go command is reported":                    testMissingGo,
+		"errors are printed once":                           testErrorsPrintedOnce,
+		"interrupted commands exit with the signal code":    testInterrupt,
+		"help creates no files":                             testHelpCreatesNothing,
+		"completion never suggests files":                   testCompletion,
+		"colors are only used in a terminal":                testColors,
 		"commands reject missing or invalid args":           testInvalidArgs,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -626,7 +637,7 @@ func testInvalidArgs(t *testing.T, e *environment) {
 	} {
 		res := e.run(t, args...)
 		assert.NotZero(t, res.exitCode, args)
-		assert.NotContains(t, res.stderr, "panic", args)
+		assert.Equal(t, 1, strings.Count(res.stderr, "❌"), "%s: %s", args, res.stderr)
 	}
 }
 
@@ -800,4 +811,90 @@ func testMissingGo(t *testing.T, e *environment) {
 	}
 
 	assert.Equal(t, map[string]string{"tool": "tool@v1.0.0"}, e.links(t))
+}
+
+func testErrorsPrintedOnce(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0")
+
+	for _, tc := range []struct {
+		vars     []string
+		args     []string
+		expected string
+	}{
+		{nil, []string{"list", "--unknown"}, "unknown flag: --unknown"},
+		{nil, []string{"unknown"}, `unknown command "unknown"`},
+		{nil, []string{"info"}, "accepts 1 arg(s), received 0"},
+		{nil, []string{"info", "unknown"}, `binary "unknown" not found`},
+		{nil, []string{"install", "example.com/unknown"}, "example.com/unknown"},
+		{[]string{"GOPROXY=off"}, []string{"outdated"}, "module lookup disabled"},
+		{[]string{"GOPROXY=off"}, []string{"repo", "tool"}, "module lookup disabled"},
+		{[]string{"GOPROXY=off"}, []string{"upgrade", "tool"}, "module lookup disabled"},
+	} {
+		vars := append([]string{"GOMODCACHE=" + t.TempDir()}, tc.vars...)
+		res := e.withVars(vars...).run(t, tc.args...)
+
+		assert.Equal(t, 1, res.exitCode, tc.args)
+		assert.Contains(t, res.stderr, tc.expected, tc.args)
+		assert.Equal(t, 1, strings.Count(res.stderr, "❌"), "%s: %s", tc.args, res.stderr)
+		assert.NotContains(t, res.stderr, "level=ERROR", tc.args)
+	}
+}
+
+func testInterrupt(t *testing.T, e *environment) {
+	if runtime.GOOS == "windows" {
+		t.Skip("signals cannot be sent on windows")
+	}
+
+	requested := make(chan struct{}, 1)
+	proxy := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case requested <- struct{}{}:
+		default:
+		}
+		<-r.Context().Done()
+	}))
+	defer proxy.Close()
+
+	var stderr bytes.Buffer
+	cmd := exec.CommandContext(t.Context(), e.suite.gobin, "install", toolPackage)
+	cmd.Dir = e.work
+	cmd.Env = e.withVars("GOPROXY="+proxy.URL, "GOMODCACHE="+t.TempDir()).env()
+	cmd.Stderr = &stderr
+	require.NoError(t, cmd.Start())
+
+	<-requested
+	require.NoError(t, cmd.Process.Signal(os.Interrupt))
+
+	require.Error(t, cmd.Wait())
+	assert.Equal(t, 130, cmd.ProcessState.ExitCode())
+	assert.NotContains(t, stderr.String(), "❌")
+}
+
+func testHelpCreatesNothing(t *testing.T, e *environment) {
+	for _, args := range [][]string{{"--help"}, {"help", "install"}, {"completion", "zsh"}, {"version"}, {"__complete", "pin", ""}} {
+		e.mustRun(t, args...)
+	}
+
+	assert.NoDirExists(t, filepath.Dir(e.managedDir()))
+}
+
+func testCompletion(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage)
+
+	assert.Equal(t, "tool\n:4\n", e.mustRun(t, "__complete", "info", "to").stdout)
+	assert.Equal(t, "tool@v1.1.0\n:4\n", e.mustRun(t, "__complete", "pin", "to").stdout)
+
+	for _, command := range []string{"install", "doctor", "list", "outdated", "version"} {
+		assert.Equal(t, ":4\n", e.mustRun(t, "__complete", command, "").stdout, command)
+	}
+}
+
+func testColors(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage)
+
+	cmd := exec.CommandContext(t.Context(), e.suite.gobin, "list")
+	cmd.Env = e.env()
+	output, err := cmd.Output()
+	require.NoError(t, err)
+	assert.NotContains(t, string(output), "\x1b")
 }
