@@ -74,6 +74,11 @@ changelog:
     - title: Other changes
       order: 3
 
+release:
+  # The docs site downloads the docs of each release from it.
+  extra_files:
+    - glob: bin/gobin-docs.tar.gz
+
 checksum:
   name_template: checksums.txt
 
