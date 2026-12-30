@@ -5,6 +5,7 @@ silent: true
 
 vars:
   GO_TOOL: go tool -modfile=tools/go.mod
+  HUGO: go tool -modfile=tools/hugo/go.mod hugo --source docs --noBuildLock
   MAIN: ./cmd/gobin
   BUILD_FLAGS: -trimpath -ldflags="-s -w"
   LIST_WITHOUT_MOCKS: go list -f '{{`{{if ne .Name "mocks"}}{{.ImportPath}}{{end}}`}}'
@@ -29,6 +30,7 @@ tasks:
       - task: test
       - task: vulncheck
       - task: licenses
+      - task: docs
 
   build:
     desc: Build gobin into ./bin
@@ -36,7 +38,7 @@ tasks:
 
   clean:
     desc: Remove the build output
-    cmd: rm -rf ./bin ./coverage ./dist
+    cmd: rm -rf ./bin ./coverage ./dist ./docs/content/commands.md
 
   coverage:
     desc: Run all tests and write the coverage reports into ./coverage
@@ -51,6 +53,64 @@ tasks:
       - go tool covdata textfmt -i=coverage/e2e -o=coverage/e2e.txt
       - go tool cover -html=coverage/unit.txt -o=coverage/unit.html
       - go tool cover -html=coverage/e2e.txt -o=coverage/e2e.html
+
+  docs:
+    desc: Generate the command reference and build the docs site into ./bin/docs
+    vars:
+      GOBIN: ./bin/gobin{{exeExt}}
+      URL: https://brunoribeiro127.github.io/gobin/{{.DOCS_VERSION | default "main"}}/
+    cmds:
+      - task: build
+      - |
+        {
+          printf '%s\n' ---
+          printf 'title: Commands\nweight: 8\n---\n\n# Commands\n\nThis is the output of `gobin help`, for each command.\n'
+          printf '\n## gobin\n\n```text\n%s\n```\n' "$({{.GOBIN}} help)"
+          {{.GOBIN}} __complete "" 2>/dev/null | while IFS=$'\t' read -r name description; do
+            if [[ -n "$description" && "$name" != help ]]; then
+              printf '\n## gobin %s\n\n```text\n%s\n```\n' "$name" "$({{.GOBIN}} help "$name")"
+            fi
+          done
+        } > docs/content/commands.md
+      - rm -rf bin/docs
+      - "{{.HUGO}} --baseURL {{.URL}} --destination ../bin/docs --panicOnWarning --quiet"
+
+  docs-serve:
+    desc: Open the docs site on this computer, and update it on every change
+    cmds:
+      - task: docs
+      - "{{.HUGO}} server --openBrowser --renderToMemory"
+
+  docs-pack:
+    desc: Pack the docs of a release, such as `task docs-pack -- v1.2.3`
+    cmds:
+      - task: docs
+        vars: { DOCS_VERSION: "{{.CLI_ARGS}}" }
+      - tar -czf bin/gobin-docs.tar.gz -C bin/docs .
+
+  docs-site:
+    desc: Build the published site, with main and the given releases, such as `task docs-site -- v1.2.3`
+    vars:
+      SITE: ./bin/docs-site
+      # The newest release first.
+      RELEASES:
+        sh: printf '%s\n' {{.CLI_ARGS}} | sort -rV | xargs
+    cmds:
+      - task: docs
+      - rm -rf {{.SITE}}
+      - mkdir -p {{.SITE}}
+      - cp -R bin/docs {{.SITE}}/main
+      - for: { var: RELEASES }
+        cmd: |
+          mkdir {{.SITE}}/{{.ITEM}}
+          gh release download {{.ITEM}} --pattern gobin-docs.tar.gz --output - | tar -xz -C {{.SITE}}/{{.ITEM}}
+      # The address of the site opens the latest release, or main before the first.
+      - |
+        versions=({{.RELEASES}} main)
+        cp {{.SITE}}/${versions[0]}/404.html {{.SITE}}/404.html
+        echo "<!DOCTYPE html><title>gobin</title><meta http-equiv=\"refresh\" content=\"0; url=${versions[0]}/\">" > {{.SITE}}/index.html
+        list="$(printf '"%s",' "${versions[@]}")"
+        echo "[${list%,}]" > {{.SITE}}/versions.json
 
   fmt:
     desc: Format the code
@@ -106,12 +166,14 @@ tasks:
     cmds:
       - go mod tidy
       - cd tools && go mod tidy
+      - cd tools/hugo && go mod tidy
 
   tidy-check:
     desc: Fail if go.mod or go.sum need changes
     cmds:
       - go mod tidy -diff
       - cd tools && go mod tidy -diff
+      - cd tools/hugo && go mod tidy -diff
 
   typos:
     desc: Check the spelling

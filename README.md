@@ -26,37 +26,19 @@
 
 ## Installation
 
-### Via Homebrew
-
 ```sh
 brew install brunoribeiro127/tap/gobin
 ```
 
-It includes the man pages and shell completions.
-
-### Via Go Module System
+Or with Go:
 
 ```sh
 go install github.com/brunoribeiro127/gobin/cmd/gobin@latest
 ```
 
-### Via Prebuilt Binaries
+Or download a prebuilt binary for Linux, macOS or Windows from the [latest release](https://github.com/brunoribeiro127/gobin/releases/latest).
 
-Download the archive for your system from the [latest release](https://github.com/brunoribeiro127/gobin/releases/latest) and move `gobin` to a directory in your `PATH`.
-
-On Windows, download the `.zip` and move `gobin.exe` to a directory in your `PATH`, such as `%USERPROFILE%\go\bin`.
-
-To check that it was built by this repository, use the [GitHub CLI](https://cli.github.com):
-
-```sh
-gh attestation verify <archive> --repo brunoribeiro127/gobin
-```
-
-### Via Source
-
-Requirements:
-- Go >= v1.27
-- [Taskfile](https://taskfile.dev/installation/) >= v3
+Or from source, with [Go](https://go.dev/doc/install) 1.27 or newer and [Task](https://taskfile.dev/installation/):
 
 ```sh
 git clone https://github.com/brunoribeiro127/gobin.git
@@ -64,98 +46,40 @@ cd gobin
 task install
 ```
 
+The [installation guide](https://brunoribeiro127.github.io/gobin/main/installation/) also explains how to verify a download, and set up the shell completions and man pages.
+
 ## Usage
 
-| Command                | Description                                                  | Flags                                                                                                                                                              |
-|------------------------|--------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `completion [shell]`   | Generate shell completion scripts                            |                                                                                                                                                                    |
-| `doctor`               | Find issues in the installed binaries, and how to solve them | `--json` – print as JSON                                                                                                                                           |
-| `info [binary]`        | Show info about a binary                                     | `--json` – print as JSON                                                                                                                                           |
-| `install [packages]`   | Install and pin packages                                     | `-k`, `--kind` – pin kind: [latest (default), major, minor]<br>`--name` – binary name, instead of the default one                                                  |
-| `list`                 | List installed binaries                                      | `-m`, `--managed` – list all managed binaries<br>`--json` – print as JSON                                                                                          |
-| `man [directory]`      | Generate the man pages                                       |                                                                                                                                                                    |
-| `migrate [binaries]`   | Migrate binaries to be managed internally                    | `-a`, `--all` – migrate all binaries in the Go binary path<br>`-n`, `--dry-run` – show what would be migrated                                                      |
-| `outdated`             | List outdated binaries                                       | `-m`, `--major` – include major version updates<br>`--json` – print as JSON                                                                                        |
-| `pin [binaries]`       | Pin binaries to the Go binary path                           | `-k`, `--kind` – pin kind: [latest (default), major, minor]                                                                                                        |
-| `prune [binaries]`     | Delete managed binaries that are not pinned                  | `-a`, `--all` – prune all binaries, after asking for confirmation<br>`-y`, `--yes` – do not ask for confirmation<br>`-n`, `--dry-run` – show what would be deleted |
-| `rebuild [binaries]`   | Rebuild specific binaries or all with --all                  | `-a`, `--all` – rebuild all binaries                                                                                                                               |
-| `repo [binary]`        | Show binary repository                                       | `-o`, `--open` – open repository URL in the default browser                                                                                                        |
-| `uninstall [binaries]` | Remove binaries from the Go binary path                      |                                                                                                                                                                    |
-| `upgrade [binaries]`   | Upgrade specific binaries or all with --all                  | `-a`, `--all` – upgrade all binaries<br>`-m`, `--major` – allow major version upgrade<br>`-n`, `--dry-run` – show what would be upgraded                           |
-| `version`              | Show version info                                            | `-s`, `--short` – print short version                                                                                                                              |
+```console
+$ gobin install mvdan.cc/gofumpt@v0.7.0
+✓ gofumpt  v0.7.0
+1 installed
 
-For more information for each command, run `gobin help <command>`.
+$ gobin outdated
+NAME     CURRENT  LATEST   MODULE
+gofumpt  v0.7.0   v0.12.0  mvdan.cc/gofumpt
 
-### Global Flags
+1 of 1 binaries outdated. To upgrade them: gobin upgrade --all
 
-These flags can be used with any command:
-
-| Flag | Description |
-|------|-------------|
-| `-v`, `--verbose` | Show the logs and the output of the `go` command |
-| `-p`, `--parallelism` | Number of concurrent operations (default: number of CPU cores) |
-
-### Output
-
-Commands that change binaries show a line per result and a summary:
-
-```
 $ gobin upgrade --all
-✓ gofumpt      v0.7.0 → v0.12.0
-✓ staticcheck  v0.6.0 → v0.8.2
-2 upgraded, 1 already up to date
+✓ gofumpt  v0.7.0 → v0.12.0
+1 upgraded
 ```
 
-To see what `migrate`, `prune` or `upgrade` would do, without changing anything, use `--dry-run`.
+| Command | Description |
+|---------|-------------|
+| `install`, `upgrade`, `rebuild` | Install, upgrade or build binaries again |
+| `pin` | Change the version in use |
+| `uninstall`, `prune` | Remove binaries |
+| `migrate` | Manage binaries installed with `go install` |
+| `list`, `outdated`, `info`, `repo` | Show the installed binaries |
+| `doctor` | Find issues in the installed binaries, and how to solve them |
 
-In a terminal, commands that take longer also show the current step of each binary while they work, except with `--verbose`. Colors are only used in a terminal, and never if the `NO_COLOR` environment variable is set.
+For more, see the [documentation](https://brunoribeiro127.github.io/gobin/) or run `gobin help <command>`.
 
-Errors are printed at the end. The exit code is 1 if there is any error, or 130 if the command is stopped with Ctrl-C.
+## Contributing
 
-For scripts, `list`, `outdated`, `info` and `doctor` can print JSON. For example, to get the names of the vulnerable binaries:
-
-```sh
-gobin doctor --json | jq -r '.[] | select(any(.issues[]; .type == "vulnerable")) | .name'
-```
-
-### Man Pages
-
-To read the help with `man gobin` or `man gobin-install`, generate the pages in a directory where `man` looks for them. If `~/go/bin` is in your `PATH`:
-
-```sh
-gobin man ~/go/share/man/man1
-```
-
-Run it again after upgrading gobin.
-
-## Binary Management
-
-### Where Binaries Are Stored
-
-Managed binaries are stored as `<binary>@<version>` in an internal directory:
-
-- Linux/MacOS: `$HOME/.gobin/bin`
-- Windows: `%USERPROFILE%\AppData\Local\gobin\bin`
-
-The Go binary path only has links to them, so several versions of a binary can be kept. It is `GOBIN`, if set, or else the `bin` directory of the first `GOPATH` entry, which is `$HOME/go` by default. Both are read with `go env`, so the `go` command must be installed. To use several Go binary paths, which is not recommended, set `GOBIN` or `GOPATH` when running each command.
-
-### Versions and Names
-
-- `install <package>@<branch or commit>` installs changes that are not released yet. It does not follow the branch: `upgrade` only replaces it with a newer release.
-- `pin` changes the version that a link uses. With `--kind major` or `--kind minor`, the link has the version in its name, such as `dlv-v1`, and `upgrade` stays within that version.
-- `rebuild` builds the installed version again, for example after updating Go. Binaries built from local source code are skipped.
-- `uninstall` only removes the link of a managed binary. To delete its file, use `prune`.
-- `prune` keeps pinned binaries, including the ones linked from other Go binary paths. Paths used only by versions before v0.4.0 are not known until gobin creates a link in them again. In scripts, `prune --all` needs `--yes`.
-- On Windows, the `.exe` of binary names is optional: `gobin upgrade dlv` and `gobin upgrade dlv.exe` do the same.
-- A binary name belongs to a single package. To install another package with the same name, use `gobin install <package> --name <name>`.
-
-### Diagnosing Issues
-
-`doctor` suggests a command for each issue that may have a solution. Upgrading a binary often removes its vulnerabilities, but not always. Use `--verbose` to see all of them with their links. If a check cannot be done, for example without network access, the report says which one and the command exits with an error.
-
-### Private Modules and Mirrors
-
-All Go environment variables are passed to the `go` command, such as `GOPRIVATE` for private modules. To use another [vulnerability database](https://vuln.go.dev), set `GOVULNDB` to its URL (`https://` or `file://`).
+See [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 

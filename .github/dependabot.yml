@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: gomod
-    directories: [/, /tools]
+    directories: [/, /tools, /tools/hugo]
     schedule:
       interval: monthly
     cooldown:

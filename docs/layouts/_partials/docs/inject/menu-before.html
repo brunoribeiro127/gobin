@@ -1,0 +1,26 @@
+{{- /* The version picker. The published site has a folder for each version, next
+to a versions.json that lists them. Without that file, the picker is hidden. */ -}}
+<select id="version-picker" aria-label="Version of the documentation" hidden></select>
+<script>
+  (async () => {
+    const book = new URL({{ site.Home.RelPermalink }}, location);
+    const top = new URL("..", book);
+    const response = await fetch(new URL("versions.json", top)).catch(() => null);
+    if (!response?.ok) return;
+
+    const picker = document.getElementById("version-picker");
+    const current = book.pathname.split("/").at(-2);
+    for (const version of await response.json()) {
+      const label = version === "main" ? "main (unreleased)" : version;
+      picker.add(new Option(label, version, false, version === current));
+    }
+    picker.hidden = false;
+    picker.addEventListener("change", async () => {
+      // Stay on the same page if that version has it.
+      const home = new URL(`${picker.value}/`, top);
+      const page = new URL(location.pathname.slice(book.pathname.length), home);
+      const found = await fetch(page, { method: "HEAD" }).then((r) => r.ok, () => false);
+      location.href = found ? page : home;
+    });
+  })();
+</script>

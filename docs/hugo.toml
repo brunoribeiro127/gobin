@@ -1,0 +1,16 @@
+title = "gobin"
+baseURL = "https://brunoribeiro127.github.io/gobin/main/"
+disableKinds = ["taxonomy", "term", "RSS"]
+
+[module]
+[[module.imports]]
+path = "github.com/alex-shpak/hugo-book"
+version = "v0.16.0"
+
+[params]
+# Show all pages in the menu.
+BookSection = "/"
+BookTheme = "auto"
+BookRepo = "https://github.com/brunoribeiro127/gobin"
+# Links between pages use the path of the file. A broken one fails the build.
+BookPortableLinks = "error"
