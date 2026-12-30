@@ -861,7 +861,7 @@ func testErrorsPrintedOnce(t *testing.T, e *environment) {
 		{nil, []string{"list", "--unknown"}, "unknown flag: --unknown"},
 		{nil, []string{"unknown"}, `unknown command "unknown"`},
 		{nil, []string{"info"}, "accepts 1 arg(s), received 0"},
-		{nil, []string{"info", "unknown"}, `binary "unknown" not found`},
+		{nil, []string{"info", "unknown"}, `binary "` + exe("unknown") + `" not found`},
 		{nil, []string{"install", "example.com/unknown"}, "example.com/unknown"},
 		{[]string{"GOPROXY=off"}, []string{"outdated"}, "module lookup disabled"},
 		{[]string{"GOPROXY=off"}, []string{"repo", "tool"}, "module lookup disabled"},
@@ -918,8 +918,8 @@ func testHelpCreatesNothing(t *testing.T, e *environment) {
 func testCompletion(t *testing.T, e *environment) {
 	e.mustRun(t, "install", toolPackage)
 
-	assert.Equal(t, "tool\n:4\n", e.mustRun(t, "__complete", "info", "to").stdout)
-	assert.Equal(t, "tool@v1.1.0\n:4\n", e.mustRun(t, "__complete", "pin", "to").stdout)
+	assert.Equal(t, exe("tool")+"\n:4\n", e.mustRun(t, "__complete", "info", "to").stdout)
+	assert.Equal(t, exe("tool@v1.1.0")+"\n:4\n", e.mustRun(t, "__complete", "pin", "to").stdout)
 
 	for _, command := range []string{"install", "doctor", "list", "outdated", "version"} {
 		assert.Equal(t, ":4\n", e.mustRun(t, "__complete", command, "").stdout, command)
@@ -956,9 +956,9 @@ func testDryRun(t *testing.T, e *environment) {
 	links, managed := e.links(t), e.managed(t)
 
 	migrate := e.mustRun(t, "migrate", "--all", "--dry-run").stdout
-	assert.Regexp(t, `old +v1\.1\.0\n(.*\n)*1 to migrate, 2 already managed`, migrate)
+	assert.Regexp(t, `old\S* +v1\.1\.0\n(.*\n)*1 to migrate, 2 already managed`, migrate)
 	upgrade := e.mustRun(t, "upgrade", "--all", "-n").stdout
-	assert.Regexp(t, `tool +v1\.0\.1 → v1\.1\.0\n1 to upgrade, 2 already up to date`, upgrade)
+	assert.Regexp(t, `tool\S* +v1\.0\.1 → v1\.1\.0\n1 to upgrade, 2 already up to date`, upgrade)
 	assert.Regexp(t, `tool +v1\.0\.0 .*\n1 to prune`, e.mustRun(t, "prune", "--all", "--dry-run").stdout)
 
 	assert.Equal(t, links, e.links(t))

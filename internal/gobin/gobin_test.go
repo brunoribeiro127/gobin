@@ -1329,7 +1329,7 @@ func newWorkspace(t *testing.T) system.Workspace {
 func newBinaryInfo(name, modulePath, version string) model.BinaryInfo {
 	return model.BinaryInfo{
 		Binary:   model.NewBinaryFromString(name),
-		FullPath: filepath.Join("/go/bin", name),
+		FullPath: "/go/bin/" + name,
 		Module:   model.NewModule(modulePath, model.NewVersion(version)),
 	}
 }
