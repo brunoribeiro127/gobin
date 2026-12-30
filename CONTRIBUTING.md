@@ -40,6 +40,8 @@ documentation is in [`docs/`](docs/content/).
 - Sign the commits: `main` only accepts signed ones.
 - Every commit lands on `main` unchanged, so each one must stand on its own.
 - Changes to what users see include the docs.
+- Breaking changes use `!`, such as `feat!:`, and a page of the docs site explains
+  what changes for users.
 - Maintainers merge by fast-forwarding `main` once CI passes:
   `git push origin <branch>:main`. The "Rebase and merge" button drops the
   signatures.
