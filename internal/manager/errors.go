@@ -19,7 +19,7 @@ var (
 
 	// ErrNotSinglePackage is returned when a package pattern, such as "./...",
 	// does not build exactly one binary.
-	ErrNotSinglePackage = errors.New("the package must build exactly one binary")
+	ErrNotSinglePackage = errors.New("the package must build exactly one binary: install each one by its own path")
 )
 
 // NameTakenError is returned when a binary name is already used by a binary from

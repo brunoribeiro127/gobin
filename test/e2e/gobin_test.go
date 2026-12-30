@@ -166,7 +166,7 @@ func testInstallSeveralBinaries(t *testing.T, e *environment) {
 	res := e.run(t, "install", "example.com/multi/...")
 
 	assert.Equal(t, 1, res.exitCode)
-	assert.Contains(t, res.stderr, "the package must build exactly one binary")
+	assert.Contains(t, res.stderr, "the package must build exactly one binary: install each one by its own path")
 	assert.Empty(t, e.links(t))
 	assert.Empty(t, e.managed(t))
 }
