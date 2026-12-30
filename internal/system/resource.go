@@ -42,7 +42,8 @@ func (r *resource) Open(ctx context.Context, resource string) error {
 	case "linux":
 		cmd = r.exec.Output(ctx, "xdg-open", resource)
 	case OSWindows:
-		cmd = r.exec.Output(ctx, "cmd", "/c", "start", resource)
+		// "cmd /c start" would run what follows an "&" in the resource.
+		cmd = r.exec.Output(ctx, "rundll32", "url.dll,FileProtocolHandler", resource)
 	default:
 		err := fmt.Errorf("unsupported platform: %s", runtimeOS)
 		logger.ErrorContext(ctx, "error opening resource", "err", err)

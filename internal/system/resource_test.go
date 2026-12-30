@@ -39,8 +39,8 @@ func TestResource_Open(t *testing.T) {
 			resource:      "https://example.com",
 			mockRuntimeOS: "windows",
 			callCmd:       true,
-			mockCmdName:   "cmd",
-			mockCmdArgs:   []string{"/c", "start"},
+			mockCmdName:   "rundll32",
+			mockCmdArgs:   []string{"url.dll,FileProtocolHandler"},
 			mockCmdOutput: []byte{},
 		},
 		"error-unsupported-platform": {
