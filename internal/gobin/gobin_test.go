@@ -522,6 +522,7 @@ func TestGobin_MigrateBinaries(t *testing.T) {
 
 	cases := map[string]struct {
 		bins                []model.Binary
+		dryRun              bool
 		callListBinaries    bool
 		mockListBinariesErr error
 		mockMigrateErrs     map[string]error
@@ -534,6 +535,14 @@ func TestGobin_MigrateBinaries(t *testing.T) {
 			expectedErr:      `error migrating binary "tool2": unexpected error`,
 			expectedStdOut: "- tool1  already managed\n✓ tool3  v1.0.0\n" +
 				"1 migrated, 1 already managed, 1 failed\n",
+		},
+		"error-dry-run": {
+			dryRun:           true,
+			callListBinaries: true,
+			mockMigrateErrs:  migrateErrs,
+			expectedErr:      `error migrating binary "tool2": unexpected error`,
+			expectedStdOut: "- tool1  already managed\n- tool3  v1.0.0\n" +
+				"1 to migrate, 1 already managed, 1 failed\n",
 		},
 		"error-given-binaries": {
 			bins: []model.Binary{
@@ -563,7 +572,7 @@ func TestGobin_MigrateBinaries(t *testing.T) {
 			for bin, migrateErr := range tc.mockMigrateErrs {
 				path := filepath.Join(goBinPath, bin)
 				binPaths = append(binPaths, path)
-				binaryManager.EXPECT().MigrateBinary(path).
+				binaryManager.EXPECT().MigrateBinary(path, tc.dryRun).
 					Return(model.NewBinaryFromString(bin+"@v1.0.0"), migrateErr).
 					Once()
 			}
@@ -574,7 +583,7 @@ func TestGobin_MigrateBinaries(t *testing.T) {
 
 			var stdOut bytes.Buffer
 			gobin := gobin.NewGobin(binaryManager, fs, nil, &stdOut, false, false, workspace)
-			assertError(t, tc.expectedErr, gobin.MigrateBinaries(t.Context(), tc.bins...))
+			assertError(t, tc.expectedErr, gobin.MigrateBinaries(t.Context(), tc.dryRun, tc.bins...))
 			assert.Equal(t, tc.expectedStdOut, stdOut.String())
 		})
 	}
@@ -757,6 +766,7 @@ func TestGobin_PruneBinaries(t *testing.T) {
 
 	cases := map[string]struct {
 		stdIn               io.Reader
+		dryRun              bool
 		canceled            bool
 		bins                []string
 		callListBinaries    bool
@@ -786,6 +796,13 @@ func TestGobin_PruneBinaries(t *testing.T) {
 			mockPrunable:     allPrunable,
 			mockPruneErrs:    allPruned,
 			expectedStdOut:   results,
+		},
+		"success-dry-run": {
+			dryRun:           true,
+			callListBinaries: true,
+			mockPrunable:     allPrunable,
+			expectedStdOut: "- tool1  v1.0.0  3.4 MB\n- tool1  v2.0.0  3.4 MB\n- tool2  v1.1.0  3.4 MB\n" +
+				"3 to prune, 10.2 MB to free\n",
 		},
 		"success-all-pinned": {
 			stdIn:            strings.NewReader(""),
@@ -875,7 +892,7 @@ func TestGobin_PruneBinaries(t *testing.T) {
 
 			var stdOut bytes.Buffer
 			gobin := gobin.NewGobin(binaryManager, fs, nil, &stdOut, false, false, workspace)
-			assertError(t, tc.expectedErr, gobin.PruneBinaries(ctx, tc.stdIn, bins...))
+			assertError(t, tc.expectedErr, gobin.PruneBinaries(ctx, tc.stdIn, tc.dryRun, bins...))
 			assert.Equal(t, tc.expectedStdOut, stdOut.String())
 		})
 	}
@@ -1051,7 +1068,11 @@ func TestGobin_UpgradeBinaries(t *testing.T) {
 	}
 
 	cases := map[string]struct {
+		dryRun              bool
 		mockListBinariesErr error
+		callGetBinaryInfo   bool
+		mockGetInfoErr      error
+		callGetUpgradeInfo  bool
 		callUpgradeBinary   bool
 		mockUpgradeInfo     model.BinaryUpgradeInfo
 		mockUpgradeErr      error
@@ -1066,6 +1087,20 @@ func TestGobin_UpgradeBinaries(t *testing.T) {
 		"success-up-to-date": {
 			callUpgradeBinary: true,
 			expectedStdOut:    "0 upgraded, 1 already up to date\n",
+		},
+		"success-dry-run": {
+			dryRun:             true,
+			callGetBinaryInfo:  true,
+			callGetUpgradeInfo: true,
+			mockUpgradeInfo:    outdated,
+			expectedStdOut:     "- tool  v1.0.0 → v1.1.0\n1 to upgrade\n",
+		},
+		"error-dry-run": {
+			dryRun:            true,
+			callGetBinaryInfo: true,
+			mockGetInfoErr:    toolchain.ErrBinaryNotFound,
+			expectedErr:       `binary "tool" not found`,
+			expectedStdOut:    "0 to upgrade, 1 failed\n",
 		},
 		"error-list-binaries": {
 			mockListBinariesErr: errUnexpected,
@@ -1089,6 +1124,14 @@ func TestGobin_UpgradeBinaries(t *testing.T) {
 			fs.EXPECT().ListBinaries(workspace.GetGoBinPath()).
 				Return([]string{path}, tc.mockListBinariesErr).
 				Once()
+			if tc.callGetBinaryInfo {
+				binaryManager.EXPECT().GetBinaryInfo(path).Return(outdated.BinaryInfo, tc.mockGetInfoErr).Once()
+			}
+			if tc.callGetUpgradeInfo {
+				binaryManager.EXPECT().GetBinaryUpgradeInfo(t.Context(), outdated.BinaryInfo, true).
+					Return(tc.mockUpgradeInfo, nil).
+					Once()
+			}
 			if tc.callUpgradeBinary {
 				binaryManager.EXPECT().UpgradeBinary(t.Context(), path, true, mock.Anything).
 					Return(tc.mockUpgradeInfo, tc.mockUpgradeErr).
@@ -1097,7 +1140,7 @@ func TestGobin_UpgradeBinaries(t *testing.T) {
 
 			var stdOut bytes.Buffer
 			gobin := gobin.NewGobin(binaryManager, fs, nil, &stdOut, false, false, workspace)
-			assertError(t, tc.expectedErr, gobin.UpgradeBinaries(t.Context(), true, 2))
+			assertError(t, tc.expectedErr, gobin.UpgradeBinaries(t.Context(), true, tc.dryRun, 2))
 			assert.Equal(t, tc.expectedStdOut, stdOut.String())
 		})
 	}

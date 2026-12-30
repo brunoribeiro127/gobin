@@ -296,21 +296,29 @@ func (g *Gobin) ListOutdatedBinaries(
 
 // MigrateBinaries migrates the given binaries, or all binaries in the Go binary
 // directory, to be managed internally. It returns an error if any of the binaries
-// cannot be migrated, or if a given binary is already managed.
-func (g *Gobin) MigrateBinaries(ctx context.Context, bins ...model.Binary) error {
+// cannot be migrated, or if a given binary is already managed. If dryRun is true,
+// it only shows what it would migrate.
+func (g *Gobin) MigrateBinaries(ctx context.Context, dryRun bool, bins ...model.Binary) error {
 	binPaths, err := g.getBinaryPaths(bins)
 	if err != nil {
 		return err
 	}
 
-	return runWithProgress(ctx, g, 1, binPaths, filepath.Base, "migrated", "already managed",
+	doneWord := "migrated"
+	if dryRun {
+		doneWord = "to migrate"
+	}
+
+	return runWithProgress(ctx, g, 1, binPaths, filepath.Base, doneWord, "already managed",
 		func(path string, _ func(string)) (result, error) {
-			bin, migrateErr := g.binaryManager.MigrateBinary(path)
+			bin, migrateErr := g.binaryManager.MigrateBinary(path, dryRun)
 			if len(bins) == 0 && errors.Is(migrateErr, manager.ErrBinaryAlreadyManaged) {
 				return result{text: "already managed", unchanged: true}, nil
 			}
 
-			return result{text: bin.Version.String()}, binaryError("migrating", filepath.Base(path), migrateErr)
+			res := result{text: bin.Version.String(), planned: dryRun}
+
+			return res, binaryError("migrating", filepath.Base(path), migrateErr)
 		},
 	)
 }
@@ -427,64 +435,52 @@ func (g *Gobin) PrintVersion(path string) error {
 // PruneBinaries deletes the given binaries from the internal binary directory, or
 // all of them, except the pinned ones. Before deleting all, it asks for
 // confirmation and reads the answer from stdIn, unless it is nil. It returns an
-// error if any of the binaries is not found or cannot be deleted.
-func (g *Gobin) PruneBinaries(ctx context.Context, stdIn io.Reader, bins ...model.Binary) error {
+// error if any of the binaries is not found or cannot be deleted. If dryRun is
+// true, it only shows what it would delete.
+func (g *Gobin) PruneBinaries(ctx context.Context, stdIn io.Reader, dryRun bool, bins ...model.Binary) error {
 	pruneAll := len(bins) == 0
-	if pruneAll {
-		binPaths, err := g.fs.ListBinaries(g.workspace.GetInternalBinPath())
-		if err != nil {
-			return err
-		}
 
-		for _, path := range binPaths {
-			bin := model.NewBinaryFromString(filepath.Base(path))
-			bins = append(bins, model.NewBinary(bin.Name, model.NewLatestVersion(), bin.Extension))
-		}
-
-		bins = slices.Compact(bins)
-	}
-
-	var paths []string
-	for _, bin := range bins {
-		binPaths, err := g.binaryManager.GetPrunablePaths(bin)
-		if errors.Is(err, toolchain.ErrBinaryNotFound) {
-			// It is reported with the results of the other binaries.
-			binPaths = []string{filepath.Join(g.workspace.GetInternalBinPath(), bin.String())}
-		} else if err != nil {
-			return err
-		}
-
-		paths = append(paths, binPaths...)
-	}
-
-	slices.Sort(paths)
-	paths = slices.Compact(paths)
-
-	if len(paths) == 0 {
-		_, err := fmt.Fprintln(g.stdOut, "Nothing to prune")
+	paths, err := g.getPrunablePaths(bins)
+	if err != nil {
 		return err
 	}
 
-	if pruneAll && stdIn != nil {
-		if confirmed, err := g.confirmPrune(ctx, stdIn, paths); err != nil || !confirmed {
-			return err
+	if len(paths) == 0 {
+		_, err = fmt.Fprintln(g.stdOut, "Nothing to prune")
+		return err
+	}
+
+	if pruneAll && !dryRun && stdIn != nil {
+		confirmed, confirmErr := g.confirmPrune(ctx, stdIn, paths)
+		if confirmErr != nil || !confirmed {
+			return confirmErr
 		}
 	}
 
 	getName := func(path string) string { return model.NewBinaryFromString(filepath.Base(path)).Name }
 
-	return runWithProgress(ctx, g, 1, paths, getName, "pruned", "",
+	doneWord := "pruned"
+	if dryRun {
+		doneWord = "to prune"
+	}
+
+	return runWithProgress(ctx, g, 1, paths, getName, doneWord, "",
 		func(path string, _ func(string)) (result, error) {
-			size, err := g.fs.GetFileSize(path)
-			if err == nil {
-				err = g.binaryManager.PruneBinary(path)
-			} else if errors.Is(err, os.ErrNotExist) {
-				err = toolchain.ErrBinaryNotFound
+			bin := model.NewBinaryFromString(filepath.Base(path))
+			res := result{text: bin.Version.String(), planned: dryRun}
+
+			var pruneErr error
+			if res.freed, pruneErr = g.fs.GetFileSize(path); errors.Is(pruneErr, os.ErrNotExist) {
+				pruneErr = toolchain.ErrBinaryNotFound
 			}
 
-			bin := model.NewBinaryFromString(filepath.Base(path))
+			if dryRun {
+				res.text += columnGap + formatSize(res.freed)
+			} else if pruneErr == nil {
+				pruneErr = g.binaryManager.PruneBinary(path)
+			}
 
-			return result{text: bin.Version.String(), freed: size}, binaryError("pruning", bin.String(), err)
+			return res, binaryError("pruning", bin.String(), pruneErr)
 		},
 	)
 }
@@ -559,10 +555,12 @@ func (g *Gobin) UninstallBinaries(ctx context.Context, bins ...model.Binary) err
 // directory. If majorUpgrade is set, it upgrades the major version of the
 // binaries. It returns an error if the binary directory cannot be determined or
 // listed. The command runs in parallel, launching go routines to upgrade the
-// binaries up to the given parallelism.
+// binaries up to the given parallelism. If dryRun is true, it only shows what it
+// would upgrade.
 func (g *Gobin) UpgradeBinaries(
 	ctx context.Context,
 	majorUpgrade bool,
+	dryRun bool,
 	parallelism int,
 	bins ...model.Binary,
 ) error {
@@ -571,16 +569,74 @@ func (g *Gobin) UpgradeBinaries(
 		return err
 	}
 
-	return runWithProgress(ctx, g, parallelism, binPaths, filepath.Base, "upgraded", "already up to date",
+	doneWord, upgrade := "upgraded", g.binaryManager.UpgradeBinary
+	if dryRun {
+		doneWord, upgrade = "to upgrade", g.checkUpgrade
+	}
+
+	return runWithProgress(ctx, g, parallelism, binPaths, filepath.Base, doneWord, "already up to date",
 		func(path string, onProgress func(string)) (result, error) {
-			info, upErr := g.binaryManager.UpgradeBinary(ctx, path, majorUpgrade, onProgress)
+			info, upErr := upgrade(ctx, path, majorUpgrade, onProgress)
 			if upErr != nil || !info.IsUpgradeAvailable {
 				return result{unchanged: true}, binaryError("upgrading", filepath.Base(path), upErr)
 			}
 
-			return result{text: info.VersionChange()}, nil
+			return result{text: info.VersionChange(), planned: dryRun}, nil
 		},
 	)
+}
+
+// getPrunablePaths returns the paths of the given managed binaries, or of all of
+// them if none is given, except the pinned ones.
+func (g *Gobin) getPrunablePaths(bins []model.Binary) ([]string, error) {
+	if len(bins) == 0 {
+		binPaths, err := g.fs.ListBinaries(g.workspace.GetInternalBinPath())
+		if err != nil {
+			return nil, err
+		}
+
+		for _, path := range binPaths {
+			bin := model.NewBinaryFromString(filepath.Base(path))
+			bins = append(bins, model.NewBinary(bin.Name, model.NewLatestVersion(), bin.Extension))
+		}
+
+		bins = slices.Compact(bins)
+	}
+
+	var paths []string
+	for _, bin := range bins {
+		binPaths, err := g.binaryManager.GetPrunablePaths(bin)
+		if errors.Is(err, toolchain.ErrBinaryNotFound) {
+			// It is reported with the results of the other binaries.
+			binPaths = []string{filepath.Join(g.workspace.GetInternalBinPath(), bin.String())}
+		} else if err != nil {
+			return nil, err
+		}
+
+		paths = append(paths, binPaths...)
+	}
+
+	slices.Sort(paths)
+
+	return slices.Compact(paths), nil
+}
+
+// checkUpgrade returns the old and new versions of a binary, like an upgrade, but
+// without changing it.
+func (g *Gobin) checkUpgrade(
+	ctx context.Context,
+	path string,
+	majorUpgrade bool,
+	onProgress func(status string),
+) (model.BinaryUpgradeInfo, error) {
+	onProgress("checking for updates")
+
+	info, err := g.binaryManager.GetBinaryInfo(path)
+	if err != nil {
+		return model.BinaryUpgradeInfo{}, err
+	}
+
+	return g.binaryManager.GetBinaryUpgradeInfo(ctx, info, majorUpgrade)
 }
 
 // confirmPrune shows the binaries to delete and asks for confirmation. It stops

@@ -69,9 +69,10 @@ type BinaryManager interface {
 		onProgress func(status string),
 	) (model.Binary, error)
 	// MigrateBinary migrates a binary to be managed internally, and returns the
-	// managed binary.
+	// managed binary. If dryRun is true, it only checks that it can be migrated.
 	MigrateBinary(
 		path string,
+		dryRun bool,
 	) (model.Binary, error)
 	// PinBinary pins a binary to the Go binary directory with the given kind, and
 	// returns the pinned binary.
@@ -518,8 +519,9 @@ func (m *GoBinaryManager) installBinary(
 
 // MigrateBinary migrates a binary to be managed internally. It gets the binary
 // info, moves the binary from the go bin path to the internal bin path, and
-// creates a symlink to the go bin path. It returns the managed binary.
-func (m *GoBinaryManager) MigrateBinary(path string) (model.Binary, error) {
+// creates a symlink to the go bin path. It returns the managed binary. If dryRun
+// is true, it only checks that the binary can be migrated.
+func (m *GoBinaryManager) MigrateBinary(path string, dryRun bool) (model.Binary, error) {
 	logger := slog.Default().With("path", path)
 
 	unlock, err := m.state.Lock()
@@ -540,18 +542,22 @@ func (m *GoBinaryManager) MigrateBinary(path string) (model.Binary, error) {
 	bin := model.NewBinary(info.Binary.Name, info.Module.Version, filepath.Ext(path))
 	internalBinPath := filepath.Join(m.workspace.GetInternalBinPath(), bin.String())
 
-	logger.Info(
-		"moving binary from go bin path to internal bin path",
-		"go_bin_path", path, "internal_bin_path", internalBinPath,
-	)
-
 	if err = m.checkManagedName(internalBinPath, info); err != nil {
 		return model.Binary{}, err
+	}
+
+	if dryRun {
+		return bin, nil
 	}
 
 	if err = m.state.AddBinDir(m.workspace.GetGoBinPath()); err != nil {
 		return model.Binary{}, err
 	}
+
+	logger.Info(
+		"moving binary from go bin path to internal bin path",
+		"go_bin_path", path, "internal_bin_path", internalBinPath,
+	)
 
 	return bin, m.fs.MoveWithSymlink(path, internalBinPath)
 }

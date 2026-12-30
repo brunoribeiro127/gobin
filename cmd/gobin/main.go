@@ -445,7 +445,7 @@ func newMigrateCmd(
 	fs system.FileSystem,
 	workspace system.Workspace,
 ) *cobra.Command {
-	var migrateAll bool
+	var migrateAll, dryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "migrate [binaries]",
@@ -453,7 +453,8 @@ func newMigrateCmd(
 		Long:  `Migrate binaries to be managed internally. You can migrate specific binaries or all binaries.`,
 		Example: `  gobin migrate dlv                        # Migrate specific binary
   gobin migrate dlv golangci-lint mockery  # Migrate multiple binaries
-  gobin migrate --all                      # Migrate all binaries`,
+  gobin migrate --all                      # Migrate all binaries
+  gobin migrate --all --dry-run            # Show what would be migrated`,
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -466,7 +467,7 @@ func newMigrateCmd(
 				return err
 			}
 
-			return gobin.MigrateBinaries(cmd.Context(), bins...)
+			return gobin.MigrateBinaries(cmd.Context(), dryRun, bins...)
 		},
 	}
 
@@ -477,6 +478,8 @@ func newMigrateCmd(
 		false,
 		"migrates all binaries",
 	)
+
+	cmd.Flags().BoolVarP(&dryRun, "dry-run", "n", false, "shows what would be done, without doing it")
 
 	return cmd
 }
@@ -559,7 +562,7 @@ func newPruneCmd(
 	fs system.FileSystem,
 	workspace system.Workspace,
 ) *cobra.Command {
-	var pruneAll, yes bool
+	var pruneAll, yes, dryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "prune [binaries]",
@@ -572,7 +575,8 @@ Pinned binaries are kept. With --all, it shows what will be deleted and asks for
   gobin prune dlv@v1.25.1                # Prune specific binary with patch version
   gobin prune dlv golangci-lint mockery  # Prune multiple binaries
   gobin prune --all                      # Prune all binaries
-  gobin prune --all --yes                # Prune all binaries without asking`,
+  gobin prune --all --yes                # Prune all binaries without asking
+  gobin prune --all --dry-run            # Show what would be deleted`,
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: completeBinaries(fs, workspace.GetInternalBinPath()),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -586,14 +590,14 @@ Pinned binaries are kept. With --all, it shows what will be deleted and asks for
 			}
 
 			var stdIn io.Reader
-			if pruneAll && !yes {
+			if pruneAll && !yes && !dryRun {
 				if !isTerminal(os.Stdin) {
 					return errors.New("cannot ask for confirmation without a terminal (use --yes to not be asked)")
 				}
 				stdIn = os.Stdin
 			}
 
-			return gobin.PruneBinaries(cmd.Context(), stdIn, bins...)
+			return gobin.PruneBinaries(cmd.Context(), stdIn, dryRun, bins...)
 		},
 	}
 
@@ -606,6 +610,8 @@ Pinned binaries are kept. With --all, it shows what will be deleted and asks for
 	)
 
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "does not ask for confirmation")
+
+	cmd.Flags().BoolVarP(&dryRun, "dry-run", "n", false, "shows what would be done, without doing it")
 
 	return cmd
 }
@@ -721,7 +727,7 @@ func newUpgradeCmd(
 	workspace system.Workspace,
 ) *cobra.Command {
 	var upgradeAll bool
-	var majorUpgrade bool
+	var majorUpgrade, dryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "upgrade [binaries]",
@@ -732,7 +738,8 @@ If --major flag is specified, the binary will be upgraded to the latest major ve
 		Example: `  gobin upgrade dlv                        # Upgrade specific binary
   gobin upgrade dlv golangci-lint mockery  # Upgrade multiple binaries
   gobin upgrade --all                      # Upgrade all outdated binaries
-  gobin upgrade --all --major              # Include major version upgrades`,
+  gobin upgrade --all --major              # Include major version upgrades
+  gobin upgrade --all --dry-run            # Show what would be upgraded`,
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -747,7 +754,7 @@ If --major flag is specified, the binary will be upgraded to the latest major ve
 				return err
 			}
 
-			return gobin.UpgradeBinaries(cmd.Context(), majorUpgrade, parallelism, bins...)
+			return gobin.UpgradeBinaries(cmd.Context(), majorUpgrade, dryRun, parallelism, bins...)
 		},
 	}
 
@@ -766,6 +773,8 @@ If --major flag is specified, the binary will be upgraded to the latest major ve
 		false,
 		"upgrades major version",
 	)
+
+	cmd.Flags().BoolVarP(&dryRun, "dry-run", "n", false, "shows what would be done, without doing it")
 
 	return cmd
 }

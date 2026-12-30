@@ -91,6 +91,7 @@ func TestGobin(t *testing.T) {
 		"completion never suggests files":                   testCompletion,
 		"colors are only used in a terminal":                testColors,
 		"man pages are generated":                           testManPages,
+		"dry run changes nothing":                           testDryRun,
 		"commands reject missing or invalid args":           testInvalidArgs,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -928,4 +929,21 @@ func testManPages(t *testing.T, e *environment) {
 	require.NoError(t, err)
 	assert.Contains(t, string(page), "--kind")
 	assert.Contains(t, string(page), ".SH EXAMPLE")
+}
+
+func testDryRun(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0")
+	e.mustRun(t, "install", toolPackage+"@v1.0.1", otherPackage)
+	res := e.exec(t, "go", "install", oldPackage+"@v1.1.0")
+	require.Zero(t, res.exitCode, res.stderr)
+	links, managed := e.links(t), e.managed(t)
+
+	migrate := e.mustRun(t, "migrate", "--all", "--dry-run").stdout
+	assert.Regexp(t, `old +v1\.1\.0\n(.*\n)*1 to migrate, 2 already managed`, migrate)
+	upgrade := e.mustRun(t, "upgrade", "--all", "-n").stdout
+	assert.Regexp(t, `tool +v1\.0\.1 → v1\.1\.0\n1 to upgrade, 2 already up to date`, upgrade)
+	assert.Regexp(t, `tool +v1\.0\.0 .*\n1 to prune`, e.mustRun(t, "prune", "--all", "--dry-run").stdout)
+
+	assert.Equal(t, links, e.links(t))
+	assert.Equal(t, managed, e.managed(t))
 }

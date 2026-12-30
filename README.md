@@ -64,23 +64,23 @@ task install
 
 ## Usage
 
-| Command                | Description                                                  | Flags                                                                                                             |
-|------------------------|--------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------|
-| `completion [shell]`   | Generate shell completion scripts                            |                                                                                                                   |
-| `doctor`               | Find issues in the installed binaries, and how to solve them |                                                                                                                   |
-| `info [binary]`        | Show info about a binary                                     |                                                                                                                   |
-| `install [packages]`   | Install and pin packages                                     | `-k`, `--kind` – pin kind: [latest (default), major, minor]<br>`--name` – binary name, instead of the default one |
-| `list`                 | List installed binaries                                      | `-m`, `--managed` – list all managed binaries                                                                     |
-| `man [directory]`      | Generate the man pages                                       |                                                                                                                   |
-| `migrate [binaries]`   | Migrate binaries to be managed internally                    | `-a`, `--all` – migrate all binaries in the Go binary path                                                        |
-| `outdated`             | List outdated binaries                                       | `-m`, `--major` – include major version updates                                                                   |
-| `pin [binaries]`       | Pin binaries to the Go binary path                           | `-k`, `--kind` – pin kind: [latest (default), major, minor]                                                       |
-| `prune [binaries]`     | Delete managed binaries that are not pinned                  | `-a`, `--all` – prune all binaries, after asking for confirmation<br>`-y`, `--yes` – do not ask for confirmation  |
-| `rebuild [binaries]`   | Rebuild specific binaries or all with --all                  | `-a`, `--all` – rebuild all binaries                                                                              |
-| `repo [binary]`        | Show binary repository                                       | `-o`, `--open` – open repository URL in the default browser                                                       |
-| `uninstall [binaries]` | Remove binaries from the Go binary path                      |                                                                                                                   |
-| `upgrade [binaries]`   | Upgrade specific binaries or all with --all                  | `-a`, `--all` – upgrade all binaries<br>`-m`, `--major` – allow major version upgrade                             |
-| `version`              | Show version info                                            | `-s`, `--short` – print short version                                                                             |
+| Command                | Description                                                  | Flags                                                                                                                                                              |
+|------------------------|--------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `completion [shell]`   | Generate shell completion scripts                            |                                                                                                                                                                    |
+| `doctor`               | Find issues in the installed binaries, and how to solve them |                                                                                                                                                                    |
+| `info [binary]`        | Show info about a binary                                     |                                                                                                                                                                    |
+| `install [packages]`   | Install and pin packages                                     | `-k`, `--kind` – pin kind: [latest (default), major, minor]<br>`--name` – binary name, instead of the default one                                                  |
+| `list`                 | List installed binaries                                      | `-m`, `--managed` – list all managed binaries                                                                                                                      |
+| `man [directory]`      | Generate the man pages                                       |                                                                                                                                                                    |
+| `migrate [binaries]`   | Migrate binaries to be managed internally                    | `-a`, `--all` – migrate all binaries in the Go binary path<br>`-n`, `--dry-run` – show what would be migrated                                                      |
+| `outdated`             | List outdated binaries                                       | `-m`, `--major` – include major version updates                                                                                                                    |
+| `pin [binaries]`       | Pin binaries to the Go binary path                           | `-k`, `--kind` – pin kind: [latest (default), major, minor]                                                                                                        |
+| `prune [binaries]`     | Delete managed binaries that are not pinned                  | `-a`, `--all` – prune all binaries, after asking for confirmation<br>`-y`, `--yes` – do not ask for confirmation<br>`-n`, `--dry-run` – show what would be deleted |
+| `rebuild [binaries]`   | Rebuild specific binaries or all with --all                  | `-a`, `--all` – rebuild all binaries                                                                                                                               |
+| `repo [binary]`        | Show binary repository                                       | `-o`, `--open` – open repository URL in the default browser                                                                                                        |
+| `uninstall [binaries]` | Remove binaries from the Go binary path                      |                                                                                                                                                                    |
+| `upgrade [binaries]`   | Upgrade specific binaries or all with --all                  | `-a`, `--all` – upgrade all binaries<br>`-m`, `--major` – allow major version upgrade<br>`-n`, `--dry-run` – show what would be upgraded                           |
+| `version`              | Show version info                                            | `-s`, `--short` – print short version                                                                                                                              |
 
 For more information for each command, run `gobin help <command>`.
 
@@ -103,6 +103,8 @@ $ gobin upgrade --all
 ✓ staticcheck  v0.6.0 → v0.8.2
 2 upgraded, 1 already up to date
 ```
+
+To see what `migrate`, `prune` or `upgrade` would do, without changing anything, use `--dry-run`.
 
 In a terminal, commands that take longer also show the current step of each binary while they work, except with `--verbose`. Colors are only used in a terminal, and never if the `NO_COLOR` environment variable is set.
 

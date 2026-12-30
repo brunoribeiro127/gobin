@@ -520,8 +520,8 @@ func (_c *BinaryManager_InstallPackage_Call) RunAndReturn(run func(ctx context.C
 }
 
 // MigrateBinary provides a mock function for the type BinaryManager
-func (_mock *BinaryManager) MigrateBinary(path string) (model.Binary, error) {
-	ret := _mock.Called(path)
+func (_mock *BinaryManager) MigrateBinary(path string, dryRun bool) (model.Binary, error) {
+	ret := _mock.Called(path, dryRun)
 
 	if len(ret) == 0 {
 		panic("no return value specified for MigrateBinary")
@@ -529,16 +529,16 @@ func (_mock *BinaryManager) MigrateBinary(path string) (model.Binary, error) {
 
 	var r0 model.Binary
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(string) (model.Binary, error)); ok {
-		return returnFunc(path)
+	if returnFunc, ok := ret.Get(0).(func(string, bool) (model.Binary, error)); ok {
+		return returnFunc(path, dryRun)
 	}
-	if returnFunc, ok := ret.Get(0).(func(string) model.Binary); ok {
-		r0 = returnFunc(path)
+	if returnFunc, ok := ret.Get(0).(func(string, bool) model.Binary); ok {
+		r0 = returnFunc(path, dryRun)
 	} else {
 		r0 = ret.Get(0).(model.Binary)
 	}
-	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
-		r1 = returnFunc(path)
+	if returnFunc, ok := ret.Get(1).(func(string, bool) error); ok {
+		r1 = returnFunc(path, dryRun)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -552,18 +552,24 @@ type BinaryManager_MigrateBinary_Call struct {
 
 // MigrateBinary is a helper method to define mock.On call
 //   - path string
-func (_e *BinaryManager_Expecter) MigrateBinary(path any) *BinaryManager_MigrateBinary_Call {
-	return &BinaryManager_MigrateBinary_Call{Call: _e.mock.On("MigrateBinary", path)}
+//   - dryRun bool
+func (_e *BinaryManager_Expecter) MigrateBinary(path any, dryRun any) *BinaryManager_MigrateBinary_Call {
+	return &BinaryManager_MigrateBinary_Call{Call: _e.mock.On("MigrateBinary", path, dryRun)}
 }
 
-func (_c *BinaryManager_MigrateBinary_Call) Run(run func(path string)) *BinaryManager_MigrateBinary_Call {
+func (_c *BinaryManager_MigrateBinary_Call) Run(run func(path string, dryRun bool)) *BinaryManager_MigrateBinary_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 string
 		if args[0] != nil {
 			arg0 = args[0].(string)
 		}
+		var arg1 bool
+		if args[1] != nil {
+			arg1 = args[1].(bool)
+		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -574,7 +580,7 @@ func (_c *BinaryManager_MigrateBinary_Call) Return(binary model.Binary, err erro
 	return _c
 }
 
-func (_c *BinaryManager_MigrateBinary_Call) RunAndReturn(run func(path string) (model.Binary, error)) *BinaryManager_MigrateBinary_Call {
+func (_c *BinaryManager_MigrateBinary_Call) RunAndReturn(run func(path string, dryRun bool) (model.Binary, error)) *BinaryManager_MigrateBinary_Call {
 	_c.Call.Return(run)
 	return _c
 }
