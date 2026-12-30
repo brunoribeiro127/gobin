@@ -144,6 +144,7 @@ The Go binary path only has links to them, so several versions of a binary can b
 - `rebuild` builds the installed version again, for example after updating Go. Binaries built from local source code are skipped.
 - `uninstall` only removes the link of a managed binary. To delete its file, use `prune`.
 - `prune` keeps pinned binaries, including the ones linked from other Go binary paths. Paths used only by versions before v0.4.0 are not known until gobin creates a link in them again. In scripts, `prune --all` needs `--yes`.
+- On Windows, the `.exe` of binary names is optional: `gobin upgrade dlv` and `gobin upgrade dlv.exe` do the same.
 - A binary name belongs to a single package. To install another package with the same name, use `gobin install <package> --name <name>`.
 
 ### Diagnosing Issues

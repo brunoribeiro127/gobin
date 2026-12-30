@@ -830,13 +830,16 @@ func newVersionCmd(gobin *gobin.Gobin) *cobra.Command {
 	return cmd
 }
 
-// parseBinaries parses binary arguments.
+// parseBinaries parses binary arguments. On Windows, the extension is optional.
 func parseBinaries(args []string) ([]model.Binary, error) {
 	bins := make([]model.Binary, len(args))
 	for i, arg := range args {
 		bins[i] = model.NewBinaryFromString(arg)
 		if !bins[i].IsValid() {
 			return nil, fmt.Errorf("invalid binary argument: %s", arg)
+		}
+		if runtime.GOOS == system.OSWindows {
+			bins[i].Extension = ".exe"
 		}
 	}
 
