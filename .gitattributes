@@ -1,0 +1,2 @@
+# The formatters expect LF, also on Windows.
+* text=auto eol=lf

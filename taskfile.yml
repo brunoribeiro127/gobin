@@ -4,94 +4,108 @@ version: 3
 silent: true
 
 vars:
-  PACKAGES:
-    sh: |
-      go list github.com/brunoribeiro127/gobin/... \
-        | {{if eq "windows" OS}}findstr /V{{else}}grep -v{{end}} mocks
-  INTERNAL_PACKAGES:
-    sh: |
-      go list github.com/brunoribeiro127/gobin/internal... \
-        | {{if eq "windows" OS}}findstr /V{{else}}grep -v{{end}} mocks
+  GO_TOOL: go tool -modfile=tools/go.mod
+  MAIN: ./cmd/gobin
+  BUILD_FLAGS: -trimpath -ldflags="-s -w"
+  LIST_WITHOUT_MOCKS: go list -f '{{`{{if ne .Name "mocks"}}{{.ImportPath}}{{end}}`}}'
+
+env:
+  CGO_ENABLED: "0"
 
 tasks:
-  build:
-    cmds:
-      - cmd: CGO_ENABLED=0 go build -v -trimpath -ldflags="-s -w" -o ./bin/gobin github.com/brunoribeiro127/gobin/cmd/gobin
-        platforms: [darwin, linux]
-      - cmd: CGO_ENABLED=0 go build -v -trimpath -ldflags="-s -w" -o ./bin/gobin.exe github.com/brunoribeiro127/gobin/cmd/gobin
-        platforms: [windows]
+  default:
+    desc: List the tasks
+    cmd: task --list
 
   check:
-    deps:
-      - fmt
-      - vet
-      - lint
-      - build
-      - test
-      - test-e2e
-      - vulncheck
+    desc: Run every quality gate, stopping at the first failure
+    cmds:
+      - task: typos
+      - task: tidy-check
+      - task: mocks-check
+      - task: fmt-check
+      - task: lint
+      - task: build
+      - task: test
+      - task: vulncheck
+      - task: licenses
+
+  build:
+    desc: Build gobin into ./bin
+    cmd: go build {{.BUILD_FLAGS}} -o ./bin/gobin{{exeExt}} {{.MAIN}}
 
   clean:
-    cmds:
-      - cmd: rm -rf ./bin ./coverage ./dist
-        platforms: [darwin, linux]
-      - cmd: |
-          powershell -Command "
-            if (Test-Path .\bin) { Remove-Item -Recurse -Force .\bin }
-            if (Test-Path .\coverage) { Remove-Item -Recurse -Force .\coverage }
-            if (Test-Path .\dist) { Remove-Item -Recurse -Force .\dist }
-          "
-        platforms: [windows]
+    desc: Remove the build output
+    cmd: rm -rf ./bin ./coverage ./dist
 
   coverage:
+    desc: Run all tests and write the coverage reports into ./coverage
+    env:
+      CGO_ENABLED: "1"
+      GOCOVERDIR: "{{.ROOT_DIR}}/coverage/e2e"
     cmds:
-      - cmd: open ./coverage/coverage.html
-        platforms: [darwin]
-      - cmd: xdg-open ./coverage/coverage.html
-        platforms: [linux]
-      - cmd: powershell -Command "Invoke-Item .\coverage\coverage.html"
-        platforms: [windows]
+      - rm -rf ./coverage
+      - mkdir -p ./coverage/e2e
+      - go test -race -coverprofile=coverage/unit.txt $({{.LIST_WITHOUT_MOCKS}} ./internal/...)
+      - go test -race -count=1 ./test/e2e/...
+      - go tool covdata textfmt -i=coverage/e2e -o=coverage/e2e.txt
+      - go tool cover -html=coverage/unit.txt -o=coverage/unit.html
+      - go tool cover -html=coverage/e2e.txt -o=coverage/e2e.html
 
   fmt:
-    cmd: go fmt ./...
+    desc: Format the code
+    cmd: "{{.GO_TOOL}} golangci-lint fmt"
+
+  fmt-check:
+    desc: Fail if the code is not formatted
+    cmd: "{{.GO_TOOL}} golangci-lint fmt --diff"
 
   install:
-    cmd: CGO_ENABLED=0 go install -trimpath -ldflags="-s -w" github.com/brunoribeiro127/gobin/cmd/gobin
+    desc: Install gobin from this checkout
+    cmd: go install {{.BUILD_FLAGS}} {{.MAIN}}
 
-  install-dev-tools:
-    cmds:
-      - go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
-      - go install github.com/vektra/mockery/v3@v3.9.2
-      - go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+  licenses:
+    desc: Fail if a dependency has a license that is not allowed
+    cmd: "{{.GO_TOOL}} go-licenses check {{.MAIN}} --allowed_licenses=Apache-2.0,BSD-2-Clause,BSD-3-Clause,MIT"
 
   lint:
-    cmd: golangci-lint run
+    desc: Check the code and the workflows
+    cmds:
+      - "{{.GO_TOOL}} golangci-lint run"
+      - "{{.GO_TOOL}} actionlint"
 
-  mockery:
-    cmd: mockery
+  mocks:
+    desc: Generate the mocks
+    cmd: "{{.GO_TOOL}} mockery --log-level=warn"
 
-  run:
-    cmd: go run cmd/gobin/main.go {{.CLI_ARGS}}
+  mocks-check:
+    desc: Fail if the mocks change when they are generated again
+    cmds:
+      - task: mocks
+      - git diff --exit-code -- "internal/**/mocks/*.go"
 
   test:
-    cmds:
-      - cmd: mkdir -p coverage
-        platforms: [darwin, linux]
-      - cmd: powershell -Command "New-Item -ItemType Directory -Path .\coverage -Force"
-        platforms: [windows]
-      - go clean -testcache
-      - go test -coverprofile=coverage/coverage.txt -covermode count {{ catLines .INTERNAL_PACKAGES }}
-      - go tool cover -func coverage/coverage.txt
-      - go tool cover -html coverage/coverage.txt -o coverage/coverage.html
-
-  test-e2e:
-    cmd: go test -count=1 ./test/e2e/...
+    desc: Run all tests, in random order and looking for data races
+    env:
+      CGO_ENABLED: "1"
+    cmd: go test -race -shuffle=on $({{.LIST_WITHOUT_MOCKS}} ./...)
 
   tidy:
-    cmd: go mod tidy
+    desc: Update go.mod and go.sum
+    cmds:
+      - go mod tidy
+      - cd tools && go mod tidy
 
-  vet:
-    cmd: go vet {{catLines .PACKAGES }}
+  tidy-check:
+    desc: Fail if go.mod or go.sum need changes
+    cmds:
+      - go mod tidy -diff
+      - cd tools && go mod tidy -diff
+
+  typos:
+    desc: Check the spelling
+    cmd: typos
 
   vulncheck:
-    cmd: govulncheck ./...
+    desc: Fail if the code uses a dependency with a known vulnerability
+    cmd: "{{.GO_TOOL}} govulncheck ./..."
