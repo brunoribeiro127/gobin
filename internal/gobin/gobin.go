@@ -28,8 +28,11 @@ const (
 	linkConflictRemedy = "To install several versions, give each its own link: --kind major or --kind minor"
 
 	// doctorTemplate is the template for the doctor command.
-	doctorTemplate = `{{- range .DiagsWithIssues -}}
+	doctorTemplate = `{{- range .Diags -}}
 🛠️  {{ .Name }}
+    {{- if .BrokenLink }}
+    ❗ broken link: {{ .BrokenLink }} does not exist
+    {{- end }}
     {{- if .NotInPath }}
     ❗ not in PATH
     {{- end }}
@@ -69,11 +72,14 @@ const (
         • {{ .ID }} ({{ .URL }})
         {{- end }}
     {{- end }}
+    {{- range .FailedChecks }}
+    ❔ {{ . }}
+    {{- end }}
 {{end -}}
-{{- if gt .WithIssues 0 }}
+{{- if .Diags }}
 {{""}}
 {{- end -}}
-{{ .Total }} binaries checked, {{ .WithIssues }} with issues
+{{ .Total }} binaries checked, {{ .WithIssues }} with issues{{ if .Incomplete }}, {{ .Incomplete }} not fully checked{{ end }}
 `
 
 	// infoTemplate is the template for the info command.
@@ -158,18 +164,34 @@ func (g *Gobin) DiagnoseBinaries(ctx context.Context, parallelism int) error {
 		return err
 	}
 
+	brokenLinks, err := g.fs.ListBrokenLinks(g.workspace.GetGoBinPath())
+	if err != nil {
+		return err
+	}
+
 	var (
 		mutex sync.Mutex
-		diags = make([]model.BinaryDiagnostic, 0, len(bins))
+		diags = make([]model.BinaryDiagnostic, 0, len(bins)+len(brokenLinks))
 		grp   = new(errgroup.Group)
 	)
 
 	grp.SetLimit(parallelism)
 
+	for _, link := range brokenLinks {
+		target, linkErr := g.fs.GetSymlinkTarget(link)
+		if linkErr != nil {
+			return linkErr
+		}
+
+		diags = append(diags, model.BinaryDiagnostic{Name: filepath.Base(link), BrokenLink: target})
+	}
+
 	for _, bin := range bins {
 		grp.Go(func() error {
 			diag, diagErr := g.binaryManager.DiagnoseBinary(ctx, bin)
-			if diagErr != nil {
+			if errors.Is(diagErr, toolchain.ErrNotGoBinary) {
+				return nil
+			} else if diagErr != nil {
 				fmt.Fprintf(g.stdErr, "❌ error diagnosing binary %q\n", filepath.Base(bin))
 				return diagErr
 			}
@@ -178,7 +200,7 @@ func (g *Gobin) DiagnoseBinaries(ctx context.Context, parallelism int) error {
 			diags = append(diags, diag)
 			mutex.Unlock()
 
-			return nil
+			return errors.Join(diag.FailedChecks...)
 		})
 	}
 
@@ -636,25 +658,36 @@ func checkLinkConflicts(packages []model.Package, kind model.Kind) error {
 // printBinaryDiagnostics prints the binary diagnostics to the standard output
 // (or another defined [io.Writer]).
 func (g *Gobin) printBinaryDiagnostics(diags []model.BinaryDiagnostic) error {
-	var diagWithIssues = make([]model.BinaryDiagnostic, 0, len(diags))
+	var withIssues, incomplete int
+	reported := make([]model.BinaryDiagnostic, 0, len(diags))
 	for _, d := range diags {
 		if d.HasIssues() {
-			diagWithIssues = append(diagWithIssues, d)
+			withIssues++
+		}
+
+		if len(d.FailedChecks) > 0 {
+			incomplete++
+		}
+
+		if d.HasIssues() || len(d.FailedChecks) > 0 {
+			reported = append(reported, d)
 		}
 	}
 
-	sort.Slice(diagWithIssues, func(i, j int) bool {
-		return diagWithIssues[i].Name < diagWithIssues[j].Name
+	sort.Slice(reported, func(i, j int) bool {
+		return reported[i].Name < reported[j].Name
 	})
 
 	data := struct {
-		Total           int
-		WithIssues      int
-		DiagsWithIssues []model.BinaryDiagnostic
+		Total      int
+		WithIssues int
+		Incomplete int
+		Diags      []model.BinaryDiagnostic
 	}{
-		Total:           len(diags),
-		WithIssues:      len(diagWithIssues),
-		DiagsWithIssues: diagWithIssues,
+		Total:      len(diags),
+		WithIssues: withIssues,
+		Incomplete: incomplete,
+		Diags:      reported,
 	}
 
 	tmplParsed := template.Must(template.New("doctor").Parse(doctorTemplate))

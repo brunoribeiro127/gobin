@@ -4,6 +4,7 @@ import (
 	"context"
 	"debug/buildinfo"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -122,8 +123,8 @@ func NewGoBinaryManager(
 
 // DiagnoseBinary diagnoses a binary leveraging the toolchain. It returns the
 // diagnostic results, or an error if the binary cannot be diagnosed (e.g. the
-// binary is not a Go binary, the build info cannot be read, or the binary was
-// built without Go modules). It also checks for vulnerabilities in the binary.
+// binary is not a Go binary or the build info cannot be read). If only some
+// checks fail, such as the ones that need the network, the results include them.
 func (m *GoBinaryManager) DiagnoseBinary(
 	ctx context.Context,
 	path string,
@@ -165,7 +166,9 @@ func (m *GoBinaryManager) DiagnoseBinary(
 			ctx, model.NewModule(buildInfo.Main.Path, model.NewVersion(buildInfo.Main.Version)),
 		)
 		if modErr != nil {
-			return model.BinaryDiagnostic{}, modErr
+			diagnostic.FailedChecks = append(
+				diagnostic.FailedChecks, fmt.Errorf("could not check retractions and deprecations: %w", modErr),
+			)
 		}
 
 		diagnostic.Retracted = modInfo.Retracted
@@ -174,10 +177,12 @@ func (m *GoBinaryManager) DiagnoseBinary(
 
 	diagnostic.Vulnerabilities, err = m.toolchain.VulnCheck(ctx, path)
 	if err != nil {
-		return model.BinaryDiagnostic{}, err
+		diagnostic.FailedChecks = append(
+			diagnostic.FailedChecks, fmt.Errorf("could not check vulnerabilities: %w", err),
+		)
 	}
 
-	return diagnostic, nil
+	return diagnostic, ctx.Err()
 }
 
 // GetAllBinaryInfos gets all binary infos in the Go binary directory or managed

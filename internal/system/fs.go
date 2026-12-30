@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 )
 
 // goBinDirPerm is the permission of the Go binary directory, if it is created.
@@ -26,6 +25,8 @@ type FileSystem interface {
 	IsInDir(path, dir string) (bool, error)
 	// ListBinaries lists the binaries in a directory.
 	ListBinaries(path string) ([]string, error)
+	// ListBrokenLinks lists the symlinks in a directory with a missing target.
+	ListBrokenLinks(path string) ([]string, error)
 	// LocateBinaryInPath locates a binary in the PATH environment variable.
 	LocateBinaryInPath(name string) []string
 	// Move moves a file or directory.
@@ -124,14 +125,41 @@ func (fs *fileSystem) ListBinaries(path string) ([]string, error) {
 	return binaries, nil
 }
 
+// ListBrokenLinks lists the symlinks in a directory with a missing target. It
+// returns an error if the directory cannot be read.
+func (fs *fileSystem) ListBrokenLinks(path string) ([]string, error) {
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return nil, err
+	}
+
+	var links []string
+	for _, entry := range entries {
+		fullPath := filepath.Join(path, entry.Name())
+		if _, statErr := os.Stat(fullPath); errors.Is(statErr, os.ErrNotExist) {
+			links = append(links, fullPath)
+		}
+	}
+
+	return links, nil
+}
+
 // LocateBinaryInPath locates a binary in the PATH environment variable. It
 // returns a list of full paths to the binary, or an empty list if the binary is
-// not found.
+// not found. A directory that is repeated, or linked from another one, counts
+// only once.
 func (fs *fileSystem) LocateBinaryInPath(name string) []string {
 	locations := []string{}
+	seen := map[string]bool{}
 
 	path, _ := os.LookupEnv("PATH")
-	for dir := range strings.SplitSeq(path, string(filepath.ListSeparator)) {
+	for _, dir := range filepath.SplitList(path) {
+		realDir, err := filepath.EvalSymlinks(filepath.Clean(dir))
+		if err != nil || seen[realDir] {
+			continue
+		}
+		seen[realDir] = true
+
 		fullPath := filepath.Join(dir, name)
 		if fs.isBinary(fullPath) {
 			locations = append(locations, fullPath)

@@ -20,6 +20,9 @@ var (
 	// module support.
 	ErrBinaryBuiltWithoutGoModules = errors.New("binary built without go modules")
 
+	// ErrNotGoBinary indicates the file is not a Go binary.
+	ErrNotGoBinary = errors.New("not a Go binary")
+
 	// ErrBinaryNotFound indicates the binary was not found.
 	ErrBinaryNotFound = errors.New("binary not found")
 
@@ -93,6 +96,12 @@ func (t *GoToolchain) GetBuildInfo(path string) (*buildinfo.BuildInfo, error) {
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, ErrBinaryNotFound
+		}
+
+		// Only errors from the file system are about something else.
+		if _, ok := errors.AsType[*os.PathError](err); !ok {
+			logger.Warn("not a Go binary", "err", err)
+			return nil, ErrNotGoBinary
 		}
 
 		logger.Error("error reading binary build info", "err", err)

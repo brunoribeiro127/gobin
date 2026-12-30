@@ -181,6 +181,8 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 		parallelism             int
 		mockListBinaries        []string
 		mockListBinariesErr     error
+		callListBrokenLinks     bool
+		mockListBrokenLinksErr  error
 		mockDiagnoseBinaryCalls []mockDiagnoseBinaryCall
 		expectedErr             error
 		expectedStdOut          string
@@ -194,6 +196,7 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 				filepath.Join(goBinPath, "mockproj2"),
 				filepath.Join(goBinPath, "mockproj3"),
 			},
+			callListBrokenLinks: true,
 			mockDiagnoseBinaryCalls: []mockDiagnoseBinaryCall{
 				{bin: filepath.Join(goBinPath, "mockproj1"), info: mockproj1Diagnostic},
 				{bin: filepath.Join(goBinPath, "mockproj2"), info: mockproj2Diagnostic},
@@ -237,6 +240,7 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 				filepath.Join(goBinPath, "mockproj2"),
 				filepath.Join(goBinPath, "mockproj3"),
 			},
+			callListBrokenLinks: true,
 			mockDiagnoseBinaryCalls: []mockDiagnoseBinaryCall{
 				{bin: filepath.Join(goBinPath, "mockproj1"), info: mockproj1Diagnostic},
 				{bin: filepath.Join(goBinPath, "mockproj2"), info: mockproj2Diagnostic},
@@ -280,6 +284,7 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 				filepath.Join(goBinPath, "mockproj2"),
 				filepath.Join(goBinPath, "mockproj3"),
 			},
+			callListBrokenLinks: true,
 			mockDiagnoseBinaryCalls: []mockDiagnoseBinaryCall{
 				{bin: filepath.Join(goBinPath, "mockproj1"), info: mockproj1Diagnostic},
 				{bin: filepath.Join(goBinPath, "mockproj2"), err: errors.New("unexpected error")},
@@ -314,6 +319,7 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 				filepath.Join(goBinPath, "mockproj2"),
 				filepath.Join(goBinPath, "mockproj3"),
 			},
+			callListBrokenLinks: true,
 			mockDiagnoseBinaryCalls: []mockDiagnoseBinaryCall{
 				{bin: filepath.Join(goBinPath, "mockproj1"), info: model.BinaryDiagnostic{}},
 				{bin: filepath.Join(goBinPath, "mockproj2"), info: model.BinaryDiagnostic{}},
@@ -326,6 +332,12 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 			mockListBinariesErr: os.ErrNotExist,
 			expectedErr:         os.ErrNotExist,
 		},
+		"error-list-broken-links": {
+			stdOut:                 &bytes.Buffer{},
+			callListBrokenLinks:    true,
+			mockListBrokenLinksErr: os.ErrPermission,
+			expectedErr:            os.ErrPermission,
+		},
 		"error-write-error": {
 			stdOut:      &errorWriter{},
 			parallelism: 1,
@@ -333,6 +345,7 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 				filepath.Join(goBinPath, "mockproj1"),
 				filepath.Join(goBinPath, "mockproj2"),
 			},
+			callListBrokenLinks: true,
 			mockDiagnoseBinaryCalls: []mockDiagnoseBinaryCall{
 				{bin: filepath.Join(goBinPath, "mockproj1"), info: mockproj1Diagnostic},
 				{bin: filepath.Join(goBinPath, "mockproj2"), info: mockproj2Diagnostic},
@@ -352,6 +365,10 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 			fs.EXPECT().ListBinaries(goBinPath).
 				Return(tc.mockListBinaries, tc.mockListBinariesErr).
 				Once()
+
+			if tc.callListBrokenLinks {
+				fs.EXPECT().ListBrokenLinks(goBinPath).Return(nil, tc.mockListBrokenLinksErr).Once()
+			}
 
 			for _, call := range tc.mockDiagnoseBinaryCalls {
 				binaryManager.EXPECT().DiagnoseBinary(t.Context(), call.bin).

@@ -70,6 +70,10 @@ func TestGobin(t *testing.T) {
 		"upgrade incompatible versions":                     testUpgradeIncompatible,
 		"upgrade gopkg.in modules":                          testUpgradeGopkgIn,
 		"upgrade a name that ends in a version":             testUpgradeVersionName,
+		"doctor ignores repeated path entries":              testDoctorRepeatedPath,
+		"doctor skips other files":                          testDoctorOtherFiles,
+		"doctor reports broken links":                       testDoctorBrokenLink,
+		"doctor shows results when a check fails":           testDoctorFailedCheck,
 		"go settings from go env -w are used":               testGoEnvFile,
 		"go path with several entries uses the first":       testGoPathList,
 		"project in the working directory is ignored":       testProjectDirectory,
@@ -673,6 +677,51 @@ func testUpgradeVersionName(t *testing.T, e *environment) {
 
 	e.mustRun(t, "upgrade", "--all")
 	assert.Equal(t, map[string]string{"tool-v2": "tool-v2@v1.1.0", "tool-v2-v1": "tool-v2@v1.1.0"}, e.links(t))
+}
+
+func testDoctorRepeatedPath(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage)
+
+	link := filepath.Join(t.TempDir(), "link")
+	require.NoError(t, os.Symlink(e.goBin, link))
+	e.path = append(e.path, e.goBin, e.goBin+string(filepath.Separator), link)
+
+	assert.Equal(t, "1 binaries checked, 0 with issues\n", e.mustRun(t, "doctor").stdout)
+}
+
+func testDoctorOtherFiles(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage)
+	require.NoError(t, os.WriteFile(filepath.Join(e.goBin, "script"), []byte("#!/bin/sh\n"), 0o700))
+
+	res := e.mustRun(t, "doctor")
+	assert.Equal(t, "1 binaries checked, 0 with issues\n", res.stdout)
+	assert.Empty(t, res.stderr)
+}
+
+func testDoctorBrokenLink(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage, otherPackage)
+	target := filepath.Join(e.managedDir(), exe("tool@v1.1.0"))
+	require.NoError(t, os.Remove(target))
+
+	report := e.mustRun(t, "doctor").stdout
+	assert.Contains(t, report, "broken link: "+target+" does not exist")
+	assert.Contains(t, report, "2 binaries checked, 1 with issues")
+}
+
+func testDoctorFailedCheck(t *testing.T, e *environment) {
+	installLocal(t, e, "example.com/local")
+	e.mustRun(t, "install", toolPackage+"@v1.0.0")
+
+	res := e.withVars("GOVULNDB=http://127.0.0.1:1").run(t, "doctor")
+	assert.NotZero(t, res.exitCode)
+	assert.Contains(t, res.stdout, "not managed by gobin")
+	assert.Contains(t, res.stdout, "could not check vulnerabilities: ")
+	assert.Contains(t, res.stdout, "2 binaries checked, 1 with issues, 2 not fully checked")
+
+	res = e.withVars("GOPROXY=off", "GOMODCACHE="+t.TempDir()).run(t, "doctor")
+	assert.NotZero(t, res.exitCode)
+	assert.Contains(t, res.stdout, "could not check retractions and deprecations: ")
+	assert.Contains(t, res.stdout, vulnerabilityID)
 }
 
 func testDoctorWithdrawnModule(t *testing.T, e *environment) {

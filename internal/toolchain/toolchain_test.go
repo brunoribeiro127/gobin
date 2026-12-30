@@ -50,8 +50,13 @@ func TestGoToolchain_GetBuildInfo(t *testing.T) {
 		},
 		"error-reading-build-info": {
 			path:            "/home/user/go/bin/mockproj",
-			mockReadFileErr: errors.New("unexpected error"),
-			expectedErr:     errors.New("unexpected error"),
+			mockReadFileErr: &os.PathError{Op: "open", Path: "mockproj", Err: os.ErrPermission},
+			expectedErr:     &os.PathError{Op: "open", Path: "mockproj", Err: os.ErrPermission},
+		},
+		"error-not-go-binary": {
+			path:            "/home/user/go/bin/mockproj",
+			mockReadFileErr: errors.New("unrecognized file format"),
+			expectedErr:     toolchain.ErrNotGoBinary,
 		},
 		"error-binary-built-without-go-modules": {
 			path:         "/home/user/go/bin/mockproj",

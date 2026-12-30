@@ -366,6 +366,68 @@ func (_c *FileSystem_ListBinaries_Call) RunAndReturn(run func(path string) ([]st
 	return _c
 }
 
+// ListBrokenLinks provides a mock function for the type FileSystem
+func (_mock *FileSystem) ListBrokenLinks(path string) ([]string, error) {
+	ret := _mock.Called(path)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListBrokenLinks")
+	}
+
+	var r0 []string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string) ([]string, error)); ok {
+		return returnFunc(path)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string) []string); ok {
+		r0 = returnFunc(path)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
+		r1 = returnFunc(path)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// FileSystem_ListBrokenLinks_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListBrokenLinks'
+type FileSystem_ListBrokenLinks_Call struct {
+	*mock.Call
+}
+
+// ListBrokenLinks is a helper method to define mock.On call
+//   - path string
+func (_e *FileSystem_Expecter) ListBrokenLinks(path any) *FileSystem_ListBrokenLinks_Call {
+	return &FileSystem_ListBrokenLinks_Call{Call: _e.mock.On("ListBrokenLinks", path)}
+}
+
+func (_c *FileSystem_ListBrokenLinks_Call) Run(run func(path string)) *FileSystem_ListBrokenLinks_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *FileSystem_ListBrokenLinks_Call) Return(strings []string, err error) *FileSystem_ListBrokenLinks_Call {
+	_c.Call.Return(strings, err)
+	return _c
+}
+
+func (_c *FileSystem_ListBrokenLinks_Call) RunAndReturn(run func(path string) ([]string, error)) *FileSystem_ListBrokenLinks_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // LocateBinaryInPath provides a mock function for the type FileSystem
 func (_mock *FileSystem) LocateBinaryInPath(name string) []string {
 	ret := _mock.Called(name)

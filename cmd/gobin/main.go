@@ -192,6 +192,7 @@ func newDoctorCmd(gobin *gobin.Gobin) *cobra.Command {
 		Long: `Diagnose common issues with installed Go binaries.
 
 Checks for:
+  • Broken links
   • Binaries not in PATH
   • Duplicate binaries in PATH
   • Binaries not managed by gobin

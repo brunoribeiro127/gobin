@@ -4,6 +4,7 @@ import (
 	"context"
 	"debug/buildinfo"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -109,23 +110,27 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 			expected:          model.BinaryDiagnostic{Name: exe("proj"), NotBuiltWithGoModules: true},
 			expectedHasIssues: true,
 		},
+		"success-failed-checks": {
+			prepare: func(f *fixture) {
+				f.addUnmanaged("proj", projPackage, "v1.0.0")
+				f.fs.locations = paths[:1]
+				f.toolchain.moduleErr, f.toolchain.vulnErr = errToolchain, errToolchain
+			},
+			expected: model.BinaryDiagnostic{
+				Name:         exe("proj"),
+				IsNotManaged: true,
+				GoVersion:    versions{"go1.27.0", "go1.27.0"},
+				Platform:     versions{"linux/amd64", "linux/amd64"},
+				FailedChecks: []error{
+					fmt.Errorf("could not check retractions and deprecations: %w", errToolchain),
+					fmt.Errorf("could not check vulnerabilities: %w", errToolchain),
+				},
+			},
+			expectedHasIssues: true,
+		},
 		"error-not-found": {
 			prepare:     func(*fixture) {},
 			expectedErr: toolchain.ErrBinaryNotFound,
-		},
-		"error-module-file": {
-			prepare: func(f *fixture) {
-				f.addUnmanaged("proj", projPackage, "v1.0.0")
-				f.toolchain.moduleErr = errToolchain
-			},
-			expectedErr: errToolchain,
-		},
-		"error-vulnerabilities": {
-			prepare: func(f *fixture) {
-				f.addUnmanaged("proj", projPackage, "v1.0.0")
-				f.toolchain.vulnErr = errToolchain
-			},
-			expectedErr: errToolchain,
 		},
 	}
 
