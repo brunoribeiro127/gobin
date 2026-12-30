@@ -76,3 +76,43 @@ changelog:
 
 checksum:
   name_template: checksums.txt
+
+homebrew_casks:
+  - repository:
+      owner: brunoribeiro127
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    homepage: https://github.com/brunoribeiro127/gobin
+    description: Manage the binaries installed with go install
+    manpages:
+      - man/gobin-completion-bash.1
+      - man/gobin-completion-fish.1
+      - man/gobin-completion-powershell.1
+      - man/gobin-completion-zsh.1
+      - man/gobin-completion.1
+      - man/gobin-doctor.1
+      - man/gobin-info.1
+      - man/gobin-install.1
+      - man/gobin-list.1
+      - man/gobin-man.1
+      - man/gobin-migrate.1
+      - man/gobin-outdated.1
+      - man/gobin-pin.1
+      - man/gobin-prune.1
+      - man/gobin-rebuild.1
+      - man/gobin-repo.1
+      - man/gobin-uninstall.1
+      - man/gobin-upgrade.1
+      - man/gobin-version.1
+      - man/gobin.1
+    completions:
+      bash: completions/gobin.bash
+      zsh: completions/gobin.zsh
+      fish: completions/gobin.fish
+    # The binaries are not notarized by Apple, so macOS would refuse to run them.
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/gobin"]
+          end

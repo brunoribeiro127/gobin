@@ -26,6 +26,14 @@
 
 ## Installation
 
+### Via Homebrew
+
+```sh
+brew install brunoribeiro127/tap/gobin
+```
+
+It includes the man pages and shell completions.
+
 ### Via Go Module System
 
 ```sh
