@@ -17,7 +17,6 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/cobra/doc"
 
-	"github.com/brunoribeiro127/gobin/internal"
 	"github.com/brunoribeiro127/gobin/internal/gobin"
 	"github.com/brunoribeiro127/gobin/internal/manager"
 	"github.com/brunoribeiro127/gobin/internal/model"
@@ -163,7 +162,7 @@ func newRootCmd(
 		PersistentPreRunE: func(_ *cobra.Command, _ []string) error {
 			logger := slog.New(slog.DiscardHandler)
 			if verbose {
-				logger = internal.NewLoggerWithLevel(slog.LevelInfo)
+				logger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{AddSource: true}))
 			}
 
 			slog.SetDefault(logger)
