@@ -92,7 +92,7 @@ func TestNewBinaryFromString(t *testing.T) {
 	}
 }
 
-func TestBinary_GetTargetBinName(t *testing.T) {
+func TestBinary_TargetBinName(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct {
@@ -136,7 +136,7 @@ func TestBinary_GetTargetBinName(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			result := tc.bin.GetTargetBinName(tc.kind)
+			result := tc.bin.TargetBinName(tc.kind)
 			assert.Equal(t, tc.expected, result)
 		})
 	}

@@ -21,7 +21,7 @@ import (
 	"github.com/brunoribeiro127/gobin/internal/toolchain"
 )
 
-func TestGoToolchain_GetBuildInfo(t *testing.T) {
+func TestGoToolchain_BuildInfo(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct {
@@ -77,14 +77,14 @@ func TestGoToolchain_GetBuildInfo(t *testing.T) {
 				Once()
 
 			toolchain := toolchain.NewGoToolchain(info, nil, nil)
-			buildInfo, err := toolchain.GetBuildInfo(tc.path)
+			buildInfo, err := toolchain.BuildInfo(tc.path)
 			assert.Equal(t, tc.expectedBuildInfo, buildInfo)
 			assert.Equal(t, tc.expectedErr, err)
 		})
 	}
 }
 
-func TestGoToolchain_GetLatestModuleVersion(t *testing.T) {
+func TestGoToolchain_LatestModuleVersion(t *testing.T) {
 	t.Parallel()
 
 	makeExecCmdOutput := func(t *testing.T, modFile string, version string) []byte {
@@ -184,7 +184,7 @@ func TestGoToolchain_GetLatestModuleVersion(t *testing.T) {
 				Once()
 
 			toolchain := toolchain.NewGoToolchain(nil, exec, nil)
-			module, err := toolchain.GetLatestModuleVersion(t.Context(), tc.module)
+			module, err := toolchain.LatestModuleVersion(t.Context(), tc.module)
 			assert.Equal(t, tc.expectedModule, module)
 			if tc.expectedErr != nil {
 				assert.EqualError(t, err, tc.expectedErr.Error())
@@ -195,7 +195,7 @@ func TestGoToolchain_GetLatestModuleVersion(t *testing.T) {
 	}
 }
 
-func TestGoToolchain_GetModuleInfo(t *testing.T) {
+func TestGoToolchain_ModuleInfo(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct {
@@ -250,7 +250,7 @@ func TestGoToolchain_GetModuleInfo(t *testing.T) {
 				Once()
 
 			toolchain := toolchain.NewGoToolchain(nil, execCmd, nil)
-			info, err := toolchain.GetModuleInfo(
+			info, err := toolchain.ModuleInfo(
 				t.Context(), model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
 			)
 			assert.Equal(t, tc.expectedModuleInfo, info)

@@ -75,7 +75,7 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 	t.Parallel()
 
 	workspace := newWorkspace(t)
-	goBinPath := workspace.GetGoBinPath()
+	goBinPath := workspace.GoBinPath()
 
 	allIssues := model.BinaryDiagnostic{
 		Name:             "tool1",
@@ -293,7 +293,7 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 					Once()
 			}
 			if tc.callGetSymlinkTarget {
-				fs.EXPECT().GetSymlinkTarget(tc.mockListBrokenLinks[0]).
+				fs.EXPECT().SymlinkTarget(tc.mockListBrokenLinks[0]).
 					Return("/target", tc.mockGetSymlinkTargetErr).
 					Once()
 			}
@@ -504,7 +504,7 @@ func TestGobin_ListBinaries(t *testing.T) {
 			t.Parallel()
 
 			binaryManager := managermocks.NewBinaryManager(t)
-			binaryManager.EXPECT().GetAllBinaryInfos(tc.managed).
+			binaryManager.EXPECT().AllBinaryInfos(tc.managed).
 				Return(tc.mockGetAllBinaryInfos, tc.mockGetAllBinaryInfosErr).
 				Once()
 
@@ -626,17 +626,17 @@ func TestGobin_ListOutdatedBinaries(t *testing.T) {
 			var infos []model.BinaryInfo
 			for _, info := range tc.mockUpgradeInfos {
 				infos = append(infos, info.BinaryInfo)
-				binaryManager.EXPECT().GetBinaryUpgradeInfo(t.Context(), info.BinaryInfo, true).
+				binaryManager.EXPECT().BinaryUpgradeInfo(t.Context(), info.BinaryInfo, true).
 					Return(info, nil).
 					Once()
 			}
 			if tc.callOther {
 				infos = append(infos, other)
-				binaryManager.EXPECT().GetBinaryUpgradeInfo(t.Context(), other, true).
+				binaryManager.EXPECT().BinaryUpgradeInfo(t.Context(), other, true).
 					Return(model.BinaryUpgradeInfo{}, tc.mockOtherErr).
 					Once()
 			}
-			binaryManager.EXPECT().GetAllBinaryInfos(false).
+			binaryManager.EXPECT().AllBinaryInfos(false).
 				Return(infos, tc.mockGetAllBinaryInfosErr).
 				Once()
 
@@ -652,7 +652,7 @@ func TestGobin_MigrateBinaries(t *testing.T) {
 	t.Parallel()
 
 	workspace := newWorkspace(t)
-	goBinPath := workspace.GetGoBinPath()
+	goBinPath := workspace.GoBinPath()
 	migrateErrs := map[string]error{"tool1": manager.ErrBinaryAlreadyManaged, "tool2": errUnexpected, "tool3": nil}
 
 	cases := map[string]struct {
@@ -747,7 +747,7 @@ func TestGobin_PrintBinaryInfo(t *testing.T) {
 	t.Parallel()
 
 	workspace := newWorkspace(t)
-	path := filepath.Join(workspace.GetGoBinPath(), "tool")
+	path := filepath.Join(workspace.GoBinPath(), "tool")
 
 	managed := newBinaryInfo("tool", "example.com/org/tool", "v0.1.0")
 	managed.FullPath = path
@@ -859,13 +859,13 @@ Env Vars    CGO_ENABLED=1
 			t.Parallel()
 
 			binaryManager := managermocks.NewBinaryManager(t)
-			binaryManager.EXPECT().GetBinaryInfo(path).
+			binaryManager.EXPECT().BinaryInfo(path).
 				Return(tc.mockGetBinaryInfo, tc.mockGetBinaryInfoErr).
 				Once()
 
 			fs := systemmocks.NewFileSystem(t)
 			if tc.callGetFileSize {
-				fs.EXPECT().GetFileSize(path).Return(8_123_456, tc.mockGetFileSizeErr).Once()
+				fs.EXPECT().FileSize(path).Return(8_123_456, tc.mockGetFileSizeErr).Once()
 			}
 
 			var stdOut bytes.Buffer
@@ -899,7 +899,7 @@ func TestGobin_PrintVersion(t *testing.T) {
 			t.Parallel()
 
 			binaryManager := managermocks.NewBinaryManager(t)
-			binaryManager.EXPECT().GetBinaryInfo("/bin/gobin").Return(info, tc.mockGetBinaryInfoErr).Once()
+			binaryManager.EXPECT().BinaryInfo("/bin/gobin").Return(info, tc.mockGetBinaryInfoErr).Once()
 
 			var stdOut bytes.Buffer
 			gobin := gobin.NewGobin(binaryManager, nil, nil, &stdOut, false, false, nil)
@@ -918,7 +918,7 @@ func TestGobin_PruneBinaries(t *testing.T) {
 	t.Parallel()
 
 	workspace := newWorkspace(t)
-	managedPath := func(name string) string { return filepath.Join(workspace.GetInternalBinPath(), name) }
+	managedPath := func(name string) string { return filepath.Join(workspace.InternalBinPath(), name) }
 
 	const (
 		question = "These binaries will be deleted:\n" +
@@ -1040,11 +1040,11 @@ func TestGobin_PruneBinaries(t *testing.T) {
 			binaryManager := managermocks.NewBinaryManager(t)
 
 			if tc.callListBinaries {
-				fs.EXPECT().ListBinaries(workspace.GetInternalBinPath()).Return(allPaths, tc.mockListBinariesErr).Once()
+				fs.EXPECT().ListBinaries(workspace.InternalBinPath()).Return(allPaths, tc.mockListBinariesErr).Once()
 			}
-			fs.EXPECT().GetFileSize(mock.Anything).Return(3_400_000, tc.mockGetFileSizeErr).Maybe()
+			fs.EXPECT().FileSize(mock.Anything).Return(3_400_000, tc.mockGetFileSizeErr).Maybe()
 			for bin, paths := range tc.mockPrunable {
-				binaryManager.EXPECT().GetPrunablePaths(model.NewBinaryFromString(bin)).
+				binaryManager.EXPECT().PrunablePaths(model.NewBinaryFromString(bin)).
 					Return(paths, tc.mockGetPrunableErr).
 					Once()
 			}
@@ -1069,7 +1069,7 @@ func TestGobin_RebuildBinaries(t *testing.T) {
 	t.Parallel()
 
 	workspace := newWorkspace(t)
-	path := filepath.Join(workspace.GetGoBinPath(), "tool")
+	path := filepath.Join(workspace.GoBinPath(), "tool")
 
 	cases := map[string]struct {
 		isTerminal          bool
@@ -1112,7 +1112,7 @@ func TestGobin_RebuildBinaries(t *testing.T) {
 			fs := systemmocks.NewFileSystem(t)
 			binaryManager := managermocks.NewBinaryManager(t)
 
-			fs.EXPECT().ListBinaries(workspace.GetGoBinPath()).
+			fs.EXPECT().ListBinaries(workspace.GoBinPath()).
 				Return([]string{path}, tc.mockListBinariesErr).
 				Once()
 			if tc.callRebuildBinary {
@@ -1181,7 +1181,7 @@ func TestGobin_ShowBinaryRepository(t *testing.T) {
 			resource := systemmocks.NewResource(t)
 			binaryManager := managermocks.NewBinaryManager(t)
 
-			binaryManager.EXPECT().GetBinaryRepository(t.Context(), bin).
+			binaryManager.EXPECT().BinaryRepository(t.Context(), bin).
 				Return(url, tc.mockGetBinaryRepositoryErr).
 				Once()
 			if tc.callOpen {
@@ -1226,7 +1226,7 @@ func TestGobin_UpgradeBinaries(t *testing.T) {
 	t.Parallel()
 
 	workspace := newWorkspace(t)
-	path := filepath.Join(workspace.GetGoBinPath(), "tool")
+	path := filepath.Join(workspace.GoBinPath(), "tool")
 
 	outdated := model.BinaryUpgradeInfo{
 		BinaryInfo:         newBinaryInfo("tool", "example.com/org/tool", "v1.0.0"),
@@ -1288,14 +1288,14 @@ func TestGobin_UpgradeBinaries(t *testing.T) {
 			fs := systemmocks.NewFileSystem(t)
 			binaryManager := managermocks.NewBinaryManager(t)
 
-			fs.EXPECT().ListBinaries(workspace.GetGoBinPath()).
+			fs.EXPECT().ListBinaries(workspace.GoBinPath()).
 				Return([]string{path}, tc.mockListBinariesErr).
 				Once()
 			if tc.callGetBinaryInfo {
-				binaryManager.EXPECT().GetBinaryInfo(path).Return(outdated.BinaryInfo, tc.mockGetInfoErr).Once()
+				binaryManager.EXPECT().BinaryInfo(path).Return(outdated.BinaryInfo, tc.mockGetInfoErr).Once()
 			}
 			if tc.callGetUpgradeInfo {
-				binaryManager.EXPECT().GetBinaryUpgradeInfo(t.Context(), outdated.BinaryInfo, true).
+				binaryManager.EXPECT().BinaryUpgradeInfo(t.Context(), outdated.BinaryInfo, true).
 					Return(tc.mockUpgradeInfo, nil).
 					Once()
 			}

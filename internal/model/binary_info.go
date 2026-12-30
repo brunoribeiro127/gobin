@@ -31,11 +31,11 @@ type BinaryInfo struct {
 	EnvVars        []string `json:"envVars,omitempty"`
 }
 
-// GetPin returns the name that the binary was installed with, and the kind and
+// Pin returns the name that the binary was installed with, and the kind and
 // version it is pinned to. A binary such as "tool-v2" is pinned only if its name
 // without the version is "tool", because it can also be the name of the tool.
-func (b BinaryInfo) GetPin() (string, Kind, Version) {
-	name := NewPackage(b.PackagePath).GetBinaryName()
+func (b BinaryInfo) Pin() (string, Kind, Version) {
+	name := NewPackage(b.PackagePath).BinaryName()
 	if b.IsManaged {
 		name = NewBinaryFromString(filepath.Base(b.InstallPath)).Name
 	}
@@ -71,7 +71,7 @@ func (b BinaryInfo) IsSameTool(other BinaryInfo) bool {
 	prefix, _, _ := module.SplitPathVersion(b.Module.Path)
 	otherPrefix, _, _ := module.SplitPathVersion(other.Module.Path)
 
-	return prefix == otherPrefix && pkg.GetBinaryName() == otherPkg.GetBinaryName()
+	return prefix == otherPrefix && pkg.BinaryName() == otherPkg.BinaryName()
 }
 
 // BinaryUpgradeInfo represents the upgrade information for a binary.
@@ -87,9 +87,9 @@ func (b BinaryUpgradeInfo) VersionChange() string {
 	return fmt.Sprintf("%s → %s", b.Module.Version, b.LatestModule.Version)
 }
 
-// GetUpgradePackage returns the package for a binary upgrade, which has the same
+// UpgradePackage returns the package for a binary upgrade, which has the same
 // path inside the latest module.
-func (b BinaryUpgradeInfo) GetUpgradePackage() Package {
+func (b BinaryUpgradeInfo) UpgradePackage() Package {
 	return NewPackageWithVersion(
 		b.LatestModule.Path+strings.TrimPrefix(b.PackagePath, b.Module.Path),
 		b.LatestModule.Version,

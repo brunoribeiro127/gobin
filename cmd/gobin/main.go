@@ -118,7 +118,7 @@ func run(ctx context.Context) error {
 				toolchain.NewScanExecOutput,
 			),
 			workspace,
-			state.NewStore(workspace.GetStatePath()),
+			state.NewStore(workspace.StatePath()),
 		),
 		fs,
 		system.NewResource(exec, rt),
@@ -310,7 +310,7 @@ func newInfoCmd(
 		Use:               "info [binary]",
 		Short:             "Print information about a binary",
 		Args:              cobra.ExactArgs(1),
-		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
+		ValidArgsFunction: completeBinaries(fs, workspace.GoBinPath()),
 		RunE: func(_ *cobra.Command, args []string) error {
 			bins, err := parseBinaries(args)
 			if err != nil {
@@ -472,7 +472,7 @@ func newMigrateCmd(
   gobin migrate --all                      # Migrate all binaries
   gobin migrate --all --dry-run            # Show what would be migrated`,
 		Args:              cobra.ArbitraryArgs,
-		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
+		ValidArgsFunction: completeBinaries(fs, workspace.GoBinPath()),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			bins, err := parseBinaries(args)
 			if err != nil {
@@ -553,7 +553,7 @@ func newPinCmd(
   gobin pin dlv@v1 --kind major     # Pin latest v1 minor version (dlv-v1)
   gobin pin dlv@v1.25 --kind minor  # Pin latest v1.25 patch version (dlv-v1.25)`,
 		Args:              cobra.MinimumNArgs(1),
-		ValidArgsFunction: completeBinaries(fs, workspace.GetInternalBinPath()),
+		ValidArgsFunction: completeBinaries(fs, workspace.InternalBinPath()),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			bins, err := parseBinaries(args)
 			if err != nil {
@@ -596,7 +596,7 @@ Pinned binaries are kept. With --all, it shows what will be deleted and asks for
   gobin prune --all --yes                # Prune all binaries without asking
   gobin prune --all --dry-run            # Show what would be deleted`,
 		Args:              cobra.ArbitraryArgs,
-		ValidArgsFunction: completeBinaries(fs, workspace.GetInternalBinPath()),
+		ValidArgsFunction: completeBinaries(fs, workspace.InternalBinPath()),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			bins, err := parseBinaries(args)
 			if err != nil {
@@ -652,7 +652,7 @@ even if there is a newer one. Binaries built from local source code are skipped.
   gobin rebuild dlv golangci-lint mockery  # Rebuild multiple binaries
   gobin rebuild --all                      # Rebuild all binaries`,
 		Args:              cobra.ArbitraryArgs,
-		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
+		ValidArgsFunction: completeBinaries(fs, workspace.GoBinPath()),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			parallelism, _ := cmd.Flags().GetInt("parallelism")
 
@@ -693,7 +693,7 @@ falling back to constructing the URL from the module path if not available.`,
 		Example: `  gobin repo dlv         # Print repository URL
   gobin repo dlv --open  # Open repository in browser`,
 		Args:              cobra.ExactArgs(1),
-		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
+		ValidArgsFunction: completeBinaries(fs, workspace.GoBinPath()),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			bins, err := parseBinaries(args)
 			if err != nil {
@@ -726,7 +726,7 @@ func newUninstallCmd(
 		Short:             "Uninstall binaries",
 		Long:              `Uninstall binaries from the Go binary path. The files of managed binaries are kept, until they are pruned.`,
 		Args:              cobra.MinimumNArgs(1),
-		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
+		ValidArgsFunction: completeBinaries(fs, workspace.GoBinPath()),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			bins, err := parseBinaries(args)
 			if err != nil {
@@ -759,7 +759,7 @@ If --major flag is specified, the binary will be upgraded to the latest major ve
   gobin upgrade --all --major              # Include major version upgrades
   gobin upgrade --all --dry-run            # Show what would be upgraded`,
 		Args:              cobra.ArbitraryArgs,
-		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
+		ValidArgsFunction: completeBinaries(fs, workspace.GoBinPath()),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			parallelism, _ := cmd.Flags().GetInt("parallelism")
 

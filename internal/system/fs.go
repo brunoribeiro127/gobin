@@ -38,10 +38,10 @@ type FileSystem interface {
 	ReplaceSymlink(source, target string) error
 	// ResolvePath returns the real path of a file, following all symlinks.
 	ResolvePath(path string) (string, error)
-	// GetFileSize gets the size of a file in bytes, following symlinks.
-	GetFileSize(path string) (int64, error)
-	// GetSymlinkTarget gets the target of a symlink.
-	GetSymlinkTarget(path string) (string, error)
+	// FileSize returns the size of a file in bytes, following symlinks.
+	FileSize(path string) (int64, error)
+	// SymlinkTarget returns the target of a symlink.
+	SymlinkTarget(path string) (string, error)
 }
 
 // fileSystem is the default implementation of the FileSystem interface.
@@ -208,9 +208,9 @@ func (fs *fileSystem) ResolvePath(path string) (string, error) {
 	return filepath.EvalSymlinks(path)
 }
 
-// GetFileSize gets the size of a file in bytes, following symlinks. It returns an
+// FileSize returns the size of a file in bytes, following symlinks. It returns an
 // error if the file does not exist.
-func (fs *fileSystem) GetFileSize(path string) (int64, error) {
+func (fs *fileSystem) FileSize(path string) (int64, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return 0, err
@@ -219,8 +219,8 @@ func (fs *fileSystem) GetFileSize(path string) (int64, error) {
 	return info.Size(), nil
 }
 
-// GetSymlinkTarget gets the target of a symlink.
-func (fs *fileSystem) GetSymlinkTarget(path string) (string, error) {
+// SymlinkTarget returns the target of a symlink.
+func (fs *fileSystem) SymlinkTarget(path string) (string, error) {
 	return os.Readlink(path)
 }
 

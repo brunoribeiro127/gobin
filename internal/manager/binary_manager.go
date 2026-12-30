@@ -35,28 +35,28 @@ type BinaryManager interface {
 		ctx context.Context,
 		path string,
 	) (model.BinaryDiagnostic, error)
-	// GetAllBinaryInfos gets all binary infos.
-	GetAllBinaryInfos(
+	// AllBinaryInfos returns all binary infos.
+	AllBinaryInfos(
 		managed bool,
 	) ([]model.BinaryInfo, error)
-	// GetBinaryInfo gets the binary info for a given path.
-	GetBinaryInfo(
+	// BinaryInfo returns the binary info for a given path.
+	BinaryInfo(
 		path string,
 	) (model.BinaryInfo, error)
-	// GetBinaryRepository gets the repository URL for a given binary.
-	GetBinaryRepository(
+	// BinaryRepository returns the repository URL for a given binary.
+	BinaryRepository(
 		ctx context.Context,
 		bin model.Binary,
 	) (string, error)
-	// GetBinaryUpgradeInfo gets the upgrade information for a given binary.
-	GetBinaryUpgradeInfo(
+	// BinaryUpgradeInfo returns the upgrade information for a given binary.
+	BinaryUpgradeInfo(
 		ctx context.Context,
 		info model.BinaryInfo,
 		checkMajor bool,
 	) (model.BinaryUpgradeInfo, error)
-	// GetPrunablePaths gets the paths of the managed binaries that match the given
+	// PrunablePaths returns the paths of the managed binaries that match the given
 	// one and are not pinned.
-	GetPrunablePaths(
+	PrunablePaths(
 		bin model.Binary,
 	) ([]string, error)
 	// InstallPackage installs a package and returns the installed binary. It
@@ -149,7 +149,7 @@ func (m *GoBinaryManager) DiagnoseBinary(
 		Name: binaryName,
 	}
 
-	buildInfo, err := m.toolchain.GetBuildInfo(path)
+	buildInfo, err := m.toolchain.BuildInfo(path)
 	if err != nil {
 		if errors.Is(err, toolchain.ErrBinaryBuiltWithoutGoModules) {
 			diagnostic.NotBuiltWithGoModules = true
@@ -159,7 +159,7 @@ func (m *GoBinaryManager) DiagnoseBinary(
 		return model.BinaryDiagnostic{}, err
 	}
 
-	binPlatform := getBinaryPlatform(buildInfo)
+	binPlatform := binaryPlatform(buildInfo)
 	runtimePlatform := m.runtime.Platform()
 	diagnostic.Version = buildInfo.Main.Version
 	diagnostic.IsPseudoVersion = module.IsPseudoVersion(buildInfo.Main.Version)
@@ -178,7 +178,7 @@ func (m *GoBinaryManager) DiagnoseBinary(
 	diagnostic.IsNotManaged = !m.isManaged(path)
 
 	if buildInfo.Main.Sum != "" {
-		modInfo, modErr := m.toolchain.GetModuleInfo(
+		modInfo, modErr := m.toolchain.ModuleInfo(
 			ctx, model.NewModule(buildInfo.Main.Path, model.NewVersion(buildInfo.Main.Version)),
 		)
 		if modErr != nil {
@@ -201,14 +201,14 @@ func (m *GoBinaryManager) DiagnoseBinary(
 	return diagnostic, ctx.Err()
 }
 
-// GetAllBinaryInfos gets all binary infos in the Go binary directory or managed
+// AllBinaryInfos returns all binary infos in the Go binary directory or managed
 // binaries only if managed is true. It returns a list of binary infos, or an
 // error if the binary directory cannot be determined or listed. It logs and skips
 // the binaries whose info cannot be read.
-func (m *GoBinaryManager) GetAllBinaryInfos(managed bool) ([]model.BinaryInfo, error) {
-	path := m.workspace.GetGoBinPath()
+func (m *GoBinaryManager) AllBinaryInfos(managed bool) ([]model.BinaryInfo, error) {
+	path := m.workspace.GoBinPath()
 	if managed {
-		path = m.workspace.GetInternalBinPath()
+		path = m.workspace.InternalBinPath()
 	}
 
 	bins, err := m.fs.ListBinaries(path)
@@ -218,14 +218,14 @@ func (m *GoBinaryManager) GetAllBinaryInfos(managed bool) ([]model.BinaryInfo, e
 
 	var linked map[string]bool
 	if managed {
-		if linked, err = m.getLinkedBinaries(); err != nil {
+		if linked, err = m.linkedBinaries(); err != nil {
 			return nil, err
 		}
 	}
 
 	binInfos := make([]model.BinaryInfo, 0, len(bins))
 	for _, bin := range bins {
-		info, infoErr := m.GetBinaryInfo(bin)
+		info, infoErr := m.BinaryInfo(bin)
 		if infoErr != nil {
 			slog.Default().Warn("skipping binary", "path", bin, "err", infoErr)
 			continue
@@ -242,18 +242,18 @@ func (m *GoBinaryManager) GetAllBinaryInfos(managed bool) ([]model.BinaryInfo, e
 	return binInfos, nil
 }
 
-// GetBinaryInfo gets the binary info for a given path leveraging the toolchain.
+// BinaryInfo returns the binary info for a given path leveraging the toolchain.
 // It constructs the binary info from the binary's build info. It fails if the
 // binary does not exist, is not a Go binary, or the binary was built without
 // Go modules.
-func (m *GoBinaryManager) GetBinaryInfo(path string) (model.BinaryInfo, error) {
-	info, err := m.toolchain.GetBuildInfo(path)
+func (m *GoBinaryManager) BinaryInfo(path string) (model.BinaryInfo, error) {
+	info, err := m.toolchain.BuildInfo(path)
 	if err != nil {
 		return model.BinaryInfo{}, err
 	}
 
 	installPath := path
-	target, err := m.fs.GetSymlinkTarget(path)
+	target, err := m.fs.SymlinkTarget(path)
 	if err == nil {
 		installPath = target
 	}
@@ -292,25 +292,25 @@ func (m *GoBinaryManager) GetBinaryInfo(path string) (model.BinaryInfo, error) {
 	// A managed binary is pinned by a link to it.
 	if binInfo.IsManaged && installPath != path {
 		binInfo.IsPinned = true
-		_, _, binInfo.PinnedVersion = binInfo.GetPin()
+		_, _, binInfo.PinnedVersion = binInfo.Pin()
 	}
 
 	return binInfo, nil
 }
 
-// GetBinaryRepository gets the repository URL for a binary leveraging the
+// BinaryRepository returns the repository URL for a binary leveraging the
 // toolchain. It returns the repository URL from the module origin, falling back
 // to the default repository URL if the module origin is not available.
-func (m *GoBinaryManager) GetBinaryRepository(
+func (m *GoBinaryManager) BinaryRepository(
 	ctx context.Context,
 	bin model.Binary,
 ) (string, error) {
-	binInfo, err := m.GetBinaryInfo(filepath.Join(m.workspace.GetGoBinPath(), bin.String()))
+	binInfo, err := m.BinaryInfo(filepath.Join(m.workspace.GoBinPath(), bin.String()))
 	if err != nil {
 		return "", err
 	}
 
-	modInfo, err := m.toolchain.GetModuleInfo(ctx, binInfo.Module)
+	modInfo, err := m.toolchain.ModuleInfo(ctx, binInfo.Module)
 	if err != nil && !errors.Is(err, toolchain.ErrModuleNotFound) {
 		return "", err
 	}
@@ -323,13 +323,13 @@ func (m *GoBinaryManager) GetBinaryRepository(
 	return repoURL, nil
 }
 
-// GetBinaryUpgradeInfo gets the upgrade information for a binary leveraging the
+// BinaryUpgradeInfo returns the upgrade information for a binary leveraging the
 // toolchain. It first checks if the binary has a minor version upgrade
 // available. Then, if the checkMajor flag is set, it checks if the binary has
 // a major version upgrade available. It returns the upgrade information, or an
 // error if the upgrade information cannot be determined (e.g. the module is
 // not found).
-func (m *GoBinaryManager) GetBinaryUpgradeInfo(
+func (m *GoBinaryManager) BinaryUpgradeInfo(
 	ctx context.Context,
 	info model.BinaryInfo,
 	checkMajor bool,
@@ -338,8 +338,8 @@ func (m *GoBinaryManager) GetBinaryUpgradeInfo(
 		BinaryInfo: info,
 	}
 
-	_, _, version := info.GetPin()
-	mod, err := m.toolchain.GetLatestModuleVersion(ctx, model.NewModule(binUpInfo.Module.Path, version))
+	_, _, version := info.Pin()
+	mod, err := m.toolchain.LatestModuleVersion(ctx, model.NewModule(binUpInfo.Module.Path, version))
 	if err != nil {
 		return model.BinaryUpgradeInfo{}, err
 	}
@@ -348,7 +348,7 @@ func (m *GoBinaryManager) GetBinaryUpgradeInfo(
 
 	if checkMajor && version.IsLatest() {
 		for {
-			mod, err = m.toolchain.GetLatestModuleVersion(ctx, mod.NextMajorModule())
+			mod, err = m.toolchain.LatestModuleVersion(ctx, mod.NextMajorModule())
 			if errors.Is(err, toolchain.ErrModuleNotFound) {
 				break
 			} else if err != nil {
@@ -364,11 +364,11 @@ func (m *GoBinaryManager) GetBinaryUpgradeInfo(
 	return binUpInfo, nil
 }
 
-// GetPrunablePaths gets the paths of the binaries in the internal binary directory
+// PrunablePaths returns the paths of the binaries in the internal binary directory
 // that match the given one, except the ones linked from any known Go binary
 // directory. It returns an error if no binary matches.
-func (m *GoBinaryManager) GetPrunablePaths(bin model.Binary) ([]string, error) {
-	binPaths, err := m.fs.ListBinaries(m.workspace.GetInternalBinPath())
+func (m *GoBinaryManager) PrunablePaths(bin model.Binary) ([]string, error) {
+	binPaths, err := m.fs.ListBinaries(m.workspace.InternalBinPath())
 	if err != nil {
 		return nil, err
 	}
@@ -380,7 +380,7 @@ func (m *GoBinaryManager) GetPrunablePaths(bin model.Binary) ([]string, error) {
 		return nil, toolchain.ErrBinaryNotFound
 	}
 
-	linked, err := m.getLinkedBinaries()
+	linked, err := m.linkedBinaries()
 	if err != nil {
 		return nil, err
 	}
@@ -427,11 +427,11 @@ func (m *GoBinaryManager) buildAndInstall(
 ) (model.Binary, error) {
 	logger := slog.Default().With("pkg", pkg.String())
 
-	tempDir := m.workspace.GetInternalTempPath()
+	tempDir := m.workspace.InternalTempPath()
 
 	logger.InfoContext(ctx, "creating internal binary temp directory")
 
-	binTempDir, cleanup, err := m.fs.CreateTempDir(tempDir, pkg.GetBinaryName()+"-*")
+	binTempDir, cleanup, err := m.fs.CreateTempDir(tempDir, pkg.BinaryName()+"-*")
 	if err != nil {
 		return model.Binary{}, err
 	}
@@ -454,7 +454,7 @@ func (m *GoBinaryManager) buildAndInstall(
 
 	tempBinPath := builtPaths[0]
 
-	info, err := m.GetBinaryInfo(tempBinPath)
+	info, err := m.BinaryInfo(tempBinPath)
 	if err != nil {
 		return model.Binary{}, err
 	}
@@ -486,8 +486,8 @@ func (m *GoBinaryManager) installBinary(
 	}
 	defer unlock()
 
-	binPath := filepath.Join(m.workspace.GetInternalBinPath(), bin.String())
-	linkPath := filepath.Join(m.workspace.GetGoBinPath(), bin.GetTargetBinName(kind))
+	binPath := filepath.Join(m.workspace.InternalBinPath(), bin.String())
+	linkPath := filepath.Join(m.workspace.GoBinPath(), bin.TargetBinName(kind))
 	logger := slog.Default().With("built_path", builtPath, "bin_path", binPath, "link_path", linkPath)
 
 	if installed, ok := m.installed.Load(linkPath); ok && installed != binPath {
@@ -502,7 +502,7 @@ func (m *GoBinaryManager) installBinary(
 		return err
 	}
 
-	if err = m.state.AddBinDir(m.workspace.GetGoBinPath()); err != nil {
+	if err = m.state.AddBinDir(m.workspace.GoBinPath()); err != nil {
 		return err
 	}
 
@@ -536,7 +536,7 @@ func (m *GoBinaryManager) MigrateBinary(path string, dryRun bool) (model.Binary,
 	}
 	defer unlock()
 
-	info, err := m.GetBinaryInfo(path)
+	info, err := m.BinaryInfo(path)
 	if err != nil {
 		return model.Binary{}, err
 	}
@@ -546,7 +546,7 @@ func (m *GoBinaryManager) MigrateBinary(path string, dryRun bool) (model.Binary,
 	}
 
 	bin := model.NewBinary(info.Binary.Name, info.Module.Version, info.Binary.Extension)
-	internalBinPath := filepath.Join(m.workspace.GetInternalBinPath(), bin.String())
+	internalBinPath := filepath.Join(m.workspace.InternalBinPath(), bin.String())
 
 	if err = m.checkManagedName(internalBinPath, info); err != nil {
 		return model.Binary{}, err
@@ -556,7 +556,7 @@ func (m *GoBinaryManager) MigrateBinary(path string, dryRun bool) (model.Binary,
 		return bin, nil
 	}
 
-	if err = m.state.AddBinDir(m.workspace.GetGoBinPath()); err != nil {
+	if err = m.state.AddBinDir(m.workspace.GoBinPath()); err != nil {
 		return model.Binary{}, err
 	}
 
@@ -581,7 +581,7 @@ func (m *GoBinaryManager) PinBinary(bin model.Binary, kind model.Kind) (model.Bi
 	}
 	defer unlock()
 
-	binPaths, err := m.fs.ListBinaries(m.workspace.GetInternalBinPath())
+	binPaths, err := m.fs.ListBinaries(m.workspace.InternalBinPath())
 	if err != nil {
 		return model.Binary{}, err
 	}
@@ -607,9 +607,9 @@ func (m *GoBinaryManager) PinBinary(bin model.Binary, kind model.Kind) (model.Bi
 
 	logger.Info("found binary to pin", "path", matchPath)
 
-	targetPath := filepath.Join(m.workspace.GetGoBinPath(), matchBin.GetTargetBinName(kind))
+	targetPath := filepath.Join(m.workspace.GoBinPath(), matchBin.TargetBinName(kind))
 
-	info, err := m.GetBinaryInfo(matchPath)
+	info, err := m.BinaryInfo(matchPath)
 	if err != nil {
 		return model.Binary{}, err
 	}
@@ -620,7 +620,7 @@ func (m *GoBinaryManager) PinBinary(bin model.Binary, kind model.Kind) (model.Bi
 
 	logger.Info("replacing existing symlink for binary", "path", targetPath)
 
-	if err = m.state.AddBinDir(m.workspace.GetGoBinPath()); err != nil {
+	if err = m.state.AddBinDir(m.workspace.GoBinPath()); err != nil {
 		return model.Binary{}, err
 	}
 
@@ -644,7 +644,7 @@ func (m *GoBinaryManager) PruneBinary(path string) error {
 	}
 
 	// It can be pinned after it was listed.
-	linked, err := m.getLinkedBinaries()
+	linked, err := m.linkedBinaries()
 	if err != nil {
 		return err
 	} else if linked[realPath] {
@@ -662,7 +662,7 @@ func (m *GoBinaryManager) RebuildBinary(
 	binFullPath string,
 	onProgress func(status string),
 ) (model.Binary, error) {
-	info, err := m.GetBinaryInfo(binFullPath)
+	info, err := m.BinaryInfo(binFullPath)
 	if err != nil {
 		return model.Binary{}, err
 	}
@@ -671,7 +671,7 @@ func (m *GoBinaryManager) RebuildBinary(
 		return model.Binary{}, ErrLocalBuild
 	}
 
-	name, kind, _ := info.GetPin()
+	name, kind, _ := info.Pin()
 	pkg := model.NewPackageWithVersion(info.PackagePath, info.Module.Version)
 
 	return m.buildAndInstall(ctx, pkg, name, kind, true, onProgress)
@@ -688,7 +688,7 @@ func (m *GoBinaryManager) UninstallBinary(bin model.Binary) (model.Binary, error
 	}
 	defer unlock()
 
-	path := filepath.Join(m.workspace.GetGoBinPath(), bin.String())
+	path := filepath.Join(m.workspace.GoBinPath(), bin.String())
 
 	var managed model.Binary
 	if m.isManaged(path) {
@@ -714,21 +714,21 @@ func (m *GoBinaryManager) UpgradeBinary(
 ) (model.BinaryUpgradeInfo, error) {
 	onProgress("checking for updates")
 
-	info, err := m.GetBinaryInfo(binFullPath)
+	info, err := m.BinaryInfo(binFullPath)
 	if err != nil {
 		return model.BinaryUpgradeInfo{}, err
 	}
 
-	upgradeInfo, err := m.GetBinaryUpgradeInfo(ctx, info, majorUpgrade)
+	upgradeInfo, err := m.BinaryUpgradeInfo(ctx, info, majorUpgrade)
 	if err != nil || !upgradeInfo.IsUpgradeAvailable {
 		return upgradeInfo, err
 	}
 
-	name, kind, _ := info.GetPin()
+	name, kind, _ := info.Pin()
 	versions := upgradeInfo.VersionChange()
 
 	// The new version has another package path if the module moved.
-	_, err = m.buildAndInstall(ctx, upgradeInfo.GetUpgradePackage(), name, kind, false, func(status string) {
+	_, err = m.buildAndInstall(ctx, upgradeInfo.UpgradePackage(), name, kind, false, func(status string) {
 		onProgress(versions + "  " + status)
 	}, info)
 
@@ -738,20 +738,20 @@ func (m *GoBinaryManager) UpgradeBinary(
 // isManaged checks if a binary is managed, which means that its real file is in
 // the internal binary directory.
 func (m *GoBinaryManager) isManaged(path string) bool {
-	managed, err := m.fs.IsInDir(path, m.workspace.GetInternalBinPath())
+	managed, err := m.fs.IsInDir(path, m.workspace.InternalBinPath())
 	return err == nil && managed
 }
 
-// getLinkedBinaries returns the real paths of all binaries in the current Go
+// linkedBinaries returns the real paths of all binaries in the current Go
 // binary directory and in the ones that gobin created links in before.
-func (m *GoBinaryManager) getLinkedBinaries() (map[string]bool, error) {
+func (m *GoBinaryManager) linkedBinaries() (map[string]bool, error) {
 	dirs, err := m.state.BinDirs()
 	if err != nil {
 		return nil, err
 	}
 
 	linked := map[string]bool{}
-	for _, dir := range append(dirs, m.workspace.GetGoBinPath()) {
+	for _, dir := range append(dirs, m.workspace.GoBinPath()) {
 		if _, err = m.fs.ResolvePath(dir); errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -779,7 +779,7 @@ func (m *GoBinaryManager) getLinkedBinaries() (map[string]bool, error) {
 // the old and the new path, so one matching version is enough. A binary from
 // another tool is never overwritten.
 func (m *GoBinaryManager) checkManagedName(path string, tools ...model.BinaryInfo) error {
-	binPaths, err := m.fs.ListBinaries(m.workspace.GetInternalBinPath())
+	binPaths, err := m.fs.ListBinaries(m.workspace.InternalBinPath())
 	if err != nil {
 		return err
 	}
@@ -793,7 +793,7 @@ func (m *GoBinaryManager) checkManagedName(path string, tools ...model.BinaryInf
 			continue
 		}
 
-		info, infoErr := m.GetBinaryInfo(binPath)
+		info, infoErr := m.BinaryInfo(binPath)
 		if infoErr != nil {
 			slog.Default().Warn("skipping binary", "path", binPath, "err", infoErr)
 			continue
@@ -821,7 +821,7 @@ func (m *GoBinaryManager) checkManagedName(path string, tools ...model.BinaryInf
 // one of the given tools, or a link to a managed binary with the given name.
 // Replacing such a link loses nothing, because the managed binary is kept.
 func (m *GoBinaryManager) checkLinkName(path, name string, tools ...model.BinaryInfo) error {
-	info, err := m.GetBinaryInfo(path)
+	info, err := m.BinaryInfo(path)
 	if errors.Is(err, toolchain.ErrBinaryNotFound) {
 		return nil
 	} else if err != nil {
@@ -836,8 +836,8 @@ func (m *GoBinaryManager) checkLinkName(path, name string, tools ...model.Binary
 	return &NameTakenError{Name: filepath.Base(path), Package: info.PackagePath}
 }
 
-// getBinaryPlatform returns the platform of a binary based on the build info.
-func getBinaryPlatform(info *buildinfo.BuildInfo) string {
+// binaryPlatform returns the platform of a binary based on the build info.
+func binaryPlatform(info *buildinfo.BuildInfo) string {
 	var goOS, goArch string
 	for _, s := range info.Settings {
 		switch s.Key {

@@ -46,10 +46,10 @@ func NewPackageWithVersion(pkgPath string, version Version) Package {
 	}
 }
 
-// GetBinaryName returns the name that Go gives to the binary of the package. It
+// BinaryName returns the name that Go gives to the binary of the package. It
 // is the last part of the package path, or the previous one if the last part is
 // a major version v2 or higher.
-func (p Package) GetBinaryName() string {
+func (p Package) BinaryName() string {
 	dir, name := path.Split(p.Path)
 	if dir != "" && majorVersionRegexp.MatchString(name) {
 		name = path.Base(dir)
@@ -58,10 +58,10 @@ func (p Package) GetBinaryName() string {
 	return name
 }
 
-// GetLinkName returns the name of the link that installing the package creates
+// LinkName returns the name of the link that installing the package creates
 // for the given binary name and pin kind. It returns false if the version query
 // is not specific enough to know it before the installation.
-func (p Package) GetLinkName(name string, kind Kind) (string, bool) {
+func (p Package) LinkName(name string, kind Kind) (string, bool) {
 	query := p.Version.String()
 	isKnown := kind == KindLatest ||
 		semver.IsValid(query) && (kind == KindMajor || strings.Contains(query, "."))
@@ -69,7 +69,7 @@ func (p Package) GetLinkName(name string, kind Kind) (string, bool) {
 		return "", false
 	}
 
-	return NewBinary(name, p.Version, "").GetTargetBinName(kind), true
+	return NewBinary(name, p.Version, "").TargetBinName(kind), true
 }
 
 // IsSameTool checks if two packages are the same tool, possibly in different

@@ -10,16 +10,16 @@ const internalDirPerm = 0700
 
 // Workspace is an interface that provides methods to interact with the workspace.
 type Workspace interface {
-	// GetGoBinPath returns the Go binary path.
-	GetGoBinPath() string
-	// GetInternalBasePath returns the internal base directory.
-	GetInternalBasePath() string
-	// GetInternalBinPath returns the internal binary directory.
-	GetInternalBinPath() string
-	// GetStatePath returns the path of the state file.
-	GetStatePath() string
-	// GetInternalTempPath returns the internal temporary directory.
-	GetInternalTempPath() string
+	// GoBinPath returns the Go binary path.
+	GoBinPath() string
+	// InternalBasePath returns the internal base directory.
+	InternalBasePath() string
+	// InternalBinPath returns the internal binary directory.
+	InternalBinPath() string
+	// StatePath returns the path of the state file.
+	StatePath() string
+	// InternalTempPath returns the internal temporary directory.
+	InternalTempPath() string
 	// Initialize initializes the workspace.
 	Initialize() error
 }
@@ -61,28 +61,28 @@ func NewWorkspace(
 	return w, nil
 }
 
-// GetGoBinPath returns the Go binary path.
-func (w *workspace) GetGoBinPath() string {
+// GoBinPath returns the Go binary path.
+func (w *workspace) GoBinPath() string {
 	return w.goBinPath
 }
 
-// GetBaseDir returns the base directory.
-func (w *workspace) GetInternalBasePath() string {
+// InternalBasePath returns the internal base directory.
+func (w *workspace) InternalBasePath() string {
 	return w.internalBasePath
 }
 
-// GetBinDir returns the binary directory.
-func (w *workspace) GetInternalBinPath() string {
+// InternalBinPath returns the internal binary directory.
+func (w *workspace) InternalBinPath() string {
 	return w.internalBinPath
 }
 
-// GetTempPath returns the temporary directory.
-func (w *workspace) GetInternalTempPath() string {
+// InternalTempPath returns the internal temporary directory.
+func (w *workspace) InternalTempPath() string {
 	return w.internalTempPath
 }
 
-// GetStatePath returns the path of the state file.
-func (w *workspace) GetStatePath() string {
+// StatePath returns the path of the state file.
+func (w *workspace) StatePath() string {
 	return filepath.Join(w.internalBasePath, "state.json")
 }
 

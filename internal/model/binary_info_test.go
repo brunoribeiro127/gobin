@@ -36,7 +36,7 @@ func TestBinaryInfo_IsSameTool(t *testing.T) {
 	}
 }
 
-func TestBinaryInfo_GetPin(t *testing.T) {
+func TestBinaryInfo_Pin(t *testing.T) {
 	t.Parallel()
 
 	const pkg = "example.com/tool"
@@ -70,7 +70,7 @@ func TestBinaryInfo_GetPin(t *testing.T) {
 				IsManaged:   tc.managedName != "",
 			}
 
-			pinName, kind, version := info.GetPin()
+			pinName, kind, version := info.Pin()
 			assert.Equal(t, tc.expectedName, pinName)
 			assert.Equal(t, tc.expectedKind, kind)
 			assert.Equal(t, tc.expectedVersion, version)
@@ -78,7 +78,7 @@ func TestBinaryInfo_GetPin(t *testing.T) {
 	}
 }
 
-func TestBinaryUpgradeInfo_GetUpgradePackage(t *testing.T) {
+func TestBinaryUpgradeInfo_UpgradePackage(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct {
@@ -139,7 +139,7 @@ func TestBinaryUpgradeInfo_GetUpgradePackage(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			result := tc.binaryInfo.GetUpgradePackage()
+			result := tc.binaryInfo.UpgradePackage()
 			assert.Equal(t, tc.expected, result)
 		})
 	}

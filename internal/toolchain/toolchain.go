@@ -39,17 +39,17 @@ var (
 
 // Toolchain is an interface for a toolchain.
 type Toolchain interface {
-	// GetBuildInfo gets the build info for a binary.
-	GetBuildInfo(
+	// BuildInfo returns the build info for a binary.
+	BuildInfo(
 		path string,
 	) (*buildinfo.BuildInfo, error)
-	// GetLatestModuleVersion gets the latest module version for a given module.
-	GetLatestModuleVersion(
+	// LatestModuleVersion returns the latest module version for a given module.
+	LatestModuleVersion(
 		ctx context.Context,
 		module model.Module,
 	) (model.Module, error)
-	// GetModuleInfo gets the information about a given module and version.
-	GetModuleInfo(
+	// ModuleInfo returns the information about a given module and version.
+	ModuleInfo(
 		ctx context.Context,
 		module model.Module,
 	) (model.ModuleInfo, error)
@@ -88,9 +88,9 @@ func NewGoToolchain(
 	}
 }
 
-// GetBuildInfo returns the build info for a binary. It fails if the binary does
+// BuildInfo returns the build info for a binary. It fails if the binary does
 // not exist or was not built with Go modules.
-func (t *GoToolchain) GetBuildInfo(path string) (*buildinfo.BuildInfo, error) {
+func (t *GoToolchain) BuildInfo(path string) (*buildinfo.BuildInfo, error) {
 	logger := slog.Default().With("path", path)
 	logger.Info("getting build info")
 
@@ -116,13 +116,13 @@ func (t *GoToolchain) GetBuildInfo(path string) (*buildinfo.BuildInfo, error) {
 	return info, nil
 }
 
-// GetLatestModuleVersion returns the latest module path and version of a module
+// LatestModuleVersion returns the latest module path and version of a module
 // based on the module path and version received, which can be latest or a
 // specific major or minor version. It uses the go list command with the option
 // -m -json to get a json response with the path to the go.mod file and the
 // version. It fails if the module is not found, the go list command fails or
 // the go.mod file does not contain the module information.
-func (t *GoToolchain) GetLatestModuleVersion(
+func (t *GoToolchain) LatestModuleVersion(
 	ctx context.Context,
 	module model.Module,
 ) (model.Module, error) {
@@ -163,10 +163,10 @@ func (t *GoToolchain) GetLatestModuleVersion(
 	return model.NewModule(modFile.Module.Mod.Path, model.NewVersion(res.Version)), nil
 }
 
-// GetModuleInfo returns the retraction, deprecation and origin of a module
+// ModuleInfo returns the retraction, deprecation and origin of a module
 // version. It uses the go list command, which does not download the module. It
 // fails if the module is not found or the go list command fails.
-func (t *GoToolchain) GetModuleInfo(
+func (t *GoToolchain) ModuleInfo(
 	ctx context.Context,
 	module model.Module,
 ) (model.ModuleInfo, error) {

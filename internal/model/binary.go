@@ -70,9 +70,9 @@ func NewBinaryFromString(bin string) Binary {
 	}
 }
 
-// GetTargetBinName returns the target binary name for a binary based on the
+// TargetBinName returns the target binary name for a binary based on the
 // pin kind.
-func (b Binary) GetTargetBinName(kind Kind) string {
+func (b Binary) TargetBinName(kind Kind) string {
 	var name string
 
 	switch kind {

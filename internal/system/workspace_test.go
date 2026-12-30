@@ -227,10 +227,10 @@ func TestWorkspace(t *testing.T) {
 			if err != nil {
 				assert.EqualError(t, err, tc.expectedErr.Error())
 			} else {
-				assert.Equal(t, tc.expectedGoBinPath, workspace.GetGoBinPath())
-				assert.Equal(t, tc.expectedInternalBasePath, workspace.GetInternalBasePath())
-				assert.Equal(t, tc.expectedInternalBinPath, workspace.GetInternalBinPath())
-				assert.Equal(t, tc.expectedInternalTempPath, workspace.GetInternalTempPath())
+				assert.Equal(t, tc.expectedGoBinPath, workspace.GoBinPath())
+				assert.Equal(t, tc.expectedInternalBasePath, workspace.InternalBasePath())
+				assert.Equal(t, tc.expectedInternalBinPath, workspace.InternalBinPath())
+				assert.Equal(t, tc.expectedInternalTempPath, workspace.InternalTempPath())
 
 				err = workspace.Initialize()
 				assert.Equal(t, tc.expectedErr, err)

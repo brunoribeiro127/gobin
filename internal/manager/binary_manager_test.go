@@ -149,7 +149,7 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 	}
 }
 
-func TestGoBinaryManager_GetAllBinaryInfos(t *testing.T) {
+func TestGoBinaryManager_AllBinaryInfos(t *testing.T) {
 	t.Parallel()
 
 	type binaryState struct{ isManaged, isPinned bool }
@@ -179,7 +179,7 @@ func TestGoBinaryManager_GetAllBinaryInfos(t *testing.T) {
 		},
 		"error-missing-go-bin-path": {
 			prepare: func(f *fixture) {
-				require.NoError(f.t, os.RemoveAll(f.workspace.GetGoBinPath()))
+				require.NoError(f.t, os.RemoveAll(f.workspace.GoBinPath()))
 			},
 			expected:    map[string]binaryState{},
 			expectedErr: isError(os.ErrNotExist),
@@ -206,7 +206,7 @@ func TestGoBinaryManager_GetAllBinaryInfos(t *testing.T) {
 				tc.prepare(f)
 			}
 
-			infos, err := f.manager.GetAllBinaryInfos(tc.managed)
+			infos, err := f.manager.AllBinaryInfos(tc.managed)
 			tc.expectedErr(t, err)
 
 			states := map[string]binaryState{}
@@ -219,7 +219,7 @@ func TestGoBinaryManager_GetAllBinaryInfos(t *testing.T) {
 	}
 }
 
-func TestGoBinaryManager_GetBinaryInfo(t *testing.T) {
+func TestGoBinaryManager_BinaryInfo(t *testing.T) {
 	t.Parallel()
 
 	settings := []debug.BuildSetting{
@@ -263,7 +263,7 @@ func TestGoBinaryManager_GetBinaryInfo(t *testing.T) {
 			f.toolchain.settings = settings
 			tc.prepare(f)
 
-			info, err := f.manager.GetBinaryInfo(f.linkPath("proj"))
+			info, err := f.manager.BinaryInfo(f.linkPath("proj"))
 			require.ErrorIs(t, err, tc.expectedErr)
 			if tc.expectedErr != nil {
 				return
@@ -291,7 +291,7 @@ func TestGoBinaryManager_GetBinaryInfo(t *testing.T) {
 	}
 }
 
-func TestGoBinaryManager_GetBinaryRepository(t *testing.T) {
+func TestGoBinaryManager_BinaryRepository(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct {
@@ -327,14 +327,14 @@ func TestGoBinaryManager_GetBinaryRepository(t *testing.T) {
 			f.addUnmanaged("proj", projPackage, "v1.0.0")
 			f.toolchain.moduleInfo, f.toolchain.moduleErr = tc.moduleInfo, tc.moduleErr
 
-			repository, err := f.manager.GetBinaryRepository(t.Context(), binary(tc.bin))
+			repository, err := f.manager.BinaryRepository(t.Context(), binary(tc.bin))
 			require.ErrorIs(t, err, tc.expectedErr)
 			assert.Equal(t, tc.expected, repository)
 		})
 	}
 }
 
-func TestGoBinaryManager_GetBinaryUpgradeInfo(t *testing.T) {
+func TestGoBinaryManager_BinaryUpgradeInfo(t *testing.T) {
 	t.Parallel()
 
 	const v2Module, v3Module, brokenModule = projModule + "/v2", projModule + "/v3", "example.com/broken"
@@ -410,7 +410,7 @@ func TestGoBinaryManager_GetBinaryUpgradeInfo(t *testing.T) {
 				Module:      model.NewModule(path, model.NewVersion(version)),
 			}
 
-			actual, err := f.manager.GetBinaryUpgradeInfo(t.Context(), info, tc.major)
+			actual, err := f.manager.BinaryUpgradeInfo(t.Context(), info, tc.major)
 			require.ErrorIs(t, err, tc.expectedErr)
 			if tc.expectedErr != nil {
 				return
@@ -423,7 +423,7 @@ func TestGoBinaryManager_GetBinaryUpgradeInfo(t *testing.T) {
 	}
 }
 
-func TestGoBinaryManager_GetPrunablePaths(t *testing.T) {
+func TestGoBinaryManager_PrunablePaths(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct {
@@ -484,7 +484,7 @@ func TestGoBinaryManager_GetPrunablePaths(t *testing.T) {
 				expected = append(expected, f.managedPath(bin))
 			}
 
-			paths, err := f.manager.GetPrunablePaths(binary(tc.bin))
+			paths, err := f.manager.PrunablePaths(binary(tc.bin))
 			tc.expectedErr(t, err)
 			assert.ElementsMatch(t, expected, paths)
 		})
@@ -645,7 +645,7 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 			if err == nil {
 				dirs, dirsErr := f.state.BinDirs()
 				require.NoError(t, dirsErr)
-				assert.Equal(t, []string{f.workspace.GetGoBinPath()}, dirs)
+				assert.Equal(t, []string{f.workspace.GoBinPath()}, dirs)
 			}
 		})
 	}
@@ -675,7 +675,7 @@ func TestGoBinaryManager_InstallPackage_Concurrent(t *testing.T) {
 
 		var nameErr *manager.NameTakenError
 		require.ErrorAs(t, failed[0], &nameErr)
-		assert.Len(t, f.fileNames(f.workspace.GetInternalBinPath()), 1)
+		assert.Len(t, f.fileNames(f.workspace.InternalBinPath()), 1)
 	}
 }
 
@@ -723,7 +723,7 @@ func TestGoBinaryManager_Lock(t *testing.T) {
 			f.addUnmanaged("tool", "example.com/tool", "v1.0.0")
 
 			// The lock file cannot be created in a missing directory.
-			lockPath := filepath.Join(f.workspace.GetInternalBasePath(), "lock")
+			lockPath := filepath.Join(f.workspace.InternalBasePath(), "lock")
 			require.NoError(t, os.Remove(lockPath))
 			require.NoError(t, os.Symlink(filepath.Join(t.TempDir(), "missing", "lock"), lockPath))
 
@@ -929,7 +929,7 @@ func TestGoBinaryManager_PinBinary(t *testing.T) {
 
 				dirs, dirsErr := f.state.BinDirs()
 				require.NoError(t, dirsErr)
-				assert.Equal(t, []string{f.workspace.GetGoBinPath()}, dirs)
+				assert.Equal(t, []string{f.workspace.GoBinPath()}, dirs)
 			}
 		})
 	}
@@ -1273,7 +1273,7 @@ type fakeToolchain struct {
 	vulnErr    error
 }
 
-func (f *fakeToolchain) GetBuildInfo(path string) (*buildinfo.BuildInfo, error) {
+func (f *fakeToolchain) BuildInfo(path string) (*buildinfo.BuildInfo, error) {
 	content, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, toolchain.ErrBinaryNotFound
@@ -1299,7 +1299,7 @@ func (f *fakeToolchain) GetBuildInfo(path string) (*buildinfo.BuildInfo, error) 
 	return info, nil
 }
 
-func (f *fakeToolchain) GetLatestModuleVersion(_ context.Context, mod model.Module) (model.Module, error) {
+func (f *fakeToolchain) LatestModuleVersion(_ context.Context, mod model.Module) (model.Module, error) {
 	if err := f.latestErrs[mod.String()]; err != nil {
 		return model.Module{}, err
 	}
@@ -1327,10 +1327,10 @@ func (f *fakeToolchain) Install(
 
 	content := binaryContent(pkg.Path, version, "h1:sum")
 
-	return os.WriteFile(filepath.Join(path, exe(pkg.GetBinaryName())), []byte(content), 0700)
+	return os.WriteFile(filepath.Join(path, exe(pkg.BinaryName())), []byte(content), 0700)
 }
 
-func (f *fakeToolchain) GetModuleInfo(context.Context, model.Module) (model.ModuleInfo, error) {
+func (f *fakeToolchain) ModuleInfo(context.Context, model.Module) (model.ModuleInfo, error) {
 	return f.moduleInfo, f.moduleErr
 }
 
@@ -1401,7 +1401,7 @@ func newFixture(t *testing.T) *fixture {
 	workspace, err := system.NewWorkspace(env, system.GoEnv{}, fs, system.NewRuntime("go1.27.0"))
 	require.NoError(t, err)
 	require.NoError(t, workspace.Initialize())
-	require.NoError(t, os.MkdirAll(workspace.GetGoBinPath(), 0700))
+	require.NoError(t, os.MkdirAll(workspace.GoBinPath(), 0700))
 
 	f := &fixture{
 		t:  t,
@@ -1414,7 +1414,7 @@ func newFixture(t *testing.T) *fixture {
 			"example.com/before@latest": model.NewModule("example.com/after", model.NewVersion("v1.1.0")),
 		}},
 		workspace: workspace,
-		state:     state.NewStore(workspace.GetStatePath()),
+		state:     state.NewStore(workspace.StatePath()),
 	}
 	f.manager = f.newManager()
 
@@ -1472,7 +1472,7 @@ func (f *fixture) addUnmanaged(name, pkg, version string) {
 func (f *fixture) breakState() {
 	f.t.Helper()
 
-	f.writeFile(f.workspace.GetStatePath(), "invalid")
+	f.writeFile(f.workspace.StatePath(), "invalid")
 }
 
 func (f *fixture) writeFile(path, content string) {
@@ -1483,12 +1483,12 @@ func (f *fixture) writeFile(path, content string) {
 
 // linkPath returns the path of a name in the Go binary directory.
 func (f *fixture) linkPath(name string) string {
-	return filepath.Join(f.workspace.GetGoBinPath(), exe(name))
+	return filepath.Join(f.workspace.GoBinPath(), exe(name))
 }
 
 // managedPath returns the path of a name in the internal binary directory.
 func (f *fixture) managedPath(name string) string {
-	return filepath.Join(f.workspace.GetInternalBinPath(), exe(name))
+	return filepath.Join(f.workspace.InternalBinPath(), exe(name))
 }
 
 // assertLinks checks the entries of the Go binary directory and the name of
@@ -1497,7 +1497,7 @@ func (f *fixture) assertLinks(expected map[string]string) {
 	f.t.Helper()
 
 	links := map[string]string{}
-	for _, name := range f.fileNames(f.workspace.GetGoBinPath()) {
+	for _, name := range f.fileNames(f.workspace.GoBinPath()) {
 		target, err := os.Readlink(f.linkPath(name))
 		if err == nil {
 			target = strings.TrimSuffix(filepath.Base(target), exe(""))
@@ -1512,8 +1512,8 @@ func (f *fixture) assertLinks(expected map[string]string) {
 func (f *fixture) assertManaged(expected ...string) {
 	f.t.Helper()
 
-	assert.ElementsMatch(f.t, expected, f.fileNames(f.workspace.GetInternalBinPath()))
-	assert.Empty(f.t, f.fileNames(f.workspace.GetInternalTempPath()))
+	assert.ElementsMatch(f.t, expected, f.fileNames(f.workspace.InternalBinPath()))
+	assert.Empty(f.t, f.fileNames(f.workspace.InternalTempPath()))
 }
 
 func (f *fixture) fileNames(dir string) []string {

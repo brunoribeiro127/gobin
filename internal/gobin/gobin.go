@@ -82,12 +82,12 @@ func NewGobin(
 // parallel, launching go routines to diagnose binaries up to the given
 // parallelism. If asJSON is true, it prints all binaries as JSON instead.
 func (g *Gobin) DiagnoseBinaries(ctx context.Context, asJSON bool, parallelism int) error {
-	bins, err := g.fs.ListBinaries(g.workspace.GetGoBinPath())
+	bins, err := g.fs.ListBinaries(g.workspace.GoBinPath())
 	if err != nil {
 		return err
 	}
 
-	brokenLinks, err := g.fs.ListBrokenLinks(g.workspace.GetGoBinPath())
+	brokenLinks, err := g.fs.ListBrokenLinks(g.workspace.GoBinPath())
 	if err != nil {
 		return err
 	}
@@ -98,7 +98,7 @@ func (g *Gobin) DiagnoseBinaries(ctx context.Context, asJSON bool, parallelism i
 	)
 
 	for _, link := range brokenLinks {
-		target, linkErr := g.fs.GetSymlinkTarget(link)
+		target, linkErr := g.fs.SymlinkTarget(link)
 		if linkErr != nil {
 			return linkErr
 		}
@@ -175,7 +175,7 @@ func (g *Gobin) InstallPackages(
 			return name
 		}
 
-		return pkg.GetBinaryName()
+		return pkg.BinaryName()
 	}
 
 	return runWithProgress(ctx, g, parallelism, packages, getName, "installed", "",
@@ -191,7 +191,7 @@ func (g *Gobin) InstallPackages(
 // managed, or the managed ones that are pinned. It returns an error if the
 // binaries cannot be listed. If asJSON is true, it prints them as JSON instead.
 func (g *Gobin) ListBinaries(managed, asJSON bool) error {
-	binInfos, err := g.binaryManager.GetAllBinaryInfos(managed)
+	binInfos, err := g.binaryManager.AllBinaryInfos(managed)
 	if err != nil {
 		return err
 	}
@@ -243,7 +243,7 @@ func (g *Gobin) ListOutdatedBinaries(
 	asJSON bool,
 	parallelism int,
 ) error {
-	binInfos, err := g.binaryManager.GetAllBinaryInfos(false)
+	binInfos, err := g.binaryManager.AllBinaryInfos(false)
 	if err != nil {
 		return err
 	}
@@ -258,7 +258,7 @@ func (g *Gobin) ListOutdatedBinaries(
 		func(info model.BinaryInfo, onProgress func(string)) (result, error) {
 			onProgress("checking for updates")
 
-			upgradeInfo, infoErr := g.binaryManager.GetBinaryUpgradeInfo(ctx, info, checkMajor)
+			upgradeInfo, infoErr := g.binaryManager.BinaryUpgradeInfo(ctx, info, checkMajor)
 			if errors.Is(infoErr, toolchain.ErrBinaryBuiltWithoutGoModules) {
 				return result{}, nil
 			} else if infoErr != nil {
@@ -322,7 +322,7 @@ func (g *Gobin) ListOutdatedBinaries(
 // cannot be migrated, or if a given binary is already managed. If dryRun is true,
 // it only shows what it would migrate.
 func (g *Gobin) MigrateBinaries(ctx context.Context, dryRun bool, bins ...model.Binary) error {
-	binPaths, err := g.getBinaryPaths(bins)
+	binPaths, err := g.binaryPaths(bins)
 	if err != nil {
 		return err
 	}
@@ -362,14 +362,14 @@ func (g *Gobin) PinBinaries(ctx context.Context, kind model.Kind, bins ...model.
 // PrintBinaryInfo prints the information of a binary. It returns an error if the
 // binary cannot be found. If asJSON is true, it prints the information as JSON.
 func (g *Gobin) PrintBinaryInfo(bin model.Binary, asJSON bool) error {
-	info, err := g.binaryManager.GetBinaryInfo(
-		filepath.Join(g.workspace.GetGoBinPath(), bin.String()),
+	info, err := g.binaryManager.BinaryInfo(
+		filepath.Join(g.workspace.GoBinPath(), bin.String()),
 	)
 	if err != nil {
 		return binaryError("getting info for", bin.String(), err)
 	}
 
-	info.Size, err = g.fs.GetFileSize(info.FullPath)
+	info.Size, err = g.fs.FileSize(info.FullPath)
 	if err != nil {
 		return binaryError("getting info for", bin.String(), err)
 	}
@@ -427,7 +427,7 @@ func (g *Gobin) PrintBinaryInfo(bin model.Binary, asJSON bool) error {
 // module version to the standard output (or another defined [io.Writer]), or an
 // error if the binary cannot be found.
 func (g *Gobin) PrintShortVersion(path string) error {
-	binInfo, err := g.binaryManager.GetBinaryInfo(path)
+	binInfo, err := g.binaryManager.BinaryInfo(path)
 	if err != nil {
 		return err
 	}
@@ -441,7 +441,7 @@ func (g *Gobin) PrintShortVersion(path string) error {
 // version, Go version, OS, and architecture to the standard output (or another
 // defined [io.Writer]), or an error if the binary cannot be found.
 func (g *Gobin) PrintVersion(path string) error {
-	binInfo, err := g.binaryManager.GetBinaryInfo(path)
+	binInfo, err := g.binaryManager.BinaryInfo(path)
 	if err != nil {
 		return err
 	}
@@ -466,7 +466,7 @@ func (g *Gobin) PrintVersion(path string) error {
 func (g *Gobin) PruneBinaries(ctx context.Context, stdIn io.Reader, dryRun bool, bins ...model.Binary) error {
 	pruneAll := len(bins) == 0
 
-	paths, err := g.getPrunablePaths(bins)
+	paths, err := g.prunablePaths(bins)
 	if err != nil {
 		return err
 	}
@@ -496,7 +496,7 @@ func (g *Gobin) PruneBinaries(ctx context.Context, stdIn io.Reader, dryRun bool,
 			res := result{text: bin.Version.String(), planned: dryRun}
 
 			var pruneErr error
-			if res.freed, pruneErr = g.fs.GetFileSize(path); errors.Is(pruneErr, os.ErrNotExist) {
+			if res.freed, pruneErr = g.fs.FileSize(path); errors.Is(pruneErr, os.ErrNotExist) {
 				pruneErr = toolchain.ErrBinaryNotFound
 			}
 
@@ -517,7 +517,7 @@ func (g *Gobin) PruneBinaries(ctx context.Context, stdIn io.Reader, dryRun bool,
 // command runs in parallel, launching go routines to rebuild the binaries up to
 // the given parallelism.
 func (g *Gobin) RebuildBinaries(ctx context.Context, parallelism int, bins ...model.Binary) error {
-	binPaths, err := g.getBinaryPaths(bins)
+	binPaths, err := g.binaryPaths(bins)
 	if err != nil {
 		return err
 	}
@@ -539,7 +539,7 @@ func (g *Gobin) RebuildBinaries(ctx context.Context, parallelism int, bins ...mo
 // an error if the binary cannot be found. If the open flag is set, it opens the
 // repository URL in the default system browser.
 func (g *Gobin) ShowBinaryRepository(ctx context.Context, bin model.Binary, open bool) error {
-	repoURL, err := g.binaryManager.GetBinaryRepository(ctx, bin)
+	repoURL, err := g.binaryManager.BinaryRepository(ctx, bin)
 	if err != nil {
 		return binaryError("getting repository for", bin.String(), err)
 	}
@@ -590,7 +590,7 @@ func (g *Gobin) UpgradeBinaries(
 	parallelism int,
 	bins ...model.Binary,
 ) error {
-	binPaths, err := g.getBinaryPaths(bins)
+	binPaths, err := g.binaryPaths(bins)
 	if err != nil {
 		return err
 	}
@@ -612,11 +612,11 @@ func (g *Gobin) UpgradeBinaries(
 	)
 }
 
-// getPrunablePaths returns the paths of the given managed binaries, or of all of
+// prunablePaths returns the paths of the given managed binaries, or of all of
 // them if none is given, except the pinned ones.
-func (g *Gobin) getPrunablePaths(bins []model.Binary) ([]string, error) {
+func (g *Gobin) prunablePaths(bins []model.Binary) ([]string, error) {
 	if len(bins) == 0 {
-		binPaths, err := g.fs.ListBinaries(g.workspace.GetInternalBinPath())
+		binPaths, err := g.fs.ListBinaries(g.workspace.InternalBinPath())
 		if err != nil {
 			return nil, err
 		}
@@ -631,10 +631,10 @@ func (g *Gobin) getPrunablePaths(bins []model.Binary) ([]string, error) {
 
 	var paths []string
 	for _, bin := range bins {
-		binPaths, err := g.binaryManager.GetPrunablePaths(bin)
+		binPaths, err := g.binaryManager.PrunablePaths(bin)
 		if errors.Is(err, toolchain.ErrBinaryNotFound) {
 			// It is reported with the results of the other binaries.
-			binPaths = []string{filepath.Join(g.workspace.GetInternalBinPath(), bin.String())}
+			binPaths = []string{filepath.Join(g.workspace.InternalBinPath(), bin.String())}
 		} else if err != nil {
 			return nil, err
 		}
@@ -657,12 +657,12 @@ func (g *Gobin) checkUpgrade(
 ) (model.BinaryUpgradeInfo, error) {
 	onProgress("checking for updates")
 
-	info, err := g.binaryManager.GetBinaryInfo(path)
+	info, err := g.binaryManager.BinaryInfo(path)
 	if err != nil {
 		return model.BinaryUpgradeInfo{}, err
 	}
 
-	return g.binaryManager.GetBinaryUpgradeInfo(ctx, info, majorUpgrade)
+	return g.binaryManager.BinaryUpgradeInfo(ctx, info, majorUpgrade)
 }
 
 // confirmPrune shows the binaries to delete and asks for confirmation. It stops
@@ -671,7 +671,7 @@ func (g *Gobin) confirmPrune(ctx context.Context, stdIn io.Reader, paths []strin
 	var total int64
 	rows := [][]string{{"These binaries will be deleted:"}}
 	for _, path := range paths {
-		size, err := g.fs.GetFileSize(path)
+		size, err := g.fs.FileSize(path)
 		if err != nil {
 			return false, err
 		}
@@ -710,10 +710,10 @@ func (g *Gobin) confirmPrune(ctx context.Context, stdIn io.Reader, paths []strin
 	}
 }
 
-// getBinaryPaths returns the paths of the given binaries in the Go binary
+// binaryPaths returns the paths of the given binaries in the Go binary
 // directory, or of all binaries in it if none is given.
-func (g *Gobin) getBinaryPaths(bins []model.Binary) ([]string, error) {
-	goBinPath := g.workspace.GetGoBinPath()
+func (g *Gobin) binaryPaths(bins []model.Binary) ([]string, error) {
+	goBinPath := g.workspace.GoBinPath()
 	if len(bins) == 0 {
 		return g.fs.ListBinaries(goBinPath)
 	}
@@ -788,7 +788,7 @@ func checkLinkConflicts(packages []model.Package, kind model.Kind) error {
 	links := map[string]model.Package{}
 
 	for _, pkg := range packages {
-		link, known := pkg.GetLinkName(pkg.GetBinaryName(), kind)
+		link, known := pkg.LinkName(pkg.BinaryName(), kind)
 		if !known {
 			continue
 		}
@@ -836,13 +836,13 @@ func (g *Gobin) printDiagnostics(ctx context.Context, reports []model.Diagnostic
 
 		if len(report.Issues) > 0 || len(report.FailedChecks) > 0 {
 			rows = append(rows, []string{strings.TrimSpace(symbol + " " + report.Name + columnGap + report.Version)})
-			rows = append(rows, g.getDiagnosticRows(ctx, report)...)
+			rows = append(rows, g.diagnosticRows(ctx, report)...)
 		}
 	}
 
 	if notInPath {
 		rows = slices.Insert(rows, 0, []string{
-			g.colorize("✗", "red") + " " + g.workspace.GetGoBinPath() + " is not in PATH",
+			g.colorize("✗", "red") + " " + g.workspace.GoBinPath() + " is not in PATH",
 		})
 	}
 
@@ -858,9 +858,9 @@ func (g *Gobin) printDiagnostics(ctx context.Context, reports []model.Diagnostic
 	return g.printRows(append(rows, []string{summary}))
 }
 
-// getDiagnosticRows returns a row for each issue of a binary, with the details
+// diagnosticRows returns a row for each issue of a binary, with the details
 // and the command that may solve it, if any.
-func (g *Gobin) getDiagnosticRows(ctx context.Context, report model.DiagnosticReport) [][]string {
+func (g *Gobin) diagnosticRows(ctx context.Context, report model.DiagnosticReport) [][]string {
 	var rows [][]string
 	for _, issue := range report.Issues {
 		row := []string{"    " + strings.ReplaceAll(issue.Type, "-", " "), issue.Details}
@@ -873,7 +873,7 @@ func (g *Gobin) getDiagnosticRows(ctx context.Context, report model.DiagnosticRe
 			rows = append(rows, []string{"", path})
 		}
 
-		for _, line := range getVulnerabilityLines(ctx, issue.Vulnerabilities) {
+		for _, line := range vulnerabilityLines(ctx, issue.Vulnerabilities) {
 			rows = append(rows, []string{"", line})
 		}
 	}
@@ -944,9 +944,9 @@ func newDiagnosticReport(diag model.BinaryDiagnostic) model.DiagnosticReport {
 	return report
 }
 
-// getVulnerabilityLines returns the first vulnerabilities in a single line, or
+// vulnerabilityLines returns the first vulnerabilities in a single line, or
 // each of them with its link if the output is verbose.
-func getVulnerabilityLines(ctx context.Context, vulns []model.Vulnerability) []string {
+func vulnerabilityLines(ctx context.Context, vulns []model.Vulnerability) []string {
 	if len(vulns) == 0 {
 		return nil
 	}

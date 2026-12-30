@@ -44,12 +44,12 @@ func (_m *Workspace) EXPECT() *Workspace_Expecter {
 	return &Workspace_Expecter{mock: &_m.Mock}
 }
 
-// GetGoBinPath provides a mock function for the type Workspace
-func (_mock *Workspace) GetGoBinPath() string {
+// GoBinPath provides a mock function for the type Workspace
+func (_mock *Workspace) GoBinPath() string {
 	ret := _mock.Called()
 
 	if len(ret) == 0 {
-		panic("no return value specified for GetGoBinPath")
+		panic("no return value specified for GoBinPath")
 	}
 
 	var r0 string
@@ -61,205 +61,29 @@ func (_mock *Workspace) GetGoBinPath() string {
 	return r0
 }
 
-// Workspace_GetGoBinPath_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetGoBinPath'
-type Workspace_GetGoBinPath_Call struct {
+// Workspace_GoBinPath_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GoBinPath'
+type Workspace_GoBinPath_Call struct {
 	*mock.Call
 }
 
-// GetGoBinPath is a helper method to define mock.On call
-func (_e *Workspace_Expecter) GetGoBinPath() *Workspace_GetGoBinPath_Call {
-	return &Workspace_GetGoBinPath_Call{Call: _e.mock.On("GetGoBinPath")}
+// GoBinPath is a helper method to define mock.On call
+func (_e *Workspace_Expecter) GoBinPath() *Workspace_GoBinPath_Call {
+	return &Workspace_GoBinPath_Call{Call: _e.mock.On("GoBinPath")}
 }
 
-func (_c *Workspace_GetGoBinPath_Call) Run(run func()) *Workspace_GetGoBinPath_Call {
+func (_c *Workspace_GoBinPath_Call) Run(run func()) *Workspace_GoBinPath_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		run()
 	})
 	return _c
 }
 
-func (_c *Workspace_GetGoBinPath_Call) Return(s string) *Workspace_GetGoBinPath_Call {
+func (_c *Workspace_GoBinPath_Call) Return(s string) *Workspace_GoBinPath_Call {
 	_c.Call.Return(s)
 	return _c
 }
 
-func (_c *Workspace_GetGoBinPath_Call) RunAndReturn(run func() string) *Workspace_GetGoBinPath_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// GetInternalBasePath provides a mock function for the type Workspace
-func (_mock *Workspace) GetInternalBasePath() string {
-	ret := _mock.Called()
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetInternalBasePath")
-	}
-
-	var r0 string
-	if returnFunc, ok := ret.Get(0).(func() string); ok {
-		r0 = returnFunc()
-	} else {
-		r0 = ret.Get(0).(string)
-	}
-	return r0
-}
-
-// Workspace_GetInternalBasePath_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetInternalBasePath'
-type Workspace_GetInternalBasePath_Call struct {
-	*mock.Call
-}
-
-// GetInternalBasePath is a helper method to define mock.On call
-func (_e *Workspace_Expecter) GetInternalBasePath() *Workspace_GetInternalBasePath_Call {
-	return &Workspace_GetInternalBasePath_Call{Call: _e.mock.On("GetInternalBasePath")}
-}
-
-func (_c *Workspace_GetInternalBasePath_Call) Run(run func()) *Workspace_GetInternalBasePath_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run()
-	})
-	return _c
-}
-
-func (_c *Workspace_GetInternalBasePath_Call) Return(s string) *Workspace_GetInternalBasePath_Call {
-	_c.Call.Return(s)
-	return _c
-}
-
-func (_c *Workspace_GetInternalBasePath_Call) RunAndReturn(run func() string) *Workspace_GetInternalBasePath_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// GetInternalBinPath provides a mock function for the type Workspace
-func (_mock *Workspace) GetInternalBinPath() string {
-	ret := _mock.Called()
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetInternalBinPath")
-	}
-
-	var r0 string
-	if returnFunc, ok := ret.Get(0).(func() string); ok {
-		r0 = returnFunc()
-	} else {
-		r0 = ret.Get(0).(string)
-	}
-	return r0
-}
-
-// Workspace_GetInternalBinPath_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetInternalBinPath'
-type Workspace_GetInternalBinPath_Call struct {
-	*mock.Call
-}
-
-// GetInternalBinPath is a helper method to define mock.On call
-func (_e *Workspace_Expecter) GetInternalBinPath() *Workspace_GetInternalBinPath_Call {
-	return &Workspace_GetInternalBinPath_Call{Call: _e.mock.On("GetInternalBinPath")}
-}
-
-func (_c *Workspace_GetInternalBinPath_Call) Run(run func()) *Workspace_GetInternalBinPath_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run()
-	})
-	return _c
-}
-
-func (_c *Workspace_GetInternalBinPath_Call) Return(s string) *Workspace_GetInternalBinPath_Call {
-	_c.Call.Return(s)
-	return _c
-}
-
-func (_c *Workspace_GetInternalBinPath_Call) RunAndReturn(run func() string) *Workspace_GetInternalBinPath_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// GetInternalTempPath provides a mock function for the type Workspace
-func (_mock *Workspace) GetInternalTempPath() string {
-	ret := _mock.Called()
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetInternalTempPath")
-	}
-
-	var r0 string
-	if returnFunc, ok := ret.Get(0).(func() string); ok {
-		r0 = returnFunc()
-	} else {
-		r0 = ret.Get(0).(string)
-	}
-	return r0
-}
-
-// Workspace_GetInternalTempPath_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetInternalTempPath'
-type Workspace_GetInternalTempPath_Call struct {
-	*mock.Call
-}
-
-// GetInternalTempPath is a helper method to define mock.On call
-func (_e *Workspace_Expecter) GetInternalTempPath() *Workspace_GetInternalTempPath_Call {
-	return &Workspace_GetInternalTempPath_Call{Call: _e.mock.On("GetInternalTempPath")}
-}
-
-func (_c *Workspace_GetInternalTempPath_Call) Run(run func()) *Workspace_GetInternalTempPath_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run()
-	})
-	return _c
-}
-
-func (_c *Workspace_GetInternalTempPath_Call) Return(s string) *Workspace_GetInternalTempPath_Call {
-	_c.Call.Return(s)
-	return _c
-}
-
-func (_c *Workspace_GetInternalTempPath_Call) RunAndReturn(run func() string) *Workspace_GetInternalTempPath_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// GetStatePath provides a mock function for the type Workspace
-func (_mock *Workspace) GetStatePath() string {
-	ret := _mock.Called()
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetStatePath")
-	}
-
-	var r0 string
-	if returnFunc, ok := ret.Get(0).(func() string); ok {
-		r0 = returnFunc()
-	} else {
-		r0 = ret.Get(0).(string)
-	}
-	return r0
-}
-
-// Workspace_GetStatePath_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetStatePath'
-type Workspace_GetStatePath_Call struct {
-	*mock.Call
-}
-
-// GetStatePath is a helper method to define mock.On call
-func (_e *Workspace_Expecter) GetStatePath() *Workspace_GetStatePath_Call {
-	return &Workspace_GetStatePath_Call{Call: _e.mock.On("GetStatePath")}
-}
-
-func (_c *Workspace_GetStatePath_Call) Run(run func()) *Workspace_GetStatePath_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run()
-	})
-	return _c
-}
-
-func (_c *Workspace_GetStatePath_Call) Return(s string) *Workspace_GetStatePath_Call {
-	_c.Call.Return(s)
-	return _c
-}
-
-func (_c *Workspace_GetStatePath_Call) RunAndReturn(run func() string) *Workspace_GetStatePath_Call {
+func (_c *Workspace_GoBinPath_Call) RunAndReturn(run func() string) *Workspace_GoBinPath_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -304,6 +128,182 @@ func (_c *Workspace_Initialize_Call) Return(err error) *Workspace_Initialize_Cal
 }
 
 func (_c *Workspace_Initialize_Call) RunAndReturn(run func() error) *Workspace_Initialize_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// InternalBasePath provides a mock function for the type Workspace
+func (_mock *Workspace) InternalBasePath() string {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for InternalBasePath")
+	}
+
+	var r0 string
+	if returnFunc, ok := ret.Get(0).(func() string); ok {
+		r0 = returnFunc()
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+	return r0
+}
+
+// Workspace_InternalBasePath_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'InternalBasePath'
+type Workspace_InternalBasePath_Call struct {
+	*mock.Call
+}
+
+// InternalBasePath is a helper method to define mock.On call
+func (_e *Workspace_Expecter) InternalBasePath() *Workspace_InternalBasePath_Call {
+	return &Workspace_InternalBasePath_Call{Call: _e.mock.On("InternalBasePath")}
+}
+
+func (_c *Workspace_InternalBasePath_Call) Run(run func()) *Workspace_InternalBasePath_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *Workspace_InternalBasePath_Call) Return(s string) *Workspace_InternalBasePath_Call {
+	_c.Call.Return(s)
+	return _c
+}
+
+func (_c *Workspace_InternalBasePath_Call) RunAndReturn(run func() string) *Workspace_InternalBasePath_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// InternalBinPath provides a mock function for the type Workspace
+func (_mock *Workspace) InternalBinPath() string {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for InternalBinPath")
+	}
+
+	var r0 string
+	if returnFunc, ok := ret.Get(0).(func() string); ok {
+		r0 = returnFunc()
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+	return r0
+}
+
+// Workspace_InternalBinPath_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'InternalBinPath'
+type Workspace_InternalBinPath_Call struct {
+	*mock.Call
+}
+
+// InternalBinPath is a helper method to define mock.On call
+func (_e *Workspace_Expecter) InternalBinPath() *Workspace_InternalBinPath_Call {
+	return &Workspace_InternalBinPath_Call{Call: _e.mock.On("InternalBinPath")}
+}
+
+func (_c *Workspace_InternalBinPath_Call) Run(run func()) *Workspace_InternalBinPath_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *Workspace_InternalBinPath_Call) Return(s string) *Workspace_InternalBinPath_Call {
+	_c.Call.Return(s)
+	return _c
+}
+
+func (_c *Workspace_InternalBinPath_Call) RunAndReturn(run func() string) *Workspace_InternalBinPath_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// InternalTempPath provides a mock function for the type Workspace
+func (_mock *Workspace) InternalTempPath() string {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for InternalTempPath")
+	}
+
+	var r0 string
+	if returnFunc, ok := ret.Get(0).(func() string); ok {
+		r0 = returnFunc()
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+	return r0
+}
+
+// Workspace_InternalTempPath_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'InternalTempPath'
+type Workspace_InternalTempPath_Call struct {
+	*mock.Call
+}
+
+// InternalTempPath is a helper method to define mock.On call
+func (_e *Workspace_Expecter) InternalTempPath() *Workspace_InternalTempPath_Call {
+	return &Workspace_InternalTempPath_Call{Call: _e.mock.On("InternalTempPath")}
+}
+
+func (_c *Workspace_InternalTempPath_Call) Run(run func()) *Workspace_InternalTempPath_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *Workspace_InternalTempPath_Call) Return(s string) *Workspace_InternalTempPath_Call {
+	_c.Call.Return(s)
+	return _c
+}
+
+func (_c *Workspace_InternalTempPath_Call) RunAndReturn(run func() string) *Workspace_InternalTempPath_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// StatePath provides a mock function for the type Workspace
+func (_mock *Workspace) StatePath() string {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for StatePath")
+	}
+
+	var r0 string
+	if returnFunc, ok := ret.Get(0).(func() string); ok {
+		r0 = returnFunc()
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+	return r0
+}
+
+// Workspace_StatePath_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StatePath'
+type Workspace_StatePath_Call struct {
+	*mock.Call
+}
+
+// StatePath is a helper method to define mock.On call
+func (_e *Workspace_Expecter) StatePath() *Workspace_StatePath_Call {
+	return &Workspace_StatePath_Call{Call: _e.mock.On("StatePath")}
+}
+
+func (_c *Workspace_StatePath_Call) Run(run func()) *Workspace_StatePath_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *Workspace_StatePath_Call) Return(s string) *Workspace_StatePath_Call {
+	_c.Call.Return(s)
+	return _c
+}
+
+func (_c *Workspace_StatePath_Call) RunAndReturn(run func() string) *Workspace_StatePath_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -347,7 +347,7 @@ func TestFileSystem_ResolvePath(t *testing.T) {
 	}
 }
 
-func TestFileSystem_GetFileSize(t *testing.T) {
+func TestFileSystem_FileSize(t *testing.T) {
 	t.Parallel()
 
 	fs := system.NewFileSystem()
@@ -355,15 +355,15 @@ func TestFileSystem_GetFileSize(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte("12345"), 0o600))
 	require.NoError(t, os.Symlink(path, path+"-link"))
 
-	size, err := fs.GetFileSize(path + "-link")
+	size, err := fs.FileSize(path + "-link")
 	require.NoError(t, err)
 	assert.Equal(t, int64(5), size)
 
-	_, err = fs.GetFileSize(path + "-missing")
+	_, err = fs.FileSize(path + "-missing")
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
-func TestFileSystem_GetSymlinkTarget(t *testing.T) {
+func TestFileSystem_SymlinkTarget(t *testing.T) {
 	t.Parallel()
 
 	fs := system.NewFileSystem()
@@ -376,7 +376,7 @@ func TestFileSystem_GetSymlinkTarget(t *testing.T) {
 	err = os.Symlink(filepath.Join(tempDir, "bin1"), filepath.Join(tempDir, "bin"))
 	require.NoError(t, err)
 
-	target, err := fs.GetSymlinkTarget(filepath.Join(tempDir, "bin"))
+	target, err := fs.SymlinkTarget(filepath.Join(tempDir, "bin"))
 	require.NoError(t, err)
 	require.Equal(t, filepath.Join(tempDir, "bin1"), target)
 }

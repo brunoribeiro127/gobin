@@ -41,7 +41,7 @@ func TestNewPackage(t *testing.T) {
 	}
 }
 
-func TestPackage_GetBinaryName(t *testing.T) {
+func TestPackage_BinaryName(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct {
@@ -69,7 +69,7 @@ func TestPackage_GetBinaryName(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			result := model.NewPackage(tc.pkg).GetBinaryName()
+			result := model.NewPackage(tc.pkg).BinaryName()
 			assert.Equal(t, tc.expected, result)
 		})
 	}
@@ -149,7 +149,7 @@ func TestPackage_String(t *testing.T) {
 	}
 }
 
-func TestPackage_GetLinkName(t *testing.T) {
+func TestPackage_LinkName(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct {
@@ -175,7 +175,7 @@ func TestPackage_GetLinkName(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			link, known := model.NewPackage("example.com/tool@"+tc.version).GetLinkName("tool", tc.kind)
+			link, known := model.NewPackage("example.com/tool@"+tc.version).LinkName("tool", tc.kind)
 			assert.Equal(t, tc.expected, link)
 			assert.Equal(t, tc.known, known)
 		})

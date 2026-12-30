@@ -37,7 +37,7 @@ func runWithProgress[T any](
 	g *Gobin,
 	parallelism int,
 	items []T,
-	getName func(T) string,
+	nameOf func(T) string,
 	doneWord, unchangedWord string,
 	run func(item T, onProgress func(status string)) (result, error),
 ) error {
@@ -45,7 +45,7 @@ func runWithProgress[T any](
 	indexes := make([]int, len(items))
 	for i, item := range items {
 		indexes[i] = i
-		width = max(width, len(getName(item)))
+		width = max(width, len(nameOf(item)))
 	}
 
 	var done, unchanged, failed atomic.Int32
@@ -54,7 +54,7 @@ func runWithProgress[T any](
 	progress := newProgress(ctx, g.stdOut, g.isTerminal)
 
 	err := forEach(parallelism, indexes, func(i int) error {
-		line := fmt.Sprintf("%-*s  ", width, getName(items[i]))
+		line := fmt.Sprintf("%-*s  ", width, nameOf(items[i]))
 		defer progress.set(i, "")
 
 		res, err := run(items[i], func(status string) { progress.set(i, line+status) })

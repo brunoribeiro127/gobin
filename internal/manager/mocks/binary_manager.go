@@ -47,6 +47,266 @@ func (_m *BinaryManager) EXPECT() *BinaryManager_Expecter {
 	return &BinaryManager_Expecter{mock: &_m.Mock}
 }
 
+// AllBinaryInfos provides a mock function for the type BinaryManager
+func (_mock *BinaryManager) AllBinaryInfos(managed bool) ([]model.BinaryInfo, error) {
+	ret := _mock.Called(managed)
+
+	if len(ret) == 0 {
+		panic("no return value specified for AllBinaryInfos")
+	}
+
+	var r0 []model.BinaryInfo
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(bool) ([]model.BinaryInfo, error)); ok {
+		return returnFunc(managed)
+	}
+	if returnFunc, ok := ret.Get(0).(func(bool) []model.BinaryInfo); ok {
+		r0 = returnFunc(managed)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]model.BinaryInfo)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(bool) error); ok {
+		r1 = returnFunc(managed)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// BinaryManager_AllBinaryInfos_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AllBinaryInfos'
+type BinaryManager_AllBinaryInfos_Call struct {
+	*mock.Call
+}
+
+// AllBinaryInfos is a helper method to define mock.On call
+//   - managed bool
+func (_e *BinaryManager_Expecter) AllBinaryInfos(managed any) *BinaryManager_AllBinaryInfos_Call {
+	return &BinaryManager_AllBinaryInfos_Call{Call: _e.mock.On("AllBinaryInfos", managed)}
+}
+
+func (_c *BinaryManager_AllBinaryInfos_Call) Run(run func(managed bool)) *BinaryManager_AllBinaryInfos_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 bool
+		if args[0] != nil {
+			arg0 = args[0].(bool)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *BinaryManager_AllBinaryInfos_Call) Return(binaryInfos []model.BinaryInfo, err error) *BinaryManager_AllBinaryInfos_Call {
+	_c.Call.Return(binaryInfos, err)
+	return _c
+}
+
+func (_c *BinaryManager_AllBinaryInfos_Call) RunAndReturn(run func(managed bool) ([]model.BinaryInfo, error)) *BinaryManager_AllBinaryInfos_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// BinaryInfo provides a mock function for the type BinaryManager
+func (_mock *BinaryManager) BinaryInfo(path string) (model.BinaryInfo, error) {
+	ret := _mock.Called(path)
+
+	if len(ret) == 0 {
+		panic("no return value specified for BinaryInfo")
+	}
+
+	var r0 model.BinaryInfo
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string) (model.BinaryInfo, error)); ok {
+		return returnFunc(path)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string) model.BinaryInfo); ok {
+		r0 = returnFunc(path)
+	} else {
+		r0 = ret.Get(0).(model.BinaryInfo)
+	}
+	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
+		r1 = returnFunc(path)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// BinaryManager_BinaryInfo_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'BinaryInfo'
+type BinaryManager_BinaryInfo_Call struct {
+	*mock.Call
+}
+
+// BinaryInfo is a helper method to define mock.On call
+//   - path string
+func (_e *BinaryManager_Expecter) BinaryInfo(path any) *BinaryManager_BinaryInfo_Call {
+	return &BinaryManager_BinaryInfo_Call{Call: _e.mock.On("BinaryInfo", path)}
+}
+
+func (_c *BinaryManager_BinaryInfo_Call) Run(run func(path string)) *BinaryManager_BinaryInfo_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *BinaryManager_BinaryInfo_Call) Return(binaryInfo model.BinaryInfo, err error) *BinaryManager_BinaryInfo_Call {
+	_c.Call.Return(binaryInfo, err)
+	return _c
+}
+
+func (_c *BinaryManager_BinaryInfo_Call) RunAndReturn(run func(path string) (model.BinaryInfo, error)) *BinaryManager_BinaryInfo_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// BinaryRepository provides a mock function for the type BinaryManager
+func (_mock *BinaryManager) BinaryRepository(ctx context.Context, bin model.Binary) (string, error) {
+	ret := _mock.Called(ctx, bin)
+
+	if len(ret) == 0 {
+		panic("no return value specified for BinaryRepository")
+	}
+
+	var r0 string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, model.Binary) (string, error)); ok {
+		return returnFunc(ctx, bin)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, model.Binary) string); ok {
+		r0 = returnFunc(ctx, bin)
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, model.Binary) error); ok {
+		r1 = returnFunc(ctx, bin)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// BinaryManager_BinaryRepository_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'BinaryRepository'
+type BinaryManager_BinaryRepository_Call struct {
+	*mock.Call
+}
+
+// BinaryRepository is a helper method to define mock.On call
+//   - ctx context.Context
+//   - bin model.Binary
+func (_e *BinaryManager_Expecter) BinaryRepository(ctx any, bin any) *BinaryManager_BinaryRepository_Call {
+	return &BinaryManager_BinaryRepository_Call{Call: _e.mock.On("BinaryRepository", ctx, bin)}
+}
+
+func (_c *BinaryManager_BinaryRepository_Call) Run(run func(ctx context.Context, bin model.Binary)) *BinaryManager_BinaryRepository_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 model.Binary
+		if args[1] != nil {
+			arg1 = args[1].(model.Binary)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *BinaryManager_BinaryRepository_Call) Return(s string, err error) *BinaryManager_BinaryRepository_Call {
+	_c.Call.Return(s, err)
+	return _c
+}
+
+func (_c *BinaryManager_BinaryRepository_Call) RunAndReturn(run func(ctx context.Context, bin model.Binary) (string, error)) *BinaryManager_BinaryRepository_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// BinaryUpgradeInfo provides a mock function for the type BinaryManager
+func (_mock *BinaryManager) BinaryUpgradeInfo(ctx context.Context, info model.BinaryInfo, checkMajor bool) (model.BinaryUpgradeInfo, error) {
+	ret := _mock.Called(ctx, info, checkMajor)
+
+	if len(ret) == 0 {
+		panic("no return value specified for BinaryUpgradeInfo")
+	}
+
+	var r0 model.BinaryUpgradeInfo
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, model.BinaryInfo, bool) (model.BinaryUpgradeInfo, error)); ok {
+		return returnFunc(ctx, info, checkMajor)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, model.BinaryInfo, bool) model.BinaryUpgradeInfo); ok {
+		r0 = returnFunc(ctx, info, checkMajor)
+	} else {
+		r0 = ret.Get(0).(model.BinaryUpgradeInfo)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, model.BinaryInfo, bool) error); ok {
+		r1 = returnFunc(ctx, info, checkMajor)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// BinaryManager_BinaryUpgradeInfo_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'BinaryUpgradeInfo'
+type BinaryManager_BinaryUpgradeInfo_Call struct {
+	*mock.Call
+}
+
+// BinaryUpgradeInfo is a helper method to define mock.On call
+//   - ctx context.Context
+//   - info model.BinaryInfo
+//   - checkMajor bool
+func (_e *BinaryManager_Expecter) BinaryUpgradeInfo(ctx any, info any, checkMajor any) *BinaryManager_BinaryUpgradeInfo_Call {
+	return &BinaryManager_BinaryUpgradeInfo_Call{Call: _e.mock.On("BinaryUpgradeInfo", ctx, info, checkMajor)}
+}
+
+func (_c *BinaryManager_BinaryUpgradeInfo_Call) Run(run func(ctx context.Context, info model.BinaryInfo, checkMajor bool)) *BinaryManager_BinaryUpgradeInfo_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 model.BinaryInfo
+		if args[1] != nil {
+			arg1 = args[1].(model.BinaryInfo)
+		}
+		var arg2 bool
+		if args[2] != nil {
+			arg2 = args[2].(bool)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *BinaryManager_BinaryUpgradeInfo_Call) Return(binaryUpgradeInfo model.BinaryUpgradeInfo, err error) *BinaryManager_BinaryUpgradeInfo_Call {
+	_c.Call.Return(binaryUpgradeInfo, err)
+	return _c
+}
+
+func (_c *BinaryManager_BinaryUpgradeInfo_Call) RunAndReturn(run func(ctx context.Context, info model.BinaryInfo, checkMajor bool) (model.BinaryUpgradeInfo, error)) *BinaryManager_BinaryUpgradeInfo_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // DiagnoseBinary provides a mock function for the type BinaryManager
 func (_mock *BinaryManager) DiagnoseBinary(ctx context.Context, path string) (model.BinaryDiagnostic, error) {
 	ret := _mock.Called(ctx, path)
@@ -109,328 +369,6 @@ func (_c *BinaryManager_DiagnoseBinary_Call) Return(binaryDiagnostic model.Binar
 }
 
 func (_c *BinaryManager_DiagnoseBinary_Call) RunAndReturn(run func(ctx context.Context, path string) (model.BinaryDiagnostic, error)) *BinaryManager_DiagnoseBinary_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// GetAllBinaryInfos provides a mock function for the type BinaryManager
-func (_mock *BinaryManager) GetAllBinaryInfos(managed bool) ([]model.BinaryInfo, error) {
-	ret := _mock.Called(managed)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetAllBinaryInfos")
-	}
-
-	var r0 []model.BinaryInfo
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(bool) ([]model.BinaryInfo, error)); ok {
-		return returnFunc(managed)
-	}
-	if returnFunc, ok := ret.Get(0).(func(bool) []model.BinaryInfo); ok {
-		r0 = returnFunc(managed)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]model.BinaryInfo)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(bool) error); ok {
-		r1 = returnFunc(managed)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// BinaryManager_GetAllBinaryInfos_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetAllBinaryInfos'
-type BinaryManager_GetAllBinaryInfos_Call struct {
-	*mock.Call
-}
-
-// GetAllBinaryInfos is a helper method to define mock.On call
-//   - managed bool
-func (_e *BinaryManager_Expecter) GetAllBinaryInfos(managed any) *BinaryManager_GetAllBinaryInfos_Call {
-	return &BinaryManager_GetAllBinaryInfos_Call{Call: _e.mock.On("GetAllBinaryInfos", managed)}
-}
-
-func (_c *BinaryManager_GetAllBinaryInfos_Call) Run(run func(managed bool)) *BinaryManager_GetAllBinaryInfos_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 bool
-		if args[0] != nil {
-			arg0 = args[0].(bool)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *BinaryManager_GetAllBinaryInfos_Call) Return(binaryInfos []model.BinaryInfo, err error) *BinaryManager_GetAllBinaryInfos_Call {
-	_c.Call.Return(binaryInfos, err)
-	return _c
-}
-
-func (_c *BinaryManager_GetAllBinaryInfos_Call) RunAndReturn(run func(managed bool) ([]model.BinaryInfo, error)) *BinaryManager_GetAllBinaryInfos_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// GetBinaryInfo provides a mock function for the type BinaryManager
-func (_mock *BinaryManager) GetBinaryInfo(path string) (model.BinaryInfo, error) {
-	ret := _mock.Called(path)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetBinaryInfo")
-	}
-
-	var r0 model.BinaryInfo
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(string) (model.BinaryInfo, error)); ok {
-		return returnFunc(path)
-	}
-	if returnFunc, ok := ret.Get(0).(func(string) model.BinaryInfo); ok {
-		r0 = returnFunc(path)
-	} else {
-		r0 = ret.Get(0).(model.BinaryInfo)
-	}
-	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
-		r1 = returnFunc(path)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// BinaryManager_GetBinaryInfo_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetBinaryInfo'
-type BinaryManager_GetBinaryInfo_Call struct {
-	*mock.Call
-}
-
-// GetBinaryInfo is a helper method to define mock.On call
-//   - path string
-func (_e *BinaryManager_Expecter) GetBinaryInfo(path any) *BinaryManager_GetBinaryInfo_Call {
-	return &BinaryManager_GetBinaryInfo_Call{Call: _e.mock.On("GetBinaryInfo", path)}
-}
-
-func (_c *BinaryManager_GetBinaryInfo_Call) Run(run func(path string)) *BinaryManager_GetBinaryInfo_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *BinaryManager_GetBinaryInfo_Call) Return(binaryInfo model.BinaryInfo, err error) *BinaryManager_GetBinaryInfo_Call {
-	_c.Call.Return(binaryInfo, err)
-	return _c
-}
-
-func (_c *BinaryManager_GetBinaryInfo_Call) RunAndReturn(run func(path string) (model.BinaryInfo, error)) *BinaryManager_GetBinaryInfo_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// GetBinaryRepository provides a mock function for the type BinaryManager
-func (_mock *BinaryManager) GetBinaryRepository(ctx context.Context, bin model.Binary) (string, error) {
-	ret := _mock.Called(ctx, bin)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetBinaryRepository")
-	}
-
-	var r0 string
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, model.Binary) (string, error)); ok {
-		return returnFunc(ctx, bin)
-	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, model.Binary) string); ok {
-		r0 = returnFunc(ctx, bin)
-	} else {
-		r0 = ret.Get(0).(string)
-	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, model.Binary) error); ok {
-		r1 = returnFunc(ctx, bin)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// BinaryManager_GetBinaryRepository_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetBinaryRepository'
-type BinaryManager_GetBinaryRepository_Call struct {
-	*mock.Call
-}
-
-// GetBinaryRepository is a helper method to define mock.On call
-//   - ctx context.Context
-//   - bin model.Binary
-func (_e *BinaryManager_Expecter) GetBinaryRepository(ctx any, bin any) *BinaryManager_GetBinaryRepository_Call {
-	return &BinaryManager_GetBinaryRepository_Call{Call: _e.mock.On("GetBinaryRepository", ctx, bin)}
-}
-
-func (_c *BinaryManager_GetBinaryRepository_Call) Run(run func(ctx context.Context, bin model.Binary)) *BinaryManager_GetBinaryRepository_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 model.Binary
-		if args[1] != nil {
-			arg1 = args[1].(model.Binary)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *BinaryManager_GetBinaryRepository_Call) Return(s string, err error) *BinaryManager_GetBinaryRepository_Call {
-	_c.Call.Return(s, err)
-	return _c
-}
-
-func (_c *BinaryManager_GetBinaryRepository_Call) RunAndReturn(run func(ctx context.Context, bin model.Binary) (string, error)) *BinaryManager_GetBinaryRepository_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// GetBinaryUpgradeInfo provides a mock function for the type BinaryManager
-func (_mock *BinaryManager) GetBinaryUpgradeInfo(ctx context.Context, info model.BinaryInfo, checkMajor bool) (model.BinaryUpgradeInfo, error) {
-	ret := _mock.Called(ctx, info, checkMajor)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetBinaryUpgradeInfo")
-	}
-
-	var r0 model.BinaryUpgradeInfo
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, model.BinaryInfo, bool) (model.BinaryUpgradeInfo, error)); ok {
-		return returnFunc(ctx, info, checkMajor)
-	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, model.BinaryInfo, bool) model.BinaryUpgradeInfo); ok {
-		r0 = returnFunc(ctx, info, checkMajor)
-	} else {
-		r0 = ret.Get(0).(model.BinaryUpgradeInfo)
-	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, model.BinaryInfo, bool) error); ok {
-		r1 = returnFunc(ctx, info, checkMajor)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// BinaryManager_GetBinaryUpgradeInfo_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetBinaryUpgradeInfo'
-type BinaryManager_GetBinaryUpgradeInfo_Call struct {
-	*mock.Call
-}
-
-// GetBinaryUpgradeInfo is a helper method to define mock.On call
-//   - ctx context.Context
-//   - info model.BinaryInfo
-//   - checkMajor bool
-func (_e *BinaryManager_Expecter) GetBinaryUpgradeInfo(ctx any, info any, checkMajor any) *BinaryManager_GetBinaryUpgradeInfo_Call {
-	return &BinaryManager_GetBinaryUpgradeInfo_Call{Call: _e.mock.On("GetBinaryUpgradeInfo", ctx, info, checkMajor)}
-}
-
-func (_c *BinaryManager_GetBinaryUpgradeInfo_Call) Run(run func(ctx context.Context, info model.BinaryInfo, checkMajor bool)) *BinaryManager_GetBinaryUpgradeInfo_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 model.BinaryInfo
-		if args[1] != nil {
-			arg1 = args[1].(model.BinaryInfo)
-		}
-		var arg2 bool
-		if args[2] != nil {
-			arg2 = args[2].(bool)
-		}
-		run(
-			arg0,
-			arg1,
-			arg2,
-		)
-	})
-	return _c
-}
-
-func (_c *BinaryManager_GetBinaryUpgradeInfo_Call) Return(binaryUpgradeInfo model.BinaryUpgradeInfo, err error) *BinaryManager_GetBinaryUpgradeInfo_Call {
-	_c.Call.Return(binaryUpgradeInfo, err)
-	return _c
-}
-
-func (_c *BinaryManager_GetBinaryUpgradeInfo_Call) RunAndReturn(run func(ctx context.Context, info model.BinaryInfo, checkMajor bool) (model.BinaryUpgradeInfo, error)) *BinaryManager_GetBinaryUpgradeInfo_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// GetPrunablePaths provides a mock function for the type BinaryManager
-func (_mock *BinaryManager) GetPrunablePaths(bin model.Binary) ([]string, error) {
-	ret := _mock.Called(bin)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetPrunablePaths")
-	}
-
-	var r0 []string
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(model.Binary) ([]string, error)); ok {
-		return returnFunc(bin)
-	}
-	if returnFunc, ok := ret.Get(0).(func(model.Binary) []string); ok {
-		r0 = returnFunc(bin)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]string)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(model.Binary) error); ok {
-		r1 = returnFunc(bin)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// BinaryManager_GetPrunablePaths_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetPrunablePaths'
-type BinaryManager_GetPrunablePaths_Call struct {
-	*mock.Call
-}
-
-// GetPrunablePaths is a helper method to define mock.On call
-//   - bin model.Binary
-func (_e *BinaryManager_Expecter) GetPrunablePaths(bin any) *BinaryManager_GetPrunablePaths_Call {
-	return &BinaryManager_GetPrunablePaths_Call{Call: _e.mock.On("GetPrunablePaths", bin)}
-}
-
-func (_c *BinaryManager_GetPrunablePaths_Call) Run(run func(bin model.Binary)) *BinaryManager_GetPrunablePaths_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 model.Binary
-		if args[0] != nil {
-			arg0 = args[0].(model.Binary)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *BinaryManager_GetPrunablePaths_Call) Return(strings []string, err error) *BinaryManager_GetPrunablePaths_Call {
-	_c.Call.Return(strings, err)
-	return _c
-}
-
-func (_c *BinaryManager_GetPrunablePaths_Call) RunAndReturn(run func(bin model.Binary) ([]string, error)) *BinaryManager_GetPrunablePaths_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -647,6 +585,68 @@ func (_c *BinaryManager_PinBinary_Call) Return(binary model.Binary, err error) *
 }
 
 func (_c *BinaryManager_PinBinary_Call) RunAndReturn(run func(bin model.Binary, kind model.Kind) (model.Binary, error)) *BinaryManager_PinBinary_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PrunablePaths provides a mock function for the type BinaryManager
+func (_mock *BinaryManager) PrunablePaths(bin model.Binary) ([]string, error) {
+	ret := _mock.Called(bin)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PrunablePaths")
+	}
+
+	var r0 []string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(model.Binary) ([]string, error)); ok {
+		return returnFunc(bin)
+	}
+	if returnFunc, ok := ret.Get(0).(func(model.Binary) []string); ok {
+		r0 = returnFunc(bin)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(model.Binary) error); ok {
+		r1 = returnFunc(bin)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// BinaryManager_PrunablePaths_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PrunablePaths'
+type BinaryManager_PrunablePaths_Call struct {
+	*mock.Call
+}
+
+// PrunablePaths is a helper method to define mock.On call
+//   - bin model.Binary
+func (_e *BinaryManager_Expecter) PrunablePaths(bin any) *BinaryManager_PrunablePaths_Call {
+	return &BinaryManager_PrunablePaths_Call{Call: _e.mock.On("PrunablePaths", bin)}
+}
+
+func (_c *BinaryManager_PrunablePaths_Call) Run(run func(bin model.Binary)) *BinaryManager_PrunablePaths_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 model.Binary
+		if args[0] != nil {
+			arg0 = args[0].(model.Binary)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *BinaryManager_PrunablePaths_Call) Return(strings []string, err error) *BinaryManager_PrunablePaths_Call {
+	_c.Call.Return(strings, err)
+	return _c
+}
+
+func (_c *BinaryManager_PrunablePaths_Call) RunAndReturn(run func(bin model.Binary) ([]string, error)) *BinaryManager_PrunablePaths_Call {
 	_c.Call.Return(run)
 	return _c
 }
