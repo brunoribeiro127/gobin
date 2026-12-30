@@ -84,6 +84,17 @@ tasks:
       - task: mocks
       - git diff --exit-code -- "internal/**/mocks/*.go"
 
+  release:
+    desc: Release the current commit of main, such as `task release -- 1.2.3`
+    preconditions:
+      - sh: '[[ "{{.CLI_ARGS}}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+        msg: the version must look like 1.2.3
+      - sh: git fetch --quiet origin main && [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]]
+        msg: the current commit is not the latest one of main on GitHub
+    cmds:
+      - git tag --sign v{{.CLI_ARGS}} --message v{{.CLI_ARGS}}
+      - git push origin v{{.CLI_ARGS}}
+
   test:
     desc: Run all tests, in random order and looking for data races
     env:

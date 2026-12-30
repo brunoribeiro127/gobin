@@ -1,4 +1,4 @@
 # Spell-check settings for `task typos`.
 
 [files]
-extend-exclude = ["CHANGELOG.md", "**/mocks/*.go"]
+extend-exclude = ["**/mocks/*.go"]

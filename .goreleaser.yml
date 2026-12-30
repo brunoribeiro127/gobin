@@ -7,6 +7,14 @@ project_name: gobin
 gomod:
   proxy: true
 
+before:
+  hooks:
+    - go run ./cmd/gobin man bin/man
+    - mkdir -p bin/completions
+    - sh -c "go run ./cmd/gobin completion bash > bin/completions/gobin.bash"
+    - sh -c "go run ./cmd/gobin completion zsh > bin/completions/gobin.zsh"
+    - sh -c "go run ./cmd/gobin completion fish > bin/completions/gobin.fish"
+
 builds:
   - main: ./cmd/gobin
     env:
@@ -25,6 +33,20 @@ builds:
       - -w
     mod_timestamp: "{{ .CommitTimestamp }}"
 
+archives:
+  - format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE-*
+      - README.md
+      - src: bin/man/*.1
+        dst: man
+        strip_parent: true
+      - src: bin/completions/*
+        dst: completions
+        strip_parent: true
+
 sboms:
   - artifacts: archive
 
@@ -33,23 +55,24 @@ report_sizes: true
 metadata:
   mod_timestamp: "{{ .CommitTimestamp }}"
 
-signs:
-  - cmd: cosign
-    signature: "${artifact}.sig"
-    certificate: "${artifact}.pem"
-    args:
-      - sign-blob
-      - --output-signature
-      - "${artifact}.sig"
-      - --output-certificate
-      - "${artifact}.pem"
-      - "--yes"
-      - "${artifact}"
-    artifacts: all
-    output: true
-
 changelog:
-  use: github
+  abbrev: 7
+  format: "{{ .Message }} ({{ .SHA }})"
+  filters:
+    exclude:
+      - "^(chore|ci|refactor|test)(\\(.+\\))?:"
+  groups:
+    - title: Breaking changes
+      regexp: "^[a-z]+(\\(.+\\))?!:"
+      order: 0
+    - title: Features
+      regexp: "^feat"
+      order: 1
+    - title: Fixes
+      regexp: "^fix"
+      order: 2
+    - title: Other changes
+      order: 3
 
 checksum:
   name_template: checksums.txt
