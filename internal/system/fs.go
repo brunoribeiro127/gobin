@@ -1,3 +1,5 @@
+// Package system gives access to the operating system: files, commands,
+// environment and Go settings.
 package system
 
 import (

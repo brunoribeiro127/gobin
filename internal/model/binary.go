@@ -1,3 +1,5 @@
+// Package model defines the data shared by the other packages, such as binaries,
+// packages, modules and versions.
 package model
 
 import (

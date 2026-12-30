@@ -1,3 +1,5 @@
+// Package toolchain gets information and installs packages with the go command
+// and govulncheck.
 package toolchain
 
 import (

@@ -1,3 +1,4 @@
+// Package manager installs, upgrades, pins and removes Go binaries.
 package manager
 
 import (

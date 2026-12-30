@@ -1,3 +1,4 @@
+// Package gobin runs the commands of the CLI and prints their results.
 package gobin
 
 import (

@@ -1,3 +1,4 @@
+// Gobin manages the binaries installed with go install.
 package main
 
 import (
