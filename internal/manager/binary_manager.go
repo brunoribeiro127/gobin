@@ -152,6 +152,7 @@ func (m *GoBinaryManager) DiagnoseBinary(
 
 	binPlatform := getBinaryPlatform(buildInfo)
 	runtimePlatform := m.runtime.Platform()
+	diagnostic.Version = buildInfo.Main.Version
 	diagnostic.IsPseudoVersion = module.IsPseudoVersion(buildInfo.Main.Version)
 	diagnostic.IsOrphaned = buildInfo.Main.Sum == ""
 	diagnostic.GoVersion.Actual = buildInfo.GoVersion

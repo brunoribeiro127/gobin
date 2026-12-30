@@ -3,6 +3,7 @@ package model
 // BinaryDiagnostic represents the diagnostic results for a binary.
 type BinaryDiagnostic struct {
 	Name                  string
+	Version               string
 	NotInPath             bool
 	DuplicatesInPath      []string
 	IsNotManaged          bool

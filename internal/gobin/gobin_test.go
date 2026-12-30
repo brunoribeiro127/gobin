@@ -70,20 +70,29 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 
 	allIssues := model.BinaryDiagnostic{
 		Name:             "tool1",
+		Version:          "v1.0.0",
 		NotInPath:        true,
 		DuplicatesInPath: []string{"/home/user/go/bin/tool1", "/usr/local/bin/tool1"},
 		IsNotManaged:     true,
 		IsPseudoVersion:  true,
-		IsOrphaned:       true,
 		Retracted:        "mock rationale",
 		Deprecated:       "mock deprecated",
 		Vulnerabilities: []model.Vulnerability{
 			{ID: "GO-2025-3770", URL: "https://pkg.go.dev/vuln/GO-2025-3770"},
 			{ID: "GO-2025-3771", URL: "https://pkg.go.dev/vuln/GO-2025-3771"},
+			{ID: "GO-2025-3772", URL: "https://pkg.go.dev/vuln/GO-2025-3772"},
+			{ID: "GO-2025-3773", URL: "https://pkg.go.dev/vuln/GO-2025-3773"},
 		},
 	}
 	allIssues.GoVersion.Actual, allIssues.GoVersion.Expected = "go1.24.5", "go1.23.11"
 	allIssues.Platform.Actual, allIssues.Platform.Expected = "darwin/arm64", "linux/amd64"
+
+	localBuild := model.BinaryDiagnostic{
+		Name:            "tool3",
+		IsOrphaned:      true,
+		Vulnerabilities: allIssues.Vulnerabilities[:1],
+	}
+	localBuild.GoVersion = allIssues.GoVersion
 
 	cases := map[string]struct {
 		mockListBinariesErr     error
@@ -105,30 +114,34 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 			mockDiagnostics: map[string]model.BinaryDiagnostic{
 				"tool1": allIssues,
 				"tool2": {Name: "tool2", NotBuiltWithGoModules: true},
-				"tool3": {Name: "tool3"},
+				"tool3": localBuild,
+				"tool4": {Name: "tool4", NotInPath: true},
 			},
 			mockDiagnoseErrs: map[string]error{"script": toolchain.ErrNotGoBinary},
-			expectedStdOut: `🛠️  broken
-    ❗ broken link: /target does not exist
-🛠️  tool1
-    ❗ not in PATH
-    ❗ duplicated in PATH:
-        • /home/user/go/bin/tool1
-        • /usr/local/bin/tool1
-    ❗ not managed by gobin
-    ❗ pseudo-version
-    ❗ orphaned: unknown source, likely built locally
-    ❗ go version mismatch: expected go1.23.11, actual go1.24.5
-    ❗ platform mismatch: expected linux/amd64, actual darwin/arm64
-    ❗ retracted module version: mock rationale
-    ❗ deprecated module: mock deprecated
-    ❗ found 2 vulnerabilities:
-        • GO-2025-3770 (https://pkg.go.dev/vuln/GO-2025-3770)
-        • GO-2025-3771 (https://pkg.go.dev/vuln/GO-2025-3771)
-🛠️  tool2
-    ❗ built without Go modules (GO111MODULE=off)
+			expectedStdOut: "✗ " + goBinPath + ` is not in PATH
+✗ broken
+    broken link     /target does not exist                   gobin uninstall broken
+✗ tool1  v1.0.0
+    duplicated      found more than once in PATH, the first one is used:
+                    /home/user/go/bin/tool1
+                    /usr/local/bin/tool1
+    not managed     gobin cannot switch its versions         gobin migrate tool1
+    pseudo-version  built from a commit, not from a release
+    go version      built with go1.24.5, not go1.23.11       gobin rebuild tool1
+    platform        built for darwin/arm64, not linux/amd64  gobin rebuild tool1
+    retracted       mock rationale                           gobin upgrade tool1
+    deprecated      mock deprecated
+    vulnerable      4 known vulnerabilities                  gobin upgrade tool1
+                    GO-2025-3770, GO-2025-3771, GO-2025-3772 and 1 more (see all with --verbose)
+✗ tool2
+    no modules      built without Go modules (GO111MODULE=off)
+✗ tool3
+    local build     unknown source, likely built locally
+    go version      built with go1.24.5, not go1.23.11
+    vulnerable      1 known vulnerability
+                    GO-2025-3770
 
-4 binaries checked, 3 with issues
+5 binaries checked, 4 with issues
 `,
 		},
 		"error-diagnose-binary": {
@@ -144,8 +157,8 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 				"tool1": {Name: "tool1", FailedChecks: []error{errUnexpected}},
 			},
 			expectedErr: "some checks could not be done",
-			expectedStdOut: `🛠️  tool1
-    ❔ unexpected error
+			expectedStdOut: `? tool1
+    not checked  unexpected error
 
 1 binaries checked, 0 with issues, 1 not fully checked
 `,

@@ -573,17 +573,21 @@ func testDoctorVulnerable(t *testing.T, e *environment) {
 	e.mustRun(t, "install", toolPackage+"@v1.0.0", otherPackage)
 
 	report := e.mustRun(t, "doctor").stdout
-	assert.Contains(t, report, "found 1 vulnerability:")
-	assert.Contains(t, report, vulnerabilityID+" (https://pkg.go.dev/vuln/"+vulnerabilityID+")")
+	assert.Regexp(t, `vulnerable +1 known vulnerability +gobin upgrade tool`, report)
+	assert.Contains(t, report, vulnerabilityID)
+	assert.NotContains(t, report, "https://")
 	assert.Contains(t, report, "2 binaries checked, 1 with issues")
+
+	link := vulnerabilityID + "  https://pkg.go.dev/vuln/" + vulnerabilityID
+	assert.Contains(t, e.mustRun(t, "doctor", "--verbose").stdout, link)
 }
 
 func testDoctorOldModule(t *testing.T, e *environment) {
 	e.mustRun(t, "install", oldPackage+"@v1.0.0")
 
 	report := e.mustRun(t, "doctor").stdout
-	assert.Contains(t, report, "retracted module version: loses data")
-	assert.Contains(t, report, "deprecated module: use example.com/tool instead.")
+	assert.Regexp(t, `retracted +loses data +gobin upgrade `, report)
+	assert.Regexp(t, `deprecated +use example\.com/tool instead\.`, report)
 
 	e.mustRun(t, "install", oldPackage+"@v1.1.0")
 	assert.NotContains(t, e.mustRun(t, "doctor").stdout, "retracted")
@@ -593,15 +597,15 @@ func testDoctorLocalBuild(t *testing.T, e *environment) {
 	installLocal(t, e, "example.com/local")
 
 	report := e.mustRun(t, "doctor").stdout
-	assert.Contains(t, report, "orphaned: unknown source, likely built locally")
-	assert.Contains(t, report, "not managed by gobin")
+	assert.Regexp(t, `local build +unknown source, likely built locally`, report)
+	assert.Regexp(t, `not managed .* gobin migrate local`, report)
 }
 
 func testDoctorNotInPath(t *testing.T, e *environment) {
 	e.path = nil
 	e.mustRun(t, "install", toolPackage)
 
-	assert.Contains(t, e.mustRun(t, "doctor").stdout, "not in PATH")
+	assert.Contains(t, e.mustRun(t, "doctor").stdout, e.goBin+" is not in PATH\n\n1 binaries checked, 0 with issues")
 }
 
 func testDoctorDuplicates(t *testing.T, e *environment) {
@@ -614,7 +618,7 @@ func testDoctorDuplicates(t *testing.T, e *environment) {
 	require.NoError(t, os.WriteFile(filepath.Join(otherDir, exe("tool")), binary, 0o700))
 
 	report := e.mustRun(t, "doctor").stdout
-	assert.Contains(t, report, "duplicated in PATH:")
+	assert.Contains(t, report, "duplicated")
 	assert.Contains(t, report, filepath.Join(e.goBin, exe("tool")))
 	assert.Contains(t, report, filepath.Join(otherDir, exe("tool")))
 }
@@ -717,7 +721,7 @@ func testDoctorBrokenLink(t *testing.T, e *environment) {
 	require.NoError(t, os.Remove(target))
 
 	report := e.mustRun(t, "doctor").stdout
-	assert.Contains(t, report, "broken link: "+target+" does not exist")
+	assert.Contains(t, report, target+" does not exist")
 	assert.Contains(t, report, "2 binaries checked, 1 with issues")
 }
 
@@ -727,7 +731,7 @@ func testDoctorFailedCheck(t *testing.T, e *environment) {
 
 	res := e.withVars("GOVULNDB=http://127.0.0.1:1").run(t, "doctor")
 	assert.NotZero(t, res.exitCode)
-	assert.Contains(t, res.stdout, "not managed by gobin")
+	assert.Contains(t, res.stdout, "not managed")
 	assert.Contains(t, res.stdout, "could not check vulnerabilities: ")
 	assert.Contains(t, res.stdout, "2 binaries checked, 1 with issues, 2 not fully checked")
 
@@ -739,14 +743,14 @@ func testDoctorFailedCheck(t *testing.T, e *environment) {
 
 func testDoctorWithdrawnModule(t *testing.T, e *environment) {
 	e.mustRun(t, "install", withdrawnPackage+"@v1.1.0")
-	assert.Contains(t, e.mustRun(t, "doctor").stdout, "retracted module version: loses data")
+	assert.Regexp(t, `retracted +loses data`, e.mustRun(t, "doctor").stdout)
 
 	// Only the installed versions are downloaded.
 	downloads := filepath.Join(e.suite.modCache, "cache", "download", filepath.FromSlash(withdrawnPackage), "@v")
 	assert.NoFileExists(t, filepath.Join(downloads, "v1.0.0.zip"))
 
 	e.mustRun(t, "install", withdrawnPackage+"@v1.1.1")
-	assert.Contains(t, e.mustRun(t, "doctor").stdout, "retracted module version")
+	assert.Contains(t, e.mustRun(t, "doctor").stdout, "retracted")
 }
 
 func testGoEnvFile(t *testing.T, e *environment) {

@@ -135,6 +135,8 @@ The `rebuild` command builds the installed version of a binary again, for exampl
 
 Although not recommended, it is possible to manage multiple binary paths by passing the `GOBIN` or `GOPATH` environment variables to the command. The tool leverages the Go toolchain and injects all Go environment variables to the commands used to manage binaries. The support for private modules is guaranteed by setting the `GOPRIVATE` environment variable.
 
+The `doctor` command shows a command that may solve each issue, if there is one. For example, upgrading a binary often removes its vulnerabilities, but not always. Use `--verbose` to see all vulnerabilities with their links.
+
 If the `doctor` command cannot do a check, for example without network access, it still shows the other results. It lists the checks that failed and exits with an error.
 
 The `doctor` command checks for vulnerabilities in the [Go vulnerability database](https://vuln.go.dev). To use another one, such as a company mirror, set the `GOVULNDB` environment variable to its URL (`https://` or `file://`).

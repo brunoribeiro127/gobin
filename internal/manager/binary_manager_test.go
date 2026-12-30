@@ -62,6 +62,7 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 				f.fs.locations = paths[:1]
 			},
 			expected: model.BinaryDiagnostic{
+				Version:   "v1.0.0",
 				Name:      exe("proj"),
 				GoVersion: versions{"go1.27.0", "go1.27.0"},
 				Platform:  versions{"linux/amd64", "linux/amd64"},
@@ -79,6 +80,7 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 				f.toolchain.moduleInfo = model.ModuleInfo{Retracted: "retracted", Deprecated: "deprecated"}
 			},
 			expected: model.BinaryDiagnostic{
+				Version:          pseudoVersion,
 				Name:             exe("proj"),
 				DuplicatesInPath: paths,
 				IsNotManaged:     true,
@@ -96,6 +98,7 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 				f.writeFile(f.linkPath("proj"), binaryContent(projPackage, "(devel)", ""))
 			},
 			expected: model.BinaryDiagnostic{
+				Version:      "(devel)",
 				Name:         exe("proj"),
 				NotInPath:    true,
 				IsNotManaged: true,
@@ -117,6 +120,7 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 				f.toolchain.moduleErr, f.toolchain.vulnErr = errToolchain, errToolchain
 			},
 			expected: model.BinaryDiagnostic{
+				Version:      "v1.0.0",
 				Name:         exe("proj"),
 				IsNotManaged: true,
 				GoVersion:    versions{"go1.27.0", "go1.27.0"},
