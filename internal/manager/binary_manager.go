@@ -63,15 +63,17 @@ type BinaryManager interface {
 		kind model.Kind,
 		onProgress func(status string),
 	) (model.Binary, error)
-	// MigrateBinary migrates a binary to be managed internally.
+	// MigrateBinary migrates a binary to be managed internally, and returns the
+	// managed binary.
 	MigrateBinary(
 		path string,
-	) error
-	// PinBinary pins a binary to the Go binary directory with the given kind.
+	) (model.Binary, error)
+	// PinBinary pins a binary to the Go binary directory with the given kind, and
+	// returns the pinned binary.
 	PinBinary(
 		bin model.Binary,
 		kind model.Kind,
-	) error
+	) (model.Binary, error)
 	// PruneBinary prunes binaries from the internal binary directory.
 	PruneBinary(
 		bin model.Binary,
@@ -83,10 +85,11 @@ type BinaryManager interface {
 		binFullPath string,
 		onProgress func(status string),
 	) (model.Binary, error)
-	// UninstallBinary uninstalls a binary.
+	// UninstallBinary uninstalls a binary, and returns the managed binary that is
+	// kept, if any.
 	UninstallBinary(
 		bin model.Binary,
-	) error
+	) (model.Binary, error)
 	// UpgradeBinary upgrades a binary, and returns the old and new versions. It
 	// calls onProgress with each step.
 	UpgradeBinary(
@@ -474,23 +477,23 @@ func (m *GoBinaryManager) installBinary(
 
 // MigrateBinary migrates a binary to be managed internally. It gets the binary
 // info, moves the binary from the go bin path to the internal bin path, and
-// creates a symlink to the go bin path.
-func (m *GoBinaryManager) MigrateBinary(path string) error {
+// creates a symlink to the go bin path. It returns the managed binary.
+func (m *GoBinaryManager) MigrateBinary(path string) (model.Binary, error) {
 	logger := slog.Default().With("path", path)
 
 	unlock, err := m.state.Lock()
 	if err != nil {
-		return err
+		return model.Binary{}, err
 	}
 	defer unlock()
 
 	info, err := m.GetBinaryInfo(path)
 	if err != nil {
-		return err
+		return model.Binary{}, err
 	}
 
 	if info.IsManaged {
-		return ErrBinaryAlreadyManaged
+		return model.Binary{}, ErrBinaryAlreadyManaged
 	}
 
 	bin := model.NewBinary(info.Binary.Name, info.Module.Version, filepath.Ext(path))
@@ -502,32 +505,32 @@ func (m *GoBinaryManager) MigrateBinary(path string) error {
 	)
 
 	if err = m.checkManagedName(internalBinPath, info); err != nil {
-		return err
+		return model.Binary{}, err
 	}
 
 	if err = m.state.AddBinDir(m.workspace.GetGoBinPath()); err != nil {
-		return err
+		return model.Binary{}, err
 	}
 
-	return m.fs.MoveWithSymlink(path, internalBinPath)
+	return bin, m.fs.MoveWithSymlink(path, internalBinPath)
 }
 
 // PinBinary pins a binary to the Go binary directory with the given kind. It
 // creates a symlink to the binary in the Go binary directory with names binary,
 // binary-major, or binary-major.minor if kind is latest, major, or minor
-// respectively.
-func (m *GoBinaryManager) PinBinary(bin model.Binary, kind model.Kind) error {
+// respectively. It returns the pinned binary.
+func (m *GoBinaryManager) PinBinary(bin model.Binary, kind model.Kind) (model.Binary, error) {
 	logger := slog.Default().With("bin", bin.String(), "kind", kind.String())
 
 	unlock, err := m.state.Lock()
 	if err != nil {
-		return err
+		return model.Binary{}, err
 	}
 	defer unlock()
 
 	binPaths, err := m.fs.ListBinaries(m.workspace.GetInternalBinPath())
 	if err != nil {
-		return err
+		return model.Binary{}, err
 	}
 
 	var matchPath string
@@ -547,7 +550,7 @@ func (m *GoBinaryManager) PinBinary(bin model.Binary, kind model.Kind) error {
 
 	if matchPath == "" {
 		logger.Warn("binary not found")
-		return toolchain.ErrBinaryNotFound
+		return model.Binary{}, toolchain.ErrBinaryNotFound
 	}
 
 	logger.Info("found binary to pin", "path", matchPath)
@@ -556,20 +559,20 @@ func (m *GoBinaryManager) PinBinary(bin model.Binary, kind model.Kind) error {
 
 	info, err := m.GetBinaryInfo(matchPath)
 	if err != nil {
-		return err
+		return model.Binary{}, err
 	}
 
 	if err = m.checkLinkName(targetPath, matchBin.Name, info); err != nil {
-		return err
+		return model.Binary{}, err
 	}
 
 	logger.Info("replacing existing symlink for binary", "path", targetPath)
 
 	if err = m.state.AddBinDir(m.workspace.GetGoBinPath()); err != nil {
-		return err
+		return model.Binary{}, err
 	}
 
-	return m.fs.ReplaceSymlink(matchPath, targetPath)
+	return matchBin, m.fs.ReplaceSymlink(matchPath, targetPath)
 }
 
 // PruneBinary prunes binaries from the internal binary directory identified by
@@ -650,25 +653,37 @@ func (m *GoBinaryManager) RebuildBinary(
 
 // UninstallBinary uninstalls a binary by removing the binary file. It removes
 // the binary from the go bin path for unmanaged binaries, or removes the
-// symlink for managed binaries. It returns an error if the binary cannot be
-// found or removed.
-func (m *GoBinaryManager) UninstallBinary(bin model.Binary) error {
+// symlink for managed binaries, and returns the managed binary that is kept. It
+// returns an error if the binary cannot be found or removed.
+func (m *GoBinaryManager) UninstallBinary(bin model.Binary) (model.Binary, error) {
 	logger := slog.Default().With("bin", bin.String())
 
 	unlock, err := m.state.Lock()
 	if err != nil {
-		return err
+		return model.Binary{}, err
 	}
 	defer unlock()
 
-	err = m.fs.Remove(filepath.Join(m.workspace.GetGoBinPath(), bin.String()))
+	path := filepath.Join(m.workspace.GetGoBinPath(), bin.String())
+
+	var managed model.Binary
+	if m.isManaged(path) {
+		realPath, resolveErr := m.fs.ResolvePath(path)
+		if resolveErr != nil {
+			return model.Binary{}, resolveErr
+		}
+
+		managed = model.NewBinaryFromString(filepath.Base(realPath))
+	}
+
+	err = m.fs.Remove(path)
 	if errors.Is(err, os.ErrNotExist) {
 		logger.Warn("binary not found")
 	} else if err != nil {
 		logger.Error("failed to remove binary", "err", err)
 	}
 
-	return err
+	return managed, err
 }
 
 // UpgradeBinary upgrades a binary leveraging the toolchain. It installs a newer

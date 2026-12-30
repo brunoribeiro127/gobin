@@ -5,6 +5,7 @@ import (
 	"debug/buildinfo"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -623,14 +624,23 @@ func TestGoBinaryManager_Lock(t *testing.T) {
 			)
 			return err
 		},
-		"migrate": func(f *fixture) error { return f.manager.MigrateBinary(f.linkPath("tool")) },
-		"pin":     func(f *fixture) error { return f.manager.PinBinary(binary("proj"), model.KindMajor) },
-		"prune":   func(f *fixture) error { return f.manager.PruneBinary(binary("proj")) },
+		"migrate": func(f *fixture) error {
+			_, err := f.manager.MigrateBinary(f.linkPath("tool"))
+			return err
+		},
+		"pin": func(f *fixture) error {
+			_, err := f.manager.PinBinary(binary("proj"), model.KindMajor)
+			return err
+		},
+		"prune": func(f *fixture) error { return f.manager.PruneBinary(binary("proj")) },
 		"rebuild": func(f *fixture) error {
 			_, err := f.manager.RebuildBinary(f.t.Context(), f.linkPath("proj"), ignoreProgress)
 			return err
 		},
-		"uninstall": func(f *fixture) error { return f.manager.UninstallBinary(binary("proj")) },
+		"uninstall": func(f *fixture) error {
+			_, err := f.manager.UninstallBinary(binary("proj"))
+			return err
+		},
 		"upgrade": func(f *fixture) error {
 			_, err := f.manager.UpgradeBinary(f.t.Context(), f.linkPath("proj"), false, ignoreProgress)
 			return err
@@ -711,7 +721,11 @@ func TestGoBinaryManager_MigrateBinary(t *testing.T) {
 			f := newFixture(t)
 			tc.prepare(f)
 
-			tc.expectedErr(t, f.manager.MigrateBinary(f.linkPath("proj")))
+			bin, err := f.manager.MigrateBinary(f.linkPath("proj"))
+			tc.expectedErr(t, err)
+			if err == nil {
+				assert.Equal(t, binary("proj@v1.0.0"), bin)
+			}
 
 			f.assertLinks(tc.expectedLinks)
 			f.assertManaged(tc.expectedManaged...)
@@ -808,11 +822,13 @@ func TestGoBinaryManager_PinBinary(t *testing.T) {
 				tc.prepare(f)
 			}
 
-			err := f.manager.PinBinary(binary(tc.bin), tc.kind)
+			bin, err := f.manager.PinBinary(binary(tc.bin), tc.kind)
 			tc.expectedErr(t, err)
 
 			f.assertLinks(tc.expectedLinks)
 			if err == nil {
+				assert.Contains(t, slices.Collect(maps.Values(tc.expectedLinks)), bin.Name+"@"+bin.Version.String())
+
 				dirs, dirsErr := f.state.BinDirs()
 				require.NoError(t, dirsErr)
 				assert.Equal(t, []string{f.workspace.GetGoBinPath()}, dirs)
@@ -961,11 +977,13 @@ func TestGoBinaryManager_UninstallBinary(t *testing.T) {
 	cases := map[string]struct {
 		prepare       func(f *fixture)
 		bin           string
+		expectedKept  model.Binary
 		expectedErr   require.ErrorAssertionFunc
 		expectedLinks map[string]string
 	}{
 		"success-managed": {
 			bin:           "proj",
+			expectedKept:  binary("proj@v1.0.0"),
 			expectedErr:   require.NoError,
 			expectedLinks: map[string]string{"tool": ""},
 		},
@@ -998,7 +1016,9 @@ func TestGoBinaryManager_UninstallBinary(t *testing.T) {
 				tc.prepare(f)
 			}
 
-			tc.expectedErr(t, f.manager.UninstallBinary(binary(tc.bin)))
+			kept, err := f.manager.UninstallBinary(binary(tc.bin))
+			tc.expectedErr(t, err)
+			assert.Equal(t, tc.expectedKept, kept)
 
 			f.assertLinks(tc.expectedLinks)
 			f.assertManaged("proj@v1.0.0")

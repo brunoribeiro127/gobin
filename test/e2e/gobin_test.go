@@ -419,13 +419,15 @@ func testMigrate(t *testing.T, e *environment) {
 	require.Zero(t, res.exitCode, res.stderr)
 	require.Equal(t, map[string]string{"tool": ""}, e.links(t))
 
-	e.mustRun(t, "migrate", exe("tool"))
+	assert.Contains(t, e.mustRun(t, "migrate", exe("tool")).stdout, "1 migrated")
 	assert.Equal(t, map[string]string{"tool": "tool@v1.0.0"}, e.links(t))
 	assert.Equal(t, "v1.0.0", e.toolVersion(t))
 
 	again := e.run(t, "migrate", exe("tool"))
 	assert.NotZero(t, again.exitCode)
 	assert.Contains(t, again.stderr, "already managed")
+
+	assert.Contains(t, e.mustRun(t, "migrate", "--all").stdout, "0 migrated, 1 already managed")
 }
 
 func testMigrateNameTaken(t *testing.T, e *environment) {

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -510,6 +511,7 @@ func TestGobin_MigrateBinaries(t *testing.T) {
 
 	workspace := newWorkspace(t)
 	goBinPath := workspace.GetGoBinPath()
+	migrateErrs := map[string]error{"tool1": manager.ErrBinaryAlreadyManaged, "tool2": errUnexpected, "tool3": nil}
 
 	cases := map[string]struct {
 		bins                []model.Binary
@@ -517,16 +519,29 @@ func TestGobin_MigrateBinaries(t *testing.T) {
 		mockListBinariesErr error
 		mockMigrateErrs     map[string]error
 		expectedErr         string
+		expectedStdOut      string
 	}{
+		"error-all-binaries": {
+			callListBinaries: true,
+			mockMigrateErrs:  migrateErrs,
+			expectedErr:      `error migrating binary "tool2": unexpected error`,
+			expectedStdOut: "- tool1  already managed\n✓ tool3  v1.0.0\n" +
+				"1 migrated, 1 already managed, 1 failed\n",
+		},
+		"error-given-binaries": {
+			bins: []model.Binary{
+				model.NewBinaryFromString("tool1"),
+				model.NewBinaryFromString("tool2"),
+				model.NewBinaryFromString("tool3"),
+			},
+			mockMigrateErrs: migrateErrs,
+			expectedErr:     "binary \"tool1\" already managed\nerror migrating binary \"tool2\": unexpected error",
+			expectedStdOut:  "✓ tool3  v1.0.0\n1 migrated, 2 failed\n",
+		},
 		"error-list-binaries": {
 			callListBinaries:    true,
 			mockListBinariesErr: errUnexpected,
 			expectedErr:         "unexpected error",
-		},
-		"error-migrate-binaries": {
-			bins:            []model.Binary{model.NewBinaryFromString("tool1"), model.NewBinaryFromString("tool2")},
-			mockMigrateErrs: map[string]error{"tool1": manager.ErrBinaryAlreadyManaged, "tool2": errUnexpected},
-			expectedErr:     "binary \"tool1\" already managed\nerror migrating binary \"tool2\": unexpected error",
 		},
 	}
 
@@ -537,15 +552,23 @@ func TestGobin_MigrateBinaries(t *testing.T) {
 			fs := systemmocks.NewFileSystem(t)
 			binaryManager := managermocks.NewBinaryManager(t)
 
-			if tc.callListBinaries {
-				fs.EXPECT().ListBinaries(goBinPath).Return(nil, tc.mockListBinariesErr).Once()
-			}
+			var binPaths []string
 			for bin, migrateErr := range tc.mockMigrateErrs {
-				binaryManager.EXPECT().MigrateBinary(filepath.Join(goBinPath, bin)).Return(migrateErr).Once()
+				path := filepath.Join(goBinPath, bin)
+				binPaths = append(binPaths, path)
+				binaryManager.EXPECT().MigrateBinary(path).
+					Return(model.NewBinaryFromString(bin+"@v1.0.0"), migrateErr).
+					Once()
+			}
+			if tc.callListBinaries {
+				slices.Sort(binPaths)
+				fs.EXPECT().ListBinaries(goBinPath).Return(binPaths, tc.mockListBinariesErr).Once()
 			}
 
-			gobin := gobin.NewGobin(binaryManager, fs, nil, nil, false, false, workspace)
-			assertError(t, tc.expectedErr, gobin.MigrateBinaries(tc.bins...))
+			var stdOut bytes.Buffer
+			gobin := gobin.NewGobin(binaryManager, fs, nil, &stdOut, false, false, workspace)
+			assertError(t, tc.expectedErr, gobin.MigrateBinaries(t.Context(), tc.bins...))
+			assert.Equal(t, tc.expectedStdOut, stdOut.String())
 		})
 	}
 }
@@ -554,13 +577,19 @@ func TestGobin_PinBinaries(t *testing.T) {
 	t.Parallel()
 
 	bin1, bin2 := model.NewBinaryFromString("tool1@v1"), model.NewBinaryFromString("tool2")
+	bin3 := model.NewBinaryFromString("tool3@v1")
 	binaryManager := managermocks.NewBinaryManager(t)
-	binaryManager.EXPECT().PinBinary(bin1, model.KindMajor).Return(toolchain.ErrBinaryNotFound).Once()
-	binaryManager.EXPECT().PinBinary(bin2, model.KindMajor).Return(errUnexpected).Once()
+	binaryManager.EXPECT().PinBinary(bin1, model.KindMajor).Return(model.Binary{}, toolchain.ErrBinaryNotFound).Once()
+	binaryManager.EXPECT().PinBinary(bin2, model.KindMajor).Return(model.Binary{}, errUnexpected).Once()
+	binaryManager.EXPECT().PinBinary(bin3, model.KindMajor).
+		Return(model.NewBinaryFromString("tool3@v1.2.0"), nil).
+		Once()
 
-	gobin := gobin.NewGobin(binaryManager, nil, nil, nil, false, false, nil)
+	var stdOut bytes.Buffer
+	gobin := gobin.NewGobin(binaryManager, nil, nil, &stdOut, false, false, nil)
 	assertError(t, "binary \"tool1@v1\" not found\nerror pinning binary \"tool2\": unexpected error",
-		gobin.PinBinaries(model.KindMajor, bin1, bin2))
+		gobin.PinBinaries(t.Context(), model.KindMajor, bin1, bin2, bin3))
+	assert.Equal(t, "✓ tool3  v1.2.0\n1 pinned, 2 failed\n", stdOut.String())
 }
 
 func TestGobin_PrintBinaryInfo(t *testing.T) {
@@ -888,14 +917,27 @@ func TestGobin_ShowBinaryRepository(t *testing.T) {
 func TestGobin_UninstallBinaries(t *testing.T) {
 	t.Parallel()
 
-	bin1, bin2 := model.NewBinaryFromString("tool1"), model.NewBinaryFromString("tool2")
 	binaryManager := managermocks.NewBinaryManager(t)
-	binaryManager.EXPECT().UninstallBinary(bin1).Return(os.ErrNotExist).Once()
-	binaryManager.EXPECT().UninstallBinary(bin2).Return(errUnexpected).Once()
+	uninstall := func(name, kept string, err error) model.Binary {
+		bin := model.NewBinaryFromString(name)
+		binaryManager.EXPECT().UninstallBinary(bin).Return(model.NewBinaryFromString(kept), err).Once()
 
-	gobin := gobin.NewGobin(binaryManager, nil, nil, nil, false, false, nil)
+		return bin
+	}
+
+	var stdOut bytes.Buffer
+	gobin := gobin.NewGobin(binaryManager, nil, nil, &stdOut, false, false, nil)
 	assertError(t, "binary \"tool1\" not found\nerror uninstalling binary \"tool2\": unexpected error",
-		gobin.UninstallBinaries(bin1, bin2))
+		gobin.UninstallBinaries(t.Context(),
+			uninstall("tool1", "", os.ErrNotExist),
+			uninstall("tool2", "", errUnexpected),
+			uninstall("tool3", "", nil),
+			uninstall("tool4-v1", "tool4@v1.2.0", nil),
+		))
+	assert.Equal(t, `✓ tool3     file deleted
+✓ tool4-v1  link removed, to delete the file: gobin prune tool4@v1.2.0
+2 uninstalled, 2 failed
+`, stdOut.String())
 }
 
 func TestGobin_UpgradeBinaries(t *testing.T) {

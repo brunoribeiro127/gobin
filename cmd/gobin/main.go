@@ -456,7 +456,7 @@ func newMigrateCmd(
   gobin migrate --all                      # Migrate all binaries`,
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			bins, err := parseBinaries(args)
 			if err != nil {
 				return err
@@ -466,7 +466,7 @@ func newMigrateCmd(
 				return err
 			}
 
-			return gobin.MigrateBinaries(bins...)
+			return gobin.MigrateBinaries(cmd.Context(), bins...)
 		},
 	}
 
@@ -533,13 +533,13 @@ func newPinCmd(
   gobin pin dlv@v1.25 --kind minor  # Pin latest v1.25 patch version (dlv-v1.25)`,
 		Args:              cobra.MinimumNArgs(1),
 		ValidArgsFunction: completeBinaries(fs, workspace.GetInternalBinPath()),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			bins, err := parseBinaries(args)
 			if err != nil {
 				return err
 			}
 
-			return gobin.PinBinaries(kind, bins...)
+			return gobin.PinBinaries(cmd.Context(), kind, bins...)
 		},
 	}
 
@@ -688,15 +688,16 @@ func newUninstallCmd(
 	return &cobra.Command{
 		Use:               "uninstall [binaries]",
 		Short:             "Uninstall binaries",
+		Long:              `Uninstall binaries from the Go binary path. The files of managed binaries are kept, until they are pruned.`,
 		Args:              cobra.MinimumNArgs(1),
 		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			bins, err := parseBinaries(args)
 			if err != nil {
 				return err
 			}
 
-			return gobin.UninstallBinaries(bins...)
+			return gobin.UninstallBinaries(cmd.Context(), bins...)
 		},
 	}
 }

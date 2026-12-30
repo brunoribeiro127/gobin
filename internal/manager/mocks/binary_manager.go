@@ -458,20 +458,29 @@ func (_c *BinaryManager_InstallPackage_Call) RunAndReturn(run func(ctx context.C
 }
 
 // MigrateBinary provides a mock function for the type BinaryManager
-func (_mock *BinaryManager) MigrateBinary(path string) error {
+func (_mock *BinaryManager) MigrateBinary(path string) (model.Binary, error) {
 	ret := _mock.Called(path)
 
 	if len(ret) == 0 {
 		panic("no return value specified for MigrateBinary")
 	}
 
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(string) error); ok {
+	var r0 model.Binary
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string) (model.Binary, error)); ok {
+		return returnFunc(path)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string) model.Binary); ok {
 		r0 = returnFunc(path)
 	} else {
-		r0 = ret.Error(0)
+		r0 = ret.Get(0).(model.Binary)
 	}
-	return r0
+	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
+		r1 = returnFunc(path)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
 }
 
 // BinaryManager_MigrateBinary_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'MigrateBinary'
@@ -498,31 +507,40 @@ func (_c *BinaryManager_MigrateBinary_Call) Run(run func(path string)) *BinaryMa
 	return _c
 }
 
-func (_c *BinaryManager_MigrateBinary_Call) Return(err error) *BinaryManager_MigrateBinary_Call {
-	_c.Call.Return(err)
+func (_c *BinaryManager_MigrateBinary_Call) Return(binary model.Binary, err error) *BinaryManager_MigrateBinary_Call {
+	_c.Call.Return(binary, err)
 	return _c
 }
 
-func (_c *BinaryManager_MigrateBinary_Call) RunAndReturn(run func(path string) error) *BinaryManager_MigrateBinary_Call {
+func (_c *BinaryManager_MigrateBinary_Call) RunAndReturn(run func(path string) (model.Binary, error)) *BinaryManager_MigrateBinary_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // PinBinary provides a mock function for the type BinaryManager
-func (_mock *BinaryManager) PinBinary(bin model.Binary, kind model.Kind) error {
+func (_mock *BinaryManager) PinBinary(bin model.Binary, kind model.Kind) (model.Binary, error) {
 	ret := _mock.Called(bin, kind)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PinBinary")
 	}
 
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(model.Binary, model.Kind) error); ok {
+	var r0 model.Binary
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(model.Binary, model.Kind) (model.Binary, error)); ok {
+		return returnFunc(bin, kind)
+	}
+	if returnFunc, ok := ret.Get(0).(func(model.Binary, model.Kind) model.Binary); ok {
 		r0 = returnFunc(bin, kind)
 	} else {
-		r0 = ret.Error(0)
+		r0 = ret.Get(0).(model.Binary)
 	}
-	return r0
+	if returnFunc, ok := ret.Get(1).(func(model.Binary, model.Kind) error); ok {
+		r1 = returnFunc(bin, kind)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
 }
 
 // BinaryManager_PinBinary_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PinBinary'
@@ -555,12 +573,12 @@ func (_c *BinaryManager_PinBinary_Call) Run(run func(bin model.Binary, kind mode
 	return _c
 }
 
-func (_c *BinaryManager_PinBinary_Call) Return(err error) *BinaryManager_PinBinary_Call {
-	_c.Call.Return(err)
+func (_c *BinaryManager_PinBinary_Call) Return(binary model.Binary, err error) *BinaryManager_PinBinary_Call {
+	_c.Call.Return(binary, err)
 	return _c
 }
 
-func (_c *BinaryManager_PinBinary_Call) RunAndReturn(run func(bin model.Binary, kind model.Kind) error) *BinaryManager_PinBinary_Call {
+func (_c *BinaryManager_PinBinary_Call) RunAndReturn(run func(bin model.Binary, kind model.Kind) (model.Binary, error)) *BinaryManager_PinBinary_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -689,20 +707,29 @@ func (_c *BinaryManager_RebuildBinary_Call) RunAndReturn(run func(ctx context.Co
 }
 
 // UninstallBinary provides a mock function for the type BinaryManager
-func (_mock *BinaryManager) UninstallBinary(bin model.Binary) error {
+func (_mock *BinaryManager) UninstallBinary(bin model.Binary) (model.Binary, error) {
 	ret := _mock.Called(bin)
 
 	if len(ret) == 0 {
 		panic("no return value specified for UninstallBinary")
 	}
 
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(model.Binary) error); ok {
+	var r0 model.Binary
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(model.Binary) (model.Binary, error)); ok {
+		return returnFunc(bin)
+	}
+	if returnFunc, ok := ret.Get(0).(func(model.Binary) model.Binary); ok {
 		r0 = returnFunc(bin)
 	} else {
-		r0 = ret.Error(0)
+		r0 = ret.Get(0).(model.Binary)
 	}
-	return r0
+	if returnFunc, ok := ret.Get(1).(func(model.Binary) error); ok {
+		r1 = returnFunc(bin)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
 }
 
 // BinaryManager_UninstallBinary_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UninstallBinary'
@@ -729,12 +756,12 @@ func (_c *BinaryManager_UninstallBinary_Call) Run(run func(bin model.Binary)) *B
 	return _c
 }
 
-func (_c *BinaryManager_UninstallBinary_Call) Return(err error) *BinaryManager_UninstallBinary_Call {
-	_c.Call.Return(err)
+func (_c *BinaryManager_UninstallBinary_Call) Return(binary model.Binary, err error) *BinaryManager_UninstallBinary_Call {
+	_c.Call.Return(binary, err)
 	return _c
 }
 
-func (_c *BinaryManager_UninstallBinary_Call) RunAndReturn(run func(bin model.Binary) error) *BinaryManager_UninstallBinary_Call {
+func (_c *BinaryManager_UninstallBinary_Call) RunAndReturn(run func(bin model.Binary) (model.Binary, error)) *BinaryManager_UninstallBinary_Call {
 	_c.Call.Return(run)
 	return _c
 }

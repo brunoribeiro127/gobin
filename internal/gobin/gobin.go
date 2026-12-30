@@ -293,26 +293,38 @@ func (g *Gobin) ListOutdatedBinaries(
 	return errors.Join(checkErr, g.printRows(rows))
 }
 
-// MigrateBinaries migrates the given binaries to be managed internally. It
-// returns an error if any of the binaries cannot be migrated due to the binary
-// being not found or the binary being already managed or any other error.
-func (g *Gobin) MigrateBinaries(bins ...model.Binary) error {
+// MigrateBinaries migrates the given binaries, or all binaries in the Go binary
+// directory, to be managed internally. It returns an error if any of the binaries
+// cannot be migrated, or if a given binary is already managed.
+func (g *Gobin) MigrateBinaries(ctx context.Context, bins ...model.Binary) error {
 	binPaths, err := g.getBinaryPaths(bins)
 	if err != nil {
 		return err
 	}
 
-	return forEach(1, binPaths, func(path string) error {
-		return binaryError("migrating", filepath.Base(path), g.binaryManager.MigrateBinary(path))
-	})
+	return runWithProgress(ctx, g, 1, binPaths, filepath.Base, "migrated", "already managed",
+		func(path string, _ func(string)) (result, error) {
+			bin, migrateErr := g.binaryManager.MigrateBinary(path)
+			if len(bins) == 0 && errors.Is(migrateErr, manager.ErrBinaryAlreadyManaged) {
+				return result{text: "already managed", unchanged: true}, nil
+			}
+
+			return result{text: bin.Version.String()}, binaryError("migrating", filepath.Base(path), migrateErr)
+		},
+	)
 }
 
 // PinBinaries pins the given binaries to the Go binary directory. It returns an
 // error if any of the binaries cannot be pinned.
-func (g *Gobin) PinBinaries(kind model.Kind, bins ...model.Binary) error {
-	return forEach(1, bins, func(bin model.Binary) error {
-		return binaryError("pinning", bin.String(), g.binaryManager.PinBinary(bin, kind))
-	})
+func (g *Gobin) PinBinaries(ctx context.Context, kind model.Kind, bins ...model.Binary) error {
+	getName := func(bin model.Binary) string { return bin.Name }
+
+	return runWithProgress(ctx, g, 1, bins, getName, "pinned", "",
+		func(bin model.Binary, _ func(string)) (result, error) {
+			pinned, err := g.binaryManager.PinBinary(bin, kind)
+			return result{text: pinned.Version.String()}, binaryError("pinning", bin.String(), err)
+		},
+	)
 }
 
 // PrintBinaryInfo prints the information of a binary. It returns an error if the
@@ -479,17 +491,25 @@ func (g *Gobin) ShowBinaryRepository(ctx context.Context, bin model.Binary, open
 	return nil
 }
 
-// UninstallBinaries uninstalls the given binaries by removing the binary files.
-// It returns an error if the binary cannot be found or removed.
-func (g *Gobin) UninstallBinaries(bins ...model.Binary) error {
-	return forEach(1, bins, func(bin model.Binary) error {
-		err := g.binaryManager.UninstallBinary(bin)
-		if errors.Is(err, os.ErrNotExist) {
-			err = toolchain.ErrBinaryNotFound
-		}
+// UninstallBinaries uninstalls the given binaries by removing them from the Go
+// binary directory. The files of managed binaries are kept. It returns an error
+// if any of the binaries cannot be found or removed.
+func (g *Gobin) UninstallBinaries(ctx context.Context, bins ...model.Binary) error {
+	return runWithProgress(ctx, g, 1, bins, model.Binary.String, "uninstalled", "",
+		func(bin model.Binary, _ func(string)) (result, error) {
+			managed, err := g.binaryManager.UninstallBinary(bin)
+			if errors.Is(err, os.ErrNotExist) {
+				err = toolchain.ErrBinaryNotFound
+			}
 
-		return binaryError("uninstalling", bin.String(), err)
-	})
+			text := "file deleted"
+			if managed.Name != "" {
+				text = "link removed, to delete the file: gobin prune " + managed.String()
+			}
+
+			return result{text: text}, binaryError("uninstalling", bin.String(), err)
+		},
+	)
 }
 
 // UpgradeBinaries upgrades the given binaries or all binaries in the Go binary
