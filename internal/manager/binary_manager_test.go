@@ -425,6 +425,74 @@ func TestGoBinaryManager_GetBinaryUpgradeInfo(t *testing.T) {
 	}
 }
 
+func TestGoBinaryManager_GetPrunablePaths(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		prepare     func(f *fixture)
+		bin         string
+		expectedErr require.ErrorAssertionFunc
+		expected    []string
+	}{
+		"success-all-versions": {
+			bin:         "proj",
+			expectedErr: require.NoError,
+			expected:    []string{"proj@v1.1.0", "proj@v1.2.0", "proj@v2.0.0"},
+		},
+		"success-major-version": {
+			bin:         "proj@v1",
+			expectedErr: require.NoError,
+			expected:    []string{"proj@v1.1.0", "proj@v1.2.0"},
+		},
+		"success-only-pinned": {
+			bin:         "proj@v1.0.0",
+			expectedErr: require.NoError,
+		},
+		"success-linked-from-another-go-bin-path": {
+			prepare: func(f *fixture) {
+				otherGoBin := f.t.TempDir()
+				require.NoError(f.t, os.Symlink(f.managedPath("proj@v1.1.0"), filepath.Join(otherGoBin, exe("proj"))))
+				require.NoError(f.t, f.state.AddBinDir(otherGoBin))
+				require.NoError(f.t, f.state.AddBinDir(filepath.Join(otherGoBin, "missing")))
+			},
+			bin:         "proj",
+			expectedErr: require.NoError,
+			expected:    []string{"proj@v1.2.0", "proj@v2.0.0"},
+		},
+		"error-not-found": {
+			bin:         "missing",
+			expectedErr: isError(toolchain.ErrBinaryNotFound),
+		},
+		"error-unreadable-state": {
+			prepare:     (*fixture).breakState,
+			bin:         "proj",
+			expectedErr: isStateError,
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.install(projPackage+"@v1.0.0", "", model.KindLatest)
+			f.addManaged("proj@v1.1.0", "proj@v1.2.0", "proj@v2.0.0", "other@v1.0.0")
+			if tc.prepare != nil {
+				tc.prepare(f)
+			}
+
+			var expected []string
+			for _, bin := range tc.expected {
+				expected = append(expected, f.managedPath(bin))
+			}
+
+			paths, err := f.manager.GetPrunablePaths(binary(tc.bin))
+			tc.expectedErr(t, err)
+			assert.ElementsMatch(t, expected, paths)
+		})
+	}
+}
+
 func TestGoBinaryManager_InstallPackage(t *testing.T) {
 	t.Parallel()
 
@@ -632,7 +700,7 @@ func TestGoBinaryManager_Lock(t *testing.T) {
 			_, err := f.manager.PinBinary(binary("proj"), model.KindMajor)
 			return err
 		},
-		"prune": func(f *fixture) error { return f.manager.PruneBinary(binary("proj")) },
+		"prune": func(f *fixture) error { return f.manager.PruneBinary(f.managedPath("proj@v1.0.0")) },
 		"rebuild": func(f *fixture) error {
 			_, err := f.manager.RebuildBinary(f.t.Context(), f.linkPath("proj"), ignoreProgress)
 			return err
@@ -840,49 +908,40 @@ func TestGoBinaryManager_PinBinary(t *testing.T) {
 func TestGoBinaryManager_PruneBinary(t *testing.T) {
 	t.Parallel()
 
+	all := []string{"proj@v1.0.0", "proj@v1.1.0"}
+
 	cases := map[string]struct {
 		prepare         func(f *fixture)
 		bin             string
 		expectedErr     require.ErrorAssertionFunc
 		expectedManaged []string
 	}{
-		"success-all-versions": {
-			bin:             "proj",
+		"success": {
+			bin:             "proj@v1.1.0",
 			expectedErr:     require.NoError,
-			expectedManaged: []string{"other@v1.0.0", "proj@v1.0.0"},
+			expectedManaged: []string{"proj@v1.0.0"},
 		},
-		"success-major-version": {
-			bin:             "proj@v1",
-			expectedErr:     require.NoError,
-			expectedManaged: []string{"other@v1.0.0", "proj@v1.0.0", "proj@v2.0.0"},
-		},
-		"success-linked-from-another-go-bin-path": {
-			prepare: func(f *fixture) {
-				otherGoBin := f.t.TempDir()
-				require.NoError(f.t, os.Symlink(f.managedPath("proj@v1.1.0"), filepath.Join(otherGoBin, exe("proj"))))
-				require.NoError(f.t, f.state.AddBinDir(otherGoBin))
-				require.NoError(f.t, f.state.AddBinDir(filepath.Join(otherGoBin, "missing")))
-			},
-			bin:             "proj",
-			expectedErr:     require.NoError,
-			expectedManaged: []string{"other@v1.0.0", "proj@v1.0.0", "proj@v1.1.0"},
+		"error-pinned": {
+			bin:             "proj@v1.0.0",
+			expectedErr:     isError(manager.ErrBinaryPinned),
+			expectedManaged: all,
 		},
 		"error-not-found": {
 			bin:             "missing",
 			expectedErr:     isError(toolchain.ErrBinaryNotFound),
-			expectedManaged: []string{"other@v1.0.0", "proj@v1.0.0", "proj@v1.1.0", "proj@v1.2.0", "proj@v2.0.0"},
+			expectedManaged: all,
 		},
 		"error-unreadable-state": {
 			prepare:         (*fixture).breakState,
-			bin:             "proj",
+			bin:             "proj@v1.1.0",
 			expectedErr:     isStateError,
-			expectedManaged: []string{"other@v1.0.0", "proj@v1.0.0", "proj@v1.1.0", "proj@v1.2.0", "proj@v2.0.0"},
+			expectedManaged: all,
 		},
-		"error-remove-continues-with-others": {
+		"error-remove": {
 			prepare:         func(f *fixture) { f.fs.failPath = f.managedPath("proj@v1.1.0") },
-			bin:             "proj",
+			bin:             "proj@v1.1.0",
 			expectedErr:     isError(errFileSystem),
-			expectedManaged: []string{"other@v1.0.0", "proj@v1.0.0", "proj@v1.1.0"},
+			expectedManaged: all,
 		},
 	}
 
@@ -892,12 +951,12 @@ func TestGoBinaryManager_PruneBinary(t *testing.T) {
 
 			f := newFixture(t)
 			f.install(projPackage+"@v1.0.0", "", model.KindLatest)
-			f.addManaged("proj@v1.1.0", "proj@v1.2.0", "proj@v2.0.0", "other@v1.0.0")
+			f.addManaged("proj@v1.1.0")
 			if tc.prepare != nil {
 				tc.prepare(f)
 			}
 
-			tc.expectedErr(t, f.manager.PruneBinary(binary(tc.bin)))
+			tc.expectedErr(t, f.manager.PruneBinary(f.managedPath(tc.bin)))
 
 			f.assertManaged(tc.expectedManaged...)
 			f.assertLinks(map[string]string{"proj": "proj@v1.0.0"})

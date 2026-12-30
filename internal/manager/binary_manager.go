@@ -54,6 +54,11 @@ type BinaryManager interface {
 		info model.BinaryInfo,
 		checkMajor bool,
 	) (model.BinaryUpgradeInfo, error)
+	// GetPrunablePaths gets the paths of the managed binaries that match the given
+	// one and are not pinned.
+	GetPrunablePaths(
+		bin model.Binary,
+	) ([]string, error)
 	// InstallPackage installs a package and returns the installed binary. It
 	// calls onProgress with each step.
 	InstallPackage(
@@ -74,9 +79,9 @@ type BinaryManager interface {
 		bin model.Binary,
 		kind model.Kind,
 	) (model.Binary, error)
-	// PruneBinary prunes binaries from the internal binary directory.
+	// PruneBinary prunes a binary from the internal binary directory.
 	PruneBinary(
-		bin model.Binary,
+		path string,
 	) error
 	// RebuildBinary builds the installed version of a binary again, and returns
 	// the binary. It calls onProgress with each step.
@@ -351,6 +356,42 @@ func (m *GoBinaryManager) GetBinaryUpgradeInfo(
 	return binUpInfo, nil
 }
 
+// GetPrunablePaths gets the paths of the binaries in the internal binary directory
+// that match the given one, except the ones linked from any known Go binary
+// directory. It returns an error if no binary matches.
+func (m *GoBinaryManager) GetPrunablePaths(bin model.Binary) ([]string, error) {
+	binPaths, err := m.fs.ListBinaries(m.workspace.GetInternalBinPath())
+	if err != nil {
+		return nil, err
+	}
+
+	binPaths = slices.DeleteFunc(binPaths, func(path string) bool {
+		return !model.NewBinaryFromString(filepath.Base(path)).IsPartOf(bin)
+	})
+	if len(binPaths) == 0 {
+		return nil, toolchain.ErrBinaryNotFound
+	}
+
+	linked, err := m.getLinkedBinaries()
+	if err != nil {
+		return nil, err
+	}
+
+	prunable := make([]string, 0, len(binPaths))
+	for _, path := range binPaths {
+		realPath, resolveErr := m.fs.ResolvePath(path)
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
+
+		if !linked[realPath] {
+			prunable = append(prunable, path)
+		}
+	}
+
+	return prunable, nil
+}
+
 // InstallPackage installs a package leveraging the toolchain. The binary gets
 // the given name, or the default name of the package if the name is empty. If
 // kind is major or minor, it pins the binary to the Go binary directory with the
@@ -575,12 +616,10 @@ func (m *GoBinaryManager) PinBinary(bin model.Binary, kind model.Kind) (model.Bi
 	return matchBin, m.fs.ReplaceSymlink(matchPath, targetPath)
 }
 
-// PruneBinary prunes binaries from the internal binary directory identified by
-// the given binary. It keeps binaries that are linked from any known Go binary
-// directory. It returns an error if no binary matches, or if binaries cannot be
-// listed or removed.
-func (m *GoBinaryManager) PruneBinary(bin model.Binary) error {
-	logger := slog.Default().With("bin", bin.String())
+// PruneBinary removes a binary from the internal binary directory. It fails if the
+// binary does not exist, or if it is linked from any known Go binary directory.
+func (m *GoBinaryManager) PruneBinary(path string) error {
+	logger := slog.Default().With("path", path)
 
 	unlock, err := m.state.Lock()
 	if err != nil {
@@ -588,44 +627,26 @@ func (m *GoBinaryManager) PruneBinary(bin model.Binary) error {
 	}
 	defer unlock()
 
-	binPaths, err := m.fs.ListBinaries(m.workspace.GetInternalBinPath())
-	if err != nil {
+	realPath, err := m.fs.ResolvePath(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return toolchain.ErrBinaryNotFound
+	} else if err != nil {
 		return err
 	}
 
-	binPaths = slices.DeleteFunc(binPaths, func(path string) bool {
-		return !model.NewBinaryFromString(filepath.Base(path)).IsPartOf(bin)
-	})
-	if len(binPaths) == 0 {
-		logger.Warn("binary not found")
-		return toolchain.ErrBinaryNotFound
-	}
-
+	// It can be pinned after it was listed.
 	linked, err := m.getLinkedBinaries()
 	if err != nil {
 		return err
+	} else if linked[realPath] {
+		return ErrBinaryPinned
 	}
 
-	var errs []error
-	for _, binPath := range binPaths {
-		realPath, resolveErr := m.fs.ResolvePath(binPath)
-		if resolveErr != nil {
-			errs = append(errs, resolveErr)
-			continue
-		}
-
-		if linked[realPath] {
-			logger.Info("skipping prune for pinned binary", "path", binPath)
-			continue
-		}
-
-		if removeErr := m.fs.Remove(binPath); removeErr != nil {
-			logger.Error("failed to remove binary", "err", removeErr, "path", binPath)
-			errs = append(errs, removeErr)
-		}
+	if err = m.fs.Remove(path); err != nil {
+		logger.Error("failed to remove binary", "err", err)
 	}
 
-	return errors.Join(errs...)
+	return err
 }
 
 // RebuildBinary builds the installed version of a binary and its dependencies

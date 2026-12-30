@@ -37,6 +37,13 @@ func (errorWriter) Write([]byte) (int, error) {
 	return 0, errUnexpected
 }
 
+// blockingReader is a reader that never gets any input.
+type blockingReader struct{}
+
+func (blockingReader) Read([]byte) (int, error) {
+	select {}
+}
+
 // syncBuffer is a buffer that can be read while the live lines are written.
 type syncBuffer struct {
 	mutex  sync.Mutex
@@ -735,29 +742,103 @@ func TestGobin_PruneBinaries(t *testing.T) {
 	t.Parallel()
 
 	workspace := newWorkspace(t)
+	managedPath := func(name string) string { return filepath.Join(workspace.GetInternalBinPath(), name) }
+
+	const (
+		question = "These binaries will be deleted:\n" +
+			"  tool1  v1.0.0    3.4 MB\n  tool1  v2.0.0    3.4 MB\n  tool2  v1.1.0    3.4 MB\n" +
+			"\nDelete 3 binaries (10.2 MB)? [y/N] "
+		results = "✓ tool1  v1.0.0\n✓ tool1  v2.0.0\n✓ tool2  v1.1.0\n3 pruned, 10.2 MB freed\n"
+	)
+
+	allPaths := []string{managedPath("tool1@v1.0.0"), managedPath("tool1@v2.0.0"), managedPath("tool2@v1.1.0")}
+	allPrunable := map[string][]string{"tool1": allPaths[:2], "tool2": allPaths[2:]}
+	allPruned := map[string]error{"tool1@v1.0.0": nil, "tool1@v2.0.0": nil, "tool2@v1.1.0": nil}
 
 	cases := map[string]struct {
-		bins                []model.Binary
+		stdIn               io.Reader
+		canceled            bool
+		bins                []string
 		callListBinaries    bool
-		mockListBinaries    []string
 		mockListBinariesErr error
+		mockPrunable        map[string][]string
+		mockGetPrunableErr  error
+		mockGetFileSizeErr  error
 		mockPruneErrs       map[string]error
 		expectedErr         string
+		expectedStdOut      string
 	}{
-		"success-all-binaries": {
+		"success-all-confirmed": {
+			stdIn:            strings.NewReader("Yes\n"),
 			callListBinaries: true,
-			mockListBinaries: []string{"/tool1@v1.0.0", "/tool1@v2.0.0", "/tool2@v1.1.0"},
-			mockPruneErrs:    map[string]error{"tool1": nil, "tool2": nil},
+			mockPrunable:     allPrunable,
+			mockPruneErrs:    allPruned,
+			expectedStdOut:   question + results,
+		},
+		"success-all-rejected": {
+			stdIn:            strings.NewReader("\n"),
+			callListBinaries: true,
+			mockPrunable:     allPrunable,
+			expectedStdOut:   question + "Nothing deleted\n",
+		},
+		"success-all-without-asking": {
+			callListBinaries: true,
+			mockPrunable:     allPrunable,
+			mockPruneErrs:    allPruned,
+			expectedStdOut:   results,
+		},
+		"success-all-pinned": {
+			stdIn:            strings.NewReader(""),
+			callListBinaries: true,
+			mockPrunable:     map[string][]string{"tool1": nil, "tool2": nil},
+			expectedStdOut:   "Nothing to prune\n",
+		},
+		"success-same-binary-twice": {
+			bins:           []string{"tool2", "tool2@v1"},
+			mockPrunable:   map[string][]string{"tool2": allPaths[2:], "tool2@v1": allPaths[2:]},
+			mockPruneErrs:  map[string]error{"tool2@v1.1.0": nil},
+			expectedStdOut: "✓ tool2  v1.1.0\n1 pruned, 3.4 MB freed\n",
+		},
+		"error-canceled": {
+			stdIn:            blockingReader{},
+			canceled:         true,
+			callListBinaries: true,
+			mockPrunable:     allPrunable,
+			expectedErr:      "context canceled",
+			expectedStdOut:   question,
 		},
 		"error-list-binaries": {
 			callListBinaries:    true,
 			mockListBinariesErr: errUnexpected,
 			expectedErr:         "unexpected error",
 		},
-		"error-prune-binaries": {
-			bins:          []model.Binary{model.NewBinaryFromString("tool1"), model.NewBinaryFromString("tool2@v1")},
-			mockPruneErrs: map[string]error{"tool1": toolchain.ErrBinaryNotFound, "tool2@v1": errUnexpected},
-			expectedErr:   "binary \"tool1\" not found\nerror pruning binary \"tool2@v1\": unexpected error",
+		"error-get-prunable-paths": {
+			bins:               []string{"tool1"},
+			mockPrunable:       map[string][]string{"tool1": nil},
+			mockGetPrunableErr: errUnexpected,
+			expectedErr:        "unexpected error",
+		},
+		"error-get-file-size": {
+			stdIn:              strings.NewReader("y\n"),
+			callListBinaries:   true,
+			mockPrunable:       allPrunable,
+			mockGetFileSizeErr: errUnexpected,
+			expectedErr:        "unexpected error",
+		},
+		"error-not-found": {
+			bins:               []string{"tool1"},
+			mockPrunable:       map[string][]string{"tool1": nil},
+			mockGetPrunableErr: toolchain.ErrBinaryNotFound,
+			mockGetFileSizeErr: os.ErrNotExist,
+			expectedErr:        `binary "tool1" not found`,
+			expectedStdOut:     "0 pruned, 1 failed\n",
+		},
+		"error-prune-binary": {
+			bins:           []string{"tool1"},
+			mockPrunable:   map[string][]string{"tool1": allPaths[:2]},
+			mockPruneErrs:  map[string]error{"tool1@v1.0.0": errUnexpected, "tool1@v2.0.0": nil},
+			expectedErr:    `error pruning binary "tool1@v1.0.0": unexpected error`,
+			expectedStdOut: "✓ tool1  v2.0.0\n1 pruned, 1 failed, 3.4 MB freed\n",
 		},
 	}
 
@@ -765,20 +846,37 @@ func TestGobin_PruneBinaries(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.canceled {
+				cancel()
+			}
+
 			fs := systemmocks.NewFileSystem(t)
 			binaryManager := managermocks.NewBinaryManager(t)
 
 			if tc.callListBinaries {
-				fs.EXPECT().ListBinaries(workspace.GetInternalBinPath()).
-					Return(tc.mockListBinaries, tc.mockListBinariesErr).
+				fs.EXPECT().ListBinaries(workspace.GetInternalBinPath()).Return(allPaths, tc.mockListBinariesErr).Once()
+			}
+			fs.EXPECT().GetFileSize(mock.Anything).Return(3_400_000, tc.mockGetFileSizeErr).Maybe()
+			for bin, paths := range tc.mockPrunable {
+				binaryManager.EXPECT().GetPrunablePaths(model.NewBinaryFromString(bin)).
+					Return(paths, tc.mockGetPrunableErr).
 					Once()
 			}
 			for bin, pruneErr := range tc.mockPruneErrs {
-				binaryManager.EXPECT().PruneBinary(model.NewBinaryFromString(bin)).Return(pruneErr).Once()
+				binaryManager.EXPECT().PruneBinary(managedPath(bin)).Return(pruneErr).Once()
 			}
 
-			gobin := gobin.NewGobin(binaryManager, fs, nil, nil, false, false, workspace)
-			assertError(t, tc.expectedErr, gobin.PruneBinaries(tc.bins...))
+			var bins []model.Binary
+			for _, bin := range tc.bins {
+				bins = append(bins, model.NewBinaryFromString(bin))
+			}
+
+			var stdOut bytes.Buffer
+			gobin := gobin.NewGobin(binaryManager, fs, nil, &stdOut, false, false, workspace)
+			assertError(t, tc.expectedErr, gobin.PruneBinaries(ctx, tc.stdIn, bins...))
+			assert.Equal(t, tc.expectedStdOut, stdOut.String())
 		})
 	}
 }

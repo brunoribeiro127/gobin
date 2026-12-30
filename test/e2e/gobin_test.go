@@ -482,7 +482,14 @@ func testPrune(t *testing.T, e *environment) {
 	e.mustRun(t, "install", toolPackage+"@v1.0.0", otherPackage)
 	e.mustRun(t, "install", toolPackage+"@v1.1.0")
 	e.mustRun(t, "uninstall", exe("other"))
-	e.mustRun(t, "prune", "--all")
+
+	res := e.run(t, "prune", "--all")
+	assert.NotZero(t, res.exitCode)
+	assert.Contains(t, res.stderr, "--yes")
+	assert.Len(t, e.managed(t), 3)
+
+	assert.Regexp(t, `2 pruned, .* MB freed`, e.mustRun(t, "prune", "--all", "--yes").stdout)
+	assert.Equal(t, "Nothing to prune\n", e.mustRun(t, "prune", "--all", "--yes").stdout)
 
 	assert.Equal(t, []string{"tool@v1.1.0"}, e.managed(t))
 	assert.Equal(t, "v1.1.0", e.toolVersion(t))
@@ -503,7 +510,7 @@ func testPruneOtherGoBin(t *testing.T, e *environment) {
 	e.mustRun(t, "install", toolPackage+"@v1.1.0", otherPackage)
 	e.mustRun(t, "uninstall", exe("other"))
 
-	e.mustRun(t, "prune", "--all")
+	e.mustRun(t, "prune", "--all", "--yes")
 
 	assert.Equal(t, []string{"tool@v1.0.0", "tool@v1.1.0"}, e.managed(t))
 	assert.Equal(t, "v1.0.0", other.toolVersion(t))
@@ -515,7 +522,7 @@ func testPruneRemovedGoBin(t *testing.T, e *environment) {
 	e.mustRun(t, "install", toolPackage+"@v1.1.0")
 	require.NoError(t, os.RemoveAll(other.goBin))
 
-	e.mustRun(t, "prune", "--all")
+	e.mustRun(t, "prune", "--all", "--yes")
 
 	assert.Equal(t, []string{"tool@v1.1.0"}, e.managed(t))
 }
@@ -526,7 +533,7 @@ func testPruneUnreadableState(t *testing.T, e *environment) {
 	statePath := filepath.Join(filepath.Dir(e.managedDir()), "state.json")
 	writeFile(t, statePath, "not json")
 
-	res := e.run(t, "prune", "--all")
+	res := e.run(t, "prune", "--all", "--yes")
 
 	assert.NotZero(t, res.exitCode)
 	assert.Contains(t, res.stderr, statePath)

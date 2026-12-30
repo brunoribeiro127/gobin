@@ -373,6 +373,68 @@ func (_c *BinaryManager_GetBinaryUpgradeInfo_Call) RunAndReturn(run func(ctx con
 	return _c
 }
 
+// GetPrunablePaths provides a mock function for the type BinaryManager
+func (_mock *BinaryManager) GetPrunablePaths(bin model.Binary) ([]string, error) {
+	ret := _mock.Called(bin)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetPrunablePaths")
+	}
+
+	var r0 []string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(model.Binary) ([]string, error)); ok {
+		return returnFunc(bin)
+	}
+	if returnFunc, ok := ret.Get(0).(func(model.Binary) []string); ok {
+		r0 = returnFunc(bin)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(model.Binary) error); ok {
+		r1 = returnFunc(bin)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// BinaryManager_GetPrunablePaths_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetPrunablePaths'
+type BinaryManager_GetPrunablePaths_Call struct {
+	*mock.Call
+}
+
+// GetPrunablePaths is a helper method to define mock.On call
+//   - bin model.Binary
+func (_e *BinaryManager_Expecter) GetPrunablePaths(bin any) *BinaryManager_GetPrunablePaths_Call {
+	return &BinaryManager_GetPrunablePaths_Call{Call: _e.mock.On("GetPrunablePaths", bin)}
+}
+
+func (_c *BinaryManager_GetPrunablePaths_Call) Run(run func(bin model.Binary)) *BinaryManager_GetPrunablePaths_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 model.Binary
+		if args[0] != nil {
+			arg0 = args[0].(model.Binary)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *BinaryManager_GetPrunablePaths_Call) Return(strings []string, err error) *BinaryManager_GetPrunablePaths_Call {
+	_c.Call.Return(strings, err)
+	return _c
+}
+
+func (_c *BinaryManager_GetPrunablePaths_Call) RunAndReturn(run func(bin model.Binary) ([]string, error)) *BinaryManager_GetPrunablePaths_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // InstallPackage provides a mock function for the type BinaryManager
 func (_mock *BinaryManager) InstallPackage(ctx context.Context, pkg model.Package, name string, kind model.Kind, onProgress func(status string)) (model.Binary, error) {
 	ret := _mock.Called(ctx, pkg, name, kind, onProgress)
@@ -584,16 +646,16 @@ func (_c *BinaryManager_PinBinary_Call) RunAndReturn(run func(bin model.Binary, 
 }
 
 // PruneBinary provides a mock function for the type BinaryManager
-func (_mock *BinaryManager) PruneBinary(bin model.Binary) error {
-	ret := _mock.Called(bin)
+func (_mock *BinaryManager) PruneBinary(path string) error {
+	ret := _mock.Called(path)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PruneBinary")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(model.Binary) error); ok {
-		r0 = returnFunc(bin)
+	if returnFunc, ok := ret.Get(0).(func(string) error); ok {
+		r0 = returnFunc(path)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -606,16 +668,16 @@ type BinaryManager_PruneBinary_Call struct {
 }
 
 // PruneBinary is a helper method to define mock.On call
-//   - bin model.Binary
-func (_e *BinaryManager_Expecter) PruneBinary(bin any) *BinaryManager_PruneBinary_Call {
-	return &BinaryManager_PruneBinary_Call{Call: _e.mock.On("PruneBinary", bin)}
+//   - path string
+func (_e *BinaryManager_Expecter) PruneBinary(path any) *BinaryManager_PruneBinary_Call {
+	return &BinaryManager_PruneBinary_Call{Call: _e.mock.On("PruneBinary", path)}
 }
 
-func (_c *BinaryManager_PruneBinary_Call) Run(run func(bin model.Binary)) *BinaryManager_PruneBinary_Call {
+func (_c *BinaryManager_PruneBinary_Call) Run(run func(path string)) *BinaryManager_PruneBinary_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 model.Binary
+		var arg0 string
 		if args[0] != nil {
-			arg0 = args[0].(model.Binary)
+			arg0 = args[0].(string)
 		}
 		run(
 			arg0,
@@ -629,7 +691,7 @@ func (_c *BinaryManager_PruneBinary_Call) Return(err error) *BinaryManager_Prune
 	return _c
 }
 
-func (_c *BinaryManager_PruneBinary_Call) RunAndReturn(run func(bin model.Binary) error) *BinaryManager_PruneBinary_Call {
+func (_c *BinaryManager_PruneBinary_Call) RunAndReturn(run func(path string) error) *BinaryManager_PruneBinary_Call {
 	_c.Call.Return(run)
 	return _c
 }

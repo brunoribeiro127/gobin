@@ -76,7 +76,7 @@ task install
 | `migrate [binaries]`   | Migrate binaries to be managed internally         | `-a`, `--all` – migrate all binaries in the Go binary path                                               |
 | `outdated`             | List outdated binaries                            | `-m`, `--major` – include major version updates                                                          |
 | `pin [binaries]`       | Pin binaries to the Go binary path                | `-k`, `--kind` – pin kind: [latest (default), major, minor]                                              |
-| `prune [binaries]`     | Prune binaries from the internal binary directory | `-a`, `--all` – prune all binaries                                                                       |
+| `prune [binaries]`     | Prune binaries from the internal binary directory | `-a`, `--all` – prune all binaries, after asking for confirmation<br>`-y`, `--yes` – do not ask for confirmation |
 | `rebuild [binaries]`   | Rebuild specific binaries or all with --all       | `-a`, `--all` – rebuild all binaries                                                                     |
 | `repo [binary]`        | Show binary repository                            | `-o`, `--open` – open repository URL in the default browser                                              |
 | `uninstall [binaries]` | Uninstall binaries                                |                                                                                                          |
@@ -96,7 +96,7 @@ These flags can be used with any command:
 
 ### Output
 
-The `install`, `rebuild` and `upgrade` commands show the current step of each binary while they work, then a line per result and a summary. The steps are only shown in a terminal. With `--verbose`, the output of the `go` command is shown instead.
+Commands that change binaries show a line per result and a summary. In a terminal, commands that can take long, such as `install`, `upgrade` or `doctor`, also show the current step of each binary while they work. With `--verbose`, the output of the `go` command is shown instead.
 
 Colors are only used in a terminal. To turn them off there too, set the `NO_COLOR` environment variable.
 
@@ -127,7 +127,7 @@ The Go binary installation path is determined by the following:
 
 Both are read from `go env`, which uses the environment variables and then the values saved with `go env -w`. The `go` command must be installed. Go commands do not run in the current directory, so a project there does not affect them.
 
-The directories where links are created are recorded in `state.json`, next to the internal binary directory. The `prune` command keeps binaries linked from any of them. Directories used only by versions before v0.4.0 are not recorded until gobin creates a link in them again.
+The directories where links are created are recorded in `state.json`, next to the internal binary directory. The `prune` command keeps binaries linked from any of them, which are the pinned ones. To delete the others in a script, use `gobin prune --all --yes`, because there is nobody to confirm it. Directories used only by versions before v0.4.0 are not recorded until gobin creates a link in them again.
 
 A binary name belongs to a single package. To install another package with the same binary name, use `gobin install <package> --name <name>`. The `upgrade` and `pin` commands keep that name.
 

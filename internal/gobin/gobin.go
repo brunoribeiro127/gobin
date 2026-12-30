@@ -1,6 +1,7 @@
 package gobin
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"errors"
@@ -423,11 +424,13 @@ func (g *Gobin) PrintVersion(path string) error {
 	return nil
 }
 
-// PruneBinaries prunes the given binaries or the whole internal binary
-// directory. It returns an error if the binary directory cannot be determined
-// or listed, or if any of the binaries is not found or cannot be pruned.
-func (g *Gobin) PruneBinaries(bins ...model.Binary) error {
-	if len(bins) == 0 {
+// PruneBinaries deletes the given binaries from the internal binary directory, or
+// all of them, except the pinned ones. Before deleting all, it asks for
+// confirmation and reads the answer from stdIn, unless it is nil. It returns an
+// error if any of the binaries is not found or cannot be deleted.
+func (g *Gobin) PruneBinaries(ctx context.Context, stdIn io.Reader, bins ...model.Binary) error {
+	pruneAll := len(bins) == 0
+	if pruneAll {
 		binPaths, err := g.fs.ListBinaries(g.workspace.GetInternalBinPath())
 		if err != nil {
 			return err
@@ -435,15 +438,55 @@ func (g *Gobin) PruneBinaries(bins ...model.Binary) error {
 
 		for _, path := range binPaths {
 			bin := model.NewBinaryFromString(filepath.Base(path))
-			bins = append(bins, model.NewBinaryFromString(bin.Name+bin.Extension))
+			bins = append(bins, model.NewBinary(bin.Name, model.NewLatestVersion(), bin.Extension))
 		}
 
 		bins = slices.Compact(bins)
 	}
 
-	return forEach(1, bins, func(bin model.Binary) error {
-		return binaryError("pruning", bin.String(), g.binaryManager.PruneBinary(bin))
-	})
+	var paths []string
+	for _, bin := range bins {
+		binPaths, err := g.binaryManager.GetPrunablePaths(bin)
+		if errors.Is(err, toolchain.ErrBinaryNotFound) {
+			// It is reported with the results of the other binaries.
+			binPaths = []string{filepath.Join(g.workspace.GetInternalBinPath(), bin.String())}
+		} else if err != nil {
+			return err
+		}
+
+		paths = append(paths, binPaths...)
+	}
+
+	slices.Sort(paths)
+	paths = slices.Compact(paths)
+
+	if len(paths) == 0 {
+		_, err := fmt.Fprintln(g.stdOut, "Nothing to prune")
+		return err
+	}
+
+	if pruneAll && stdIn != nil {
+		if confirmed, err := g.confirmPrune(ctx, stdIn, paths); err != nil || !confirmed {
+			return err
+		}
+	}
+
+	getName := func(path string) string { return model.NewBinaryFromString(filepath.Base(path)).Name }
+
+	return runWithProgress(ctx, g, 1, paths, getName, "pruned", "",
+		func(path string, _ func(string)) (result, error) {
+			size, err := g.fs.GetFileSize(path)
+			if err == nil {
+				err = g.binaryManager.PruneBinary(path)
+			} else if errors.Is(err, os.ErrNotExist) {
+				err = toolchain.ErrBinaryNotFound
+			}
+
+			bin := model.NewBinaryFromString(filepath.Base(path))
+
+			return result{text: bin.Version.String(), freed: size}, binaryError("pruning", bin.String(), err)
+		},
+	)
 }
 
 // RebuildBinaries builds the installed version of the given binaries, or of all
@@ -538,6 +581,51 @@ func (g *Gobin) UpgradeBinaries(
 			return result{text: info.VersionChange()}, nil
 		},
 	)
+}
+
+// confirmPrune shows the binaries to delete and asks for confirmation. It stops
+// waiting for the answer if the context is canceled.
+func (g *Gobin) confirmPrune(ctx context.Context, stdIn io.Reader, paths []string) (bool, error) {
+	var total int64
+	rows := [][]string{{"These binaries will be deleted:"}}
+	for _, path := range paths {
+		size, err := g.fs.GetFileSize(path)
+		if err != nil {
+			return false, err
+		}
+
+		total += size
+		bin := model.NewBinaryFromString(filepath.Base(path))
+		rows = append(rows, []string{columnGap + bin.Name, bin.Version.String(), fmt.Sprintf("%8s", formatSize(size))})
+	}
+
+	if err := g.printRows(rows); err != nil {
+		return false, err
+	}
+
+	noun := "binaries"
+	if len(paths) == 1 {
+		noun = "binary"
+	}
+	fmt.Fprintf(g.stdOut, "\nDelete %d %s (%s)? [y/N] ", len(paths), noun, formatSize(total))
+
+	answers := make(chan string, 1)
+	go func() {
+		answer, _ := bufio.NewReader(stdIn).ReadString('\n')
+		answers <- strings.ToLower(strings.TrimSpace(answer))
+	}()
+
+	select {
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case answer := <-answers:
+		if answer == "y" || answer == "yes" {
+			return true, nil
+		}
+
+		_, err := fmt.Fprintln(g.stdOut, "Nothing deleted")
+		return false, err
+	}
 }
 
 // getBinaryPaths returns the paths of the given binaries in the Go binary

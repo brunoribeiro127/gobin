@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 	"github.com/spf13/cobra/doc"
 
@@ -137,9 +139,7 @@ func useColors(output *os.File) bool {
 
 // isTerminal checks if a file is a terminal.
 func isTerminal(file *os.File) bool {
-	info, err := file.Stat()
-
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+	return term.IsTerminal(file.Fd())
 }
 
 // newRootCmd creates the gobin command with all its subcommands. Errors are
@@ -559,21 +559,23 @@ func newPruneCmd(
 	fs system.FileSystem,
 	workspace system.Workspace,
 ) *cobra.Command {
-	var pruneAll bool
+	var pruneAll, yes bool
 
 	cmd := &cobra.Command{
 		Use:   "prune [binaries]",
 		Short: "Prune specific binaries or all with --all",
-		Long:  `Prune binaries from the internal binary directory. You can prune specific binaries or all binaries.`,
+		Long: `Prune binaries from the internal binary directory. You can prune specific binaries or all binaries.
+Pinned binaries are kept. With --all, it shows what will be deleted and asks for confirmation.`,
 		Example: `  gobin prune dlv                        # Prune specific binary
   gobin prune dlv@v1                     # Prune specific binary with major version
   gobin prune dlv@v1.25                  # Prune specific binary with minor version
   gobin prune dlv@v1.25.1                # Prune specific binary with patch version
   gobin prune dlv golangci-lint mockery  # Prune multiple binaries
-  gobin prune --all                      # Prune all binaries`,
+  gobin prune --all                      # Prune all binaries
+  gobin prune --all --yes                # Prune all binaries without asking`,
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: completeBinaries(fs, workspace.GetInternalBinPath()),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			bins, err := parseBinaries(args)
 			if err != nil {
 				return err
@@ -583,7 +585,15 @@ func newPruneCmd(
 				return err
 			}
 
-			return gobin.PruneBinaries(bins...)
+			var stdIn io.Reader
+			if pruneAll && !yes {
+				if !isTerminal(os.Stdin) {
+					return errors.New("cannot ask for confirmation without a terminal (use --yes to not be asked)")
+				}
+				stdIn = os.Stdin
+			}
+
+			return gobin.PruneBinaries(cmd.Context(), stdIn, bins...)
 		},
 	}
 
@@ -594,6 +604,8 @@ func newPruneCmd(
 		false,
 		"prunes all binaries",
 	)
+
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "does not ask for confirmation")
 
 	return cmd
 }

@@ -9,6 +9,10 @@ var (
 	// ErrBinaryAlreadyManaged is returned when a binary is already managed.
 	ErrBinaryAlreadyManaged = errors.New("binary already managed")
 
+	// ErrBinaryPinned is returned when a binary cannot be pruned because a Go
+	// binary directory has a link to it.
+	ErrBinaryPinned = errors.New("binary is pinned")
+
 	// ErrLocalBuild is returned when a binary cannot be rebuilt because it was
 	// built from local source code.
 	ErrLocalBuild = errors.New("binary built from local source code")

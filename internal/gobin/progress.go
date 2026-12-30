@@ -21,6 +21,8 @@ type result struct {
 	text string
 	// unchanged is true if there was nothing to do.
 	unchanged bool
+	// freed is the size of the deleted file, if any.
+	freed int64
 }
 
 // runWithProgress runs a command for each item, with up to the given number of
@@ -45,6 +47,7 @@ func runWithProgress[T any](
 	}
 
 	var done, unchanged, failed atomic.Int32
+	var freed atomic.Int64
 	progress := newProgress(ctx, g.stdOut, g.isTerminal)
 
 	err := forEach(parallelism, indexes, func(i int) error {
@@ -63,6 +66,7 @@ func runWithProgress[T any](
 			symbol = g.colorize("-", "grey")
 		default:
 			done.Add(1)
+			freed.Add(res.freed)
 		}
 
 		if res.text != "" {
@@ -84,6 +88,9 @@ func runWithProgress[T any](
 	}
 	if n := failed.Load(); n > 0 {
 		summary += fmt.Sprintf(", %d failed", n)
+	}
+	if n := freed.Load(); n > 0 {
+		summary += fmt.Sprintf(", %s freed", formatSize(n))
 	}
 	fmt.Fprintln(g.stdOut, summary)
 
