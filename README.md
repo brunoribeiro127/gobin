@@ -139,6 +139,7 @@ The Go binary path only has links to them, so several versions of a binary can b
 
 ### Versions and Names
 
+- `install <package>@<branch or commit>` installs changes that are not released yet. It does not follow the branch: `upgrade` only replaces it with a newer release.
 - `pin` changes the version that a link uses. With `--kind major` or `--kind minor`, the link has the version in its name, such as `dlv-v1`, and `upgrade` stays within that version.
 - `rebuild` builds the installed version again, for example after updating Go. Binaries built from local source code are skipped.
 - `uninstall` only removes the link of a managed binary. To delete its file, use `prune`.

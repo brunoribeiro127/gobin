@@ -337,13 +337,15 @@ func newInstallCmd(gobin *gobin.Gobin) *cobra.Command {
 		Long: `Install compiles and installs the packages named by the import paths. You can specify the pin kind to create
 [latest (default), major, minor].
 
-The package version is optional, defaults to "latest".
+The package version is optional, defaults to "latest". It can also be a branch or a commit, to install changes that are
+not released yet. The upgrade command only replaces them with a newer release.
 The GOFLAGS environment variable can be used to define build flags.`,
 		Example: `  gobin install github.com/go-delve/delve/cmd/dlv                        # Install latest version (dlv)
   gobin install github.com/go-delve/delve/cmd/dlv@latest                 # Install latest version (dlv)
   gobin install github.com/go-delve/delve/cmd/dlv@v1                     # Install latest v1 minor version (dlv)
   gobin install github.com/go-delve/delve/cmd/dlv@v1.25                  # Install latest v1.25 patch version (dlv)
   gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1                # Install specific version (dlv)
+  gobin install github.com/go-delve/delve/cmd/dlv@master                 # Install last commit of a branch (dlv)
   gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1 --kind latest  # Install and pin latest version (dlv)
   gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1 --kind major   # Install and pin major version (dlv-v1)
   gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1 --kind minor   # Install and pin minor version (dlv-v1.25)

@@ -64,7 +64,7 @@ func (p Package) GetBinaryName() string {
 func (p Package) GetLinkName(name string, kind Kind) (string, bool) {
 	query := p.Version.String()
 	isKnown := kind == KindLatest ||
-		!p.Version.IsLatest() && (kind == KindMajor || strings.Contains(query, "."))
+		semver.IsValid(query) && (kind == KindMajor || strings.Contains(query, "."))
 	if !isKnown {
 		return "", false
 	}
@@ -78,10 +78,11 @@ func (p Package) IsSameTool(other Package) bool {
 	return trimMajorVersions(p.Path) == trimMajorVersions(other.Path)
 }
 
-// IsValid checks if the package is valid. A package is valid if it has a
-// non-empty path and a valid version.
+// IsValid checks if the package is valid. A package is valid if it has a path
+// and a version. The version can also be a branch, a tag, or a commit, which only
+// Go can check.
 func (p Package) IsValid() bool {
-	return strings.TrimSpace(p.Path) != "" && p.Version.IsValid()
+	return strings.TrimSpace(p.Path) != "" && !strings.Contains(p.Path, "@") && p.Version != ""
 }
 
 // String returns the string representation of the package.

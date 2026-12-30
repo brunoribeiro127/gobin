@@ -24,6 +24,9 @@ import (
 const (
 	// toolPackage is a package with several versions, including a v2 module.
 	toolPackage = "example.com/tool/cmd/tool"
+	// commitVersion is the version of the last commit in the main branch of
+	// example.com/tool.
+	commitVersion = "v1.0.2-0.20250101000000-abcdef123456"
 	// otherPackage is a package with a single version.
 	otherPackage = "example.com/other"
 	// clashPackage is a package from another module with the same binary name as
@@ -70,6 +73,12 @@ func newSuite(t *testing.T) *suite {
 	for _, version := range []string{"v1.0.0", "v1.0.1", "v1.1.0", "v1.2.0-rc.1"} {
 		publish(t, proxyDir, "example.com/tool", version, "cmd/tool")
 	}
+	publish(t, proxyDir, "example.com/tool", commitVersion, "cmd/tool")
+	writeFile(
+		t,
+		filepath.Join(proxyDir, "example.com", "tool", "@v", "main.info"),
+		fmt.Sprintf("{\"Version\":%q}", commitVersion),
+	)
 	publish(t, proxyDir, "example.com/tool/v2", "v2.0.0", "cmd/tool")
 	publish(t, proxyDir, "example.com/other", "v1.0.0", ".")
 	publish(t, proxyDir, "example.com/clash", "v1.0.0", "cmd/tool")

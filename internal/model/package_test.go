@@ -94,8 +94,16 @@ func TestPackage_IsValid(t *testing.T) {
 			pkg:      "",
 			expected: false,
 		},
-		"invalid-version": {
-			pkg:      "example.com/mockorg/mockproj@1.2.3",
+		"valid-with-branch": {
+			pkg:      "example.com/mockorg/mockproj@main",
+			expected: true,
+		},
+		"empty-version": {
+			pkg:      "example.com/mockorg/mockproj@",
+			expected: false,
+		},
+		"several-versions": {
+			pkg:      "example.com/mockorg/mockproj@v1.2.3@main",
 			expected: false,
 		},
 	}
@@ -158,6 +166,9 @@ func TestPackage_GetLinkName(t *testing.T) {
 		"minor-kind-major":   {"v1.2", model.KindMajor, "tool-v1", true},
 		"minor-kind-minor":   {"v1.2", model.KindMinor, "tool-v1.2", true},
 		"patch-kind-minor":   {"v1.2.3", model.KindMinor, "tool-v1.2", true},
+		"branch-kind-latest": {"main", model.KindLatest, "tool", true},
+		"branch-kind-major":  {"main", model.KindMajor, "", false},
+		"branch-kind-minor":  {"release-1.2", model.KindMinor, "", false},
 	}
 
 	for name, tc := range cases {

@@ -26,6 +26,7 @@ func TestGobin(t *testing.T) {
 	for name, test := range map[string]func(*testing.T, *environment){
 		"install latest version":                            testInstallLatest,
 		"install version queries":                           testInstallVersionQueries,
+		"install a branch":                                  testInstallBranch,
 		"install with pin kinds":                            testInstallKinds,
 		"install multiple packages":                         testInstallMultiple,
 		"install unknown package fails":                     testInstallUnknown,
@@ -123,6 +124,20 @@ func testInstallVersionQueries(t *testing.T, e *environment) {
 		assert.Equal(t, map[string]string{"tool": "tool@" + version}, e.links(t), query)
 		assert.Equal(t, version, e.toolVersion(t), query)
 	}
+}
+
+func testInstallBranch(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@main")
+	e.mustRun(t, "install", toolPackage+"@main", "--kind", "minor")
+	assert.Equal(t, map[string]string{
+		"tool":      "tool@" + commitVersion,
+		"tool-v1.0": "tool@" + commitVersion,
+	}, e.links(t))
+	assert.Equal(t, commitVersion, e.toolVersion(t))
+
+	// It moves to the next release, not to a newer commit.
+	e.mustRun(t, "upgrade", exe("tool"))
+	assert.Equal(t, "v1.1.0", e.toolVersion(t))
 }
 
 func testInstallKinds(t *testing.T, e *environment) {
@@ -642,7 +657,7 @@ func testDoctorDuplicates(t *testing.T, e *environment) {
 func testInvalidArgs(t *testing.T, e *environment) {
 	for _, args := range [][]string{
 		{"install"},
-		{"install", toolPackage + "@invalid"},
+		{"install", toolPackage + "@"},
 		{"install", "v1"},
 		{"install", toolPackage, "--rebuild"},
 		{"pin"},
