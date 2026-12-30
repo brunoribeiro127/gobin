@@ -88,6 +88,8 @@ func TestGoToolchain_LatestModuleVersion(t *testing.T) {
 	t.Parallel()
 
 	makeExecCmdOutput := func(t *testing.T, modFile string, version string) []byte {
+		t.Helper()
+
 		wd, err := os.Getwd()
 		require.NoError(t, err)
 		testFile := filepath.Join(wd, "testdata", modFile)
