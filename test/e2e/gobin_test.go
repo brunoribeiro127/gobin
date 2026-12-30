@@ -557,8 +557,7 @@ func testRebuildLocalBuild(t *testing.T, e *environment) {
 
 	res := e.mustRun(t, "rebuild", "--all")
 
-	assert.Contains(t, res.stderr, "local")
-	assert.Contains(t, res.stderr, "skipped")
+	assert.Contains(t, res.stdout, "built from local source code, skipped")
 	assert.Equal(t, map[string]string{"local": ""}, e.links(t))
 }
 
@@ -638,7 +637,7 @@ func testInvalidArgs(t *testing.T, e *environment) {
 	} {
 		res := e.run(t, args...)
 		assert.NotZero(t, res.exitCode, args)
-		assert.Equal(t, 1, strings.Count(res.stderr, "❌"), "%s: %s", args, res.stderr)
+		assert.Equal(t, 1, strings.Count(res.stderr, "✗"), "%s: %s", args, res.stderr)
 	}
 }
 
@@ -836,7 +835,7 @@ func testErrorsPrintedOnce(t *testing.T, e *environment) {
 
 		assert.Equal(t, 1, res.exitCode, tc.args)
 		assert.Contains(t, res.stderr, tc.expected, tc.args)
-		assert.Equal(t, 1, strings.Count(res.stderr, "❌"), "%s: %s", tc.args, res.stderr)
+		assert.Equal(t, 1, strings.Count(res.stderr, "✗"), "%s: %s", tc.args, res.stderr)
 		assert.NotContains(t, res.stderr, "level=ERROR", tc.args)
 	}
 }
@@ -868,7 +867,7 @@ func testInterrupt(t *testing.T, e *environment) {
 
 	require.Error(t, cmd.Wait())
 	assert.Equal(t, 130, cmd.ProcessState.ExitCode())
-	assert.NotContains(t, stderr.String(), "❌")
+	assert.NotContains(t, stderr.String(), "✗")
 }
 
 func testHelpCreatesNothing(t *testing.T, e *environment) {

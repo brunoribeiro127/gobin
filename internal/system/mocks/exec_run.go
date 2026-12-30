@@ -93,16 +93,16 @@ func (_c *ExecRun_InjectEnv_Call) RunAndReturn(run func(env ...string)) *ExecRun
 }
 
 // Run provides a mock function for the type ExecRun
-func (_mock *ExecRun) Run() error {
-	ret := _mock.Called()
+func (_mock *ExecRun) Run(onOutput func(line string)) error {
+	ret := _mock.Called(onOutput)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Run")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func() error); ok {
-		r0 = returnFunc()
+	if returnFunc, ok := ret.Get(0).(func(func(line string)) error); ok {
+		r0 = returnFunc(onOutput)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -115,13 +115,20 @@ type ExecRun_Run_Call struct {
 }
 
 // Run is a helper method to define mock.On call
-func (_e *ExecRun_Expecter) Run() *ExecRun_Run_Call {
-	return &ExecRun_Run_Call{Call: _e.mock.On("Run")}
+//   - onOutput func(line string)
+func (_e *ExecRun_Expecter) Run(onOutput any) *ExecRun_Run_Call {
+	return &ExecRun_Run_Call{Call: _e.mock.On("Run", onOutput)}
 }
 
-func (_c *ExecRun_Run_Call) Run(run func()) *ExecRun_Run_Call {
+func (_c *ExecRun_Run_Call) Run(run func(onOutput func(line string))) *ExecRun_Run_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run()
+		var arg0 func(line string)
+		if args[0] != nil {
+			arg0 = args[0].(func(line string))
+		}
+		run(
+			arg0,
+		)
 	})
 	return _c
 }
@@ -131,7 +138,7 @@ func (_c *ExecRun_Run_Call) Return(err error) *ExecRun_Run_Call {
 	return _c
 }
 
-func (_c *ExecRun_Run_Call) RunAndReturn(run func() error) *ExecRun_Run_Call {
+func (_c *ExecRun_Run_Call) RunAndReturn(run func(onOutput func(line string)) error) *ExecRun_Run_Call {
 	_c.Call.Return(run)
 	return _c
 }

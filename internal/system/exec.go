@@ -1,6 +1,7 @@
 package system
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -19,7 +20,8 @@ type Exec interface {
 // ExecRun is an interface that represents a command that can be run and inject
 // environment variables.
 type ExecRun interface {
-	Run() error
+	// Run runs the command and calls onOutput with each line it prints.
+	Run(onOutput func(line string)) error
 	InjectEnv(env ...string)
 }
 
@@ -59,18 +61,44 @@ func NewExecRun(
 	name string,
 	args ...string,
 ) ExecRun {
-	cmd := newCmd(ctx, name, args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-
 	return &execRun{
-		cmd: cmd,
+		cmd: newCmd(ctx, name, args...),
 	}
 }
 
-// Run runs the command and returns the error if the command fails.
-func (e *execRun) Run() error {
-	return e.cmd.Run()
+// Run runs the command and calls onOutput with each line it prints to the
+// standard output or error. It returns the error if the command fails.
+func (e *execRun) Run(onOutput func(line string)) error {
+	output := &lineWriter{onLine: onOutput}
+	e.cmd.Stdout = output
+	e.cmd.Stderr = output
+
+	err := e.cmd.Run()
+	if len(output.partial) > 0 {
+		onOutput(string(output.partial))
+	}
+
+	return err
+}
+
+// lineWriter is a writer that calls a function with each complete line.
+type lineWriter struct {
+	onLine  func(line string)
+	partial []byte
+}
+
+// Write calls the function with the lines completed by the data.
+func (w *lineWriter) Write(data []byte) (int, error) {
+	w.partial = append(w.partial, data...)
+	for {
+		line, rest, found := bytes.Cut(w.partial, []byte("\n"))
+		if !found {
+			return len(data), nil
+		}
+
+		w.onLine(strings.TrimSuffix(string(line), "\r"))
+		w.partial = rest
+	}
 }
 
 // InjectEnv injects environment variables into the command.

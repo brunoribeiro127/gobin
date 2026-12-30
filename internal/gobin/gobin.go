@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -128,20 +127,21 @@ type Gobin struct {
 	binaryManager manager.BinaryManager
 	fs            system.FileSystem
 	resource      system.Resource
-	stdErr        io.Writer
 	stdOut        io.Writer
+	isTerminal    bool
 	useColors     bool
 	workspace     system.Workspace
 }
 
-// NewGobin creates a new Gobin application. It only writes warnings to stdErr,
-// errors are returned. If useColors is false, the output has no color codes.
+// NewGobin creates a new Gobin application. Errors are returned, not
+// printed. The progress is only shown if isTerminal is true. If useColors is
+// false, the output has no color codes.
 func NewGobin(
 	binaryManager manager.BinaryManager,
 	fs system.FileSystem,
 	resource system.Resource,
-	stdErr io.Writer,
 	stdOut io.Writer,
+	isTerminal bool,
 	useColors bool,
 	workspace system.Workspace,
 ) *Gobin {
@@ -149,8 +149,8 @@ func NewGobin(
 		binaryManager: binaryManager,
 		fs:            fs,
 		resource:      resource,
-		stdErr:        stdErr,
 		stdOut:        stdOut,
+		isTerminal:    isTerminal,
 		useColors:     useColors,
 		workspace:     workspace,
 	}
@@ -233,9 +233,20 @@ func (g *Gobin) InstallPackages(
 		return err
 	}
 
-	return forEach(parallelism, packages, func(pkg model.Package) error {
-		return installError(pkg, g.binaryManager.InstallPackage(ctx, pkg, name, kind))
-	})
+	getName := func(pkg model.Package) string {
+		if name != "" {
+			return name
+		}
+
+		return pkg.GetBinaryName()
+	}
+
+	return runWithProgress(ctx, g, parallelism, packages, getName, "installed", "",
+		func(pkg model.Package, onProgress func(string)) (result, error) {
+			bin, err := g.binaryManager.InstallPackage(ctx, pkg, name, kind, onProgress)
+			return result{text: bin.Version.String()}, installError(pkg, err)
+		},
+	)
 }
 
 // ListBinaries lists all binaries in the Go binary directory, or if managed is
@@ -405,16 +416,16 @@ func (g *Gobin) RebuildBinaries(ctx context.Context, parallelism int, bins ...mo
 		return err
 	}
 
-	return forEach(parallelism, binPaths, func(path string) error {
-		name := filepath.Base(path)
-		rebuildErr := g.binaryManager.RebuildBinary(ctx, path)
-		if errors.Is(rebuildErr, manager.ErrLocalBuild) {
-			fmt.Fprintf(g.stdErr, "⚠️  binary %q was built from local source code, rebuild skipped\n", name)
-			return nil
-		}
+	return runWithProgress(ctx, g, parallelism, binPaths, filepath.Base, "rebuilt", "skipped",
+		func(path string, onProgress func(string)) (result, error) {
+			bin, rebuildErr := g.binaryManager.RebuildBinary(ctx, path, onProgress)
+			if errors.Is(rebuildErr, manager.ErrLocalBuild) {
+				return result{text: "built from local source code, skipped", unchanged: true}, nil
+			}
 
-		return binaryError("rebuilding", name, rebuildErr)
-	})
+			return result{text: bin.Version.String()}, binaryError("rebuilding", filepath.Base(path), rebuildErr)
+		},
+	)
 }
 
 // ShowBinaryRepository shows the repository URL for a given binary. It prints
@@ -468,9 +479,16 @@ func (g *Gobin) UpgradeBinaries(
 		return err
 	}
 
-	return forEach(parallelism, binPaths, func(path string) error {
-		return binaryError("upgrading", filepath.Base(path), g.binaryManager.UpgradeBinary(ctx, path, majorUpgrade))
-	})
+	return runWithProgress(ctx, g, parallelism, binPaths, filepath.Base, "upgraded", "already up to date",
+		func(path string, onProgress func(string)) (result, error) {
+			info, upErr := g.binaryManager.UpgradeBinary(ctx, path, majorUpgrade, onProgress)
+			if upErr != nil || !info.IsUpgradeAvailable {
+				return result{unchanged: true}, binaryError("upgrading", filepath.Base(path), upErr)
+			}
+
+			return result{text: info.VersionChange()}, nil
+		},
+	)
 }
 
 // getBinaryPaths returns the paths of the given binaries in the Go binary
@@ -528,11 +546,6 @@ func binaryError(action, name string, err error) error {
 func installError(pkg model.Package, err error) error {
 	if err == nil {
 		return nil
-	}
-
-	// The go command has already printed the reason.
-	if _, ok := errors.AsType[*exec.ExitError](err); ok {
-		return fmt.Errorf("error installing package %q", pkg)
 	}
 
 	var remedyMsg string

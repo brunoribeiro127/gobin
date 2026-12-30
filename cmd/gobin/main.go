@@ -67,7 +67,12 @@ func main() {
 func printErrors(err error) {
 	joined, ok := err.(interface{ Unwrap() []error })
 	if !ok {
-		fmt.Fprintf(os.Stderr, "❌ %s\n", err)
+		symbol := "✗"
+		if useColors(os.Stderr) {
+			symbol = "\033[31m✗\033[0m"
+		}
+
+		fmt.Fprintf(os.Stderr, "%s %s\n", symbol, err)
 		return
 	}
 
@@ -115,21 +120,26 @@ func run(ctx context.Context) error {
 		),
 		fs,
 		system.NewResource(exec, rt),
-		os.Stderr,
 		os.Stdout,
-		useColors(),
+		isTerminal(os.Stdout),
+		useColors(os.Stdout),
 		workspace,
 	)
 
 	return newRootCmd(gobin, fs, workspace, goEnvErr).ExecuteContext(ctx)
 }
 
-// useColors checks if the output is a terminal and the user wants colors in it
+// useColors checks if an output is a terminal and the user wants colors in it
 // (https://no-color.org).
-func useColors() bool {
-	info, err := os.Stdout.Stat()
+func useColors(output *os.File) bool {
+	return isTerminal(output) && os.Getenv("NO_COLOR") == ""
+}
 
-	return err == nil && info.Mode()&os.ModeCharDevice != 0 && os.Getenv("NO_COLOR") == ""
+// isTerminal checks if a file is a terminal.
+func isTerminal(file *os.File) bool {
+	info, err := file.Stat()
+
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
 // newRootCmd creates the gobin command with all its subcommands. Errors are

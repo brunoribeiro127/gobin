@@ -54,13 +54,15 @@ type BinaryManager interface {
 		info model.BinaryInfo,
 		checkMajor bool,
 	) (model.BinaryUpgradeInfo, error)
-	// InstallPackage installs a package.
+	// InstallPackage installs a package and returns the installed binary. It
+	// calls onProgress with each step.
 	InstallPackage(
 		ctx context.Context,
 		pkg model.Package,
 		name string,
 		kind model.Kind,
-	) error
+		onProgress func(status string),
+	) (model.Binary, error)
 	// MigrateBinary migrates a binary to be managed internally.
 	MigrateBinary(
 		path string,
@@ -74,21 +76,25 @@ type BinaryManager interface {
 	PruneBinary(
 		bin model.Binary,
 	) error
-	// RebuildBinary builds the installed version of a binary again.
+	// RebuildBinary builds the installed version of a binary again, and returns
+	// the binary. It calls onProgress with each step.
 	RebuildBinary(
 		ctx context.Context,
 		binFullPath string,
-	) error
+		onProgress func(status string),
+	) (model.Binary, error)
 	// UninstallBinary uninstalls a binary.
 	UninstallBinary(
 		bin model.Binary,
 	) error
-	// UpgradeBinary upgrades a binary.
+	// UpgradeBinary upgrades a binary, and returns the old and new versions. It
+	// calls onProgress with each step.
 	UpgradeBinary(
 		ctx context.Context,
 		binFullPath string,
 		majorUpgrade bool,
-	) error
+		onProgress func(status string),
+	) (model.BinaryUpgradeInfo, error)
 }
 
 // GoBinaryManager is a manager for Go binaries.
@@ -350,8 +356,9 @@ func (m *GoBinaryManager) InstallPackage(
 	pkg model.Package,
 	name string,
 	kind model.Kind,
-) error {
-	return m.buildAndInstall(ctx, pkg, name, kind, false)
+	onProgress func(status string),
+) (model.Binary, error) {
+	return m.buildAndInstall(ctx, pkg, name, kind, false, onProgress)
 }
 
 // buildAndInstall is like InstallPackage, but the name can also be used by the
@@ -362,8 +369,9 @@ func (m *GoBinaryManager) buildAndInstall(
 	name string,
 	kind model.Kind,
 	rebuild bool,
+	onProgress func(status string),
 	replaced ...model.BinaryInfo,
-) error {
+) (model.Binary, error) {
 	logger := slog.Default().With("pkg", pkg.String())
 
 	tempDir := m.workspace.GetInternalTempPath()
@@ -372,19 +380,19 @@ func (m *GoBinaryManager) buildAndInstall(
 
 	binTempDir, cleanup, err := m.fs.CreateTempDir(tempDir, pkg.GetBinaryName()+"-*")
 	if err != nil {
-		return err
+		return model.Binary{}, err
 	}
 	defer func() { _ = cleanup() }()
 
-	if err = m.toolchain.Install(ctx, binTempDir, pkg, rebuild); err != nil {
-		return err
+	if err = m.toolchain.Install(ctx, binTempDir, pkg, rebuild, onProgress); err != nil {
+		return model.Binary{}, err
 	}
 
 	builtPaths, err := m.fs.ListBinaries(binTempDir)
 	if err != nil {
-		return err
+		return model.Binary{}, err
 	} else if len(builtPaths) != 1 {
-		return ErrNotSinglePackage
+		return model.Binary{}, ErrNotSinglePackage
 	}
 
 	tempBinPath := builtPaths[0]
@@ -395,7 +403,7 @@ func (m *GoBinaryManager) buildAndInstall(
 			ctx, "error while getting build info for internal binary",
 			"err", err, "temp_bin_path", tempBinPath,
 		)
-		return err
+		return model.Binary{}, err
 	}
 
 	bin := model.NewBinary(info.Binary.Name, info.Module.Version, info.Binary.Extension)
@@ -403,7 +411,9 @@ func (m *GoBinaryManager) buildAndInstall(
 		bin.Name = name
 	}
 
-	return m.installBinary(ctx, tempBinPath, bin, kind, append(replaced, info)...)
+	onProgress("installing")
+
+	return bin, m.installBinary(ctx, tempBinPath, bin, kind, append(replaced, info)...)
 }
 
 // installBinary moves a built binary to the internal binary directory and links
@@ -617,20 +627,24 @@ func (m *GoBinaryManager) PruneBinary(bin model.Binary) error {
 // RebuildBinary builds the installed version of a binary and its dependencies
 // again, with the same name and pin kind. It returns [ErrLocalBuild] if the
 // binary was built from local source code, which cannot be downloaded.
-func (m *GoBinaryManager) RebuildBinary(ctx context.Context, binFullPath string) error {
+func (m *GoBinaryManager) RebuildBinary(
+	ctx context.Context,
+	binFullPath string,
+	onProgress func(status string),
+) (model.Binary, error) {
 	info, err := m.GetBinaryInfo(binFullPath)
 	if err != nil {
-		return err
+		return model.Binary{}, err
 	}
 
 	if info.IsLocalBuild() {
-		return ErrLocalBuild
+		return model.Binary{}, ErrLocalBuild
 	}
 
 	name, kind, _ := info.GetPin()
 	pkg := model.NewPackageWithVersion(info.PackagePath, info.Module.Version)
 
-	return m.buildAndInstall(ctx, pkg, name, kind, true)
+	return m.buildAndInstall(ctx, pkg, name, kind, true, onProgress)
 }
 
 // UninstallBinary uninstalls a binary by removing the binary file. It removes
@@ -657,30 +671,35 @@ func (m *GoBinaryManager) UninstallBinary(bin model.Binary) error {
 }
 
 // UpgradeBinary upgrades a binary leveraging the toolchain. It installs a newer
-// version if there is one, with the same name and pin kind.
+// version if there is one, with the same name and pin kind. It returns the old
+// and new versions, and calls onProgress with each step.
 func (m *GoBinaryManager) UpgradeBinary(
 	ctx context.Context,
 	binFullPath string,
 	majorUpgrade bool,
-) error {
+	onProgress func(status string),
+) (model.BinaryUpgradeInfo, error) {
+	onProgress("checking for updates")
+
 	info, err := m.GetBinaryInfo(binFullPath)
 	if err != nil {
-		return err
+		return model.BinaryUpgradeInfo{}, err
 	}
 
-	binUpInfo, err := m.GetBinaryUpgradeInfo(ctx, info, majorUpgrade)
-	if err != nil {
-		return err
-	}
-
-	if !binUpInfo.IsUpgradeAvailable {
-		return nil
+	upgradeInfo, err := m.GetBinaryUpgradeInfo(ctx, info, majorUpgrade)
+	if err != nil || !upgradeInfo.IsUpgradeAvailable {
+		return upgradeInfo, err
 	}
 
 	name, kind, _ := info.GetPin()
+	versions := upgradeInfo.VersionChange()
 
 	// The new version has another package path if the module moved.
-	return m.buildAndInstall(ctx, binUpInfo.GetUpgradePackage(), name, kind, false, info)
+	_, err = m.buildAndInstall(ctx, upgradeInfo.GetUpgradePackage(), name, kind, false, func(status string) {
+		onProgress(versions + "  " + status)
+	}, info)
+
+	return upgradeInfo, err
 }
 
 // isManaged checks if a binary is managed, which means that its real file is in

@@ -515,7 +515,8 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 		"error-link-used-by-same-command": {
 			prepare: func(f *fixture) {
 				pkg := model.NewPackage(projPackage + "@v1.0.0")
-				require.NoError(f.t, f.manager.InstallPackage(f.t.Context(), pkg, "", model.KindLatest))
+				_, err := f.manager.InstallPackage(f.t.Context(), pkg, "", model.KindLatest, ignoreProgress)
+				require.NoError(f.t, err)
 			},
 			pkg:  projPackage,
 			kind: model.KindLatest,
@@ -565,7 +566,7 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 				tc.prepare(f)
 			}
 
-			err := f.manager.InstallPackage(t.Context(), model.NewPackage(tc.pkg), tc.name, tc.kind)
+			_, err := f.manager.InstallPackage(t.Context(), model.NewPackage(tc.pkg), tc.name, tc.kind, ignoreProgress)
 			tc.expectedErr(t, err)
 
 			f.assertLinks(tc.expectedLinks)
@@ -591,7 +592,9 @@ func TestGoBinaryManager_InstallPackage_Concurrent(t *testing.T) {
 		for i, pkg := range []string{projPackage, clashPackage + "@v1.0.0"} {
 			process := f.newProcess()
 			group.Go(func() {
-				errs[i] = process.InstallPackage(t.Context(), model.NewPackage(pkg), "", model.KindLatest)
+				_, errs[i] = process.InstallPackage(
+					t.Context(), model.NewPackage(pkg), "", model.KindLatest, ignoreProgress,
+				)
 			})
 		}
 		group.Wait()
@@ -611,14 +614,23 @@ func TestGoBinaryManager_Lock(t *testing.T) {
 
 	cases := map[string]func(f *fixture) error{
 		"install": func(f *fixture) error {
-			return f.manager.InstallPackage(f.t.Context(), model.NewPackage(projPackage), "", model.KindLatest)
+			_, err := f.manager.InstallPackage(
+				f.t.Context(), model.NewPackage(projPackage), "", model.KindLatest, ignoreProgress,
+			)
+			return err
 		},
-		"migrate":   func(f *fixture) error { return f.manager.MigrateBinary(f.linkPath("tool")) },
-		"pin":       func(f *fixture) error { return f.manager.PinBinary(binary("proj"), model.KindMajor) },
-		"prune":     func(f *fixture) error { return f.manager.PruneBinary(binary("proj")) },
-		"rebuild":   func(f *fixture) error { return f.manager.RebuildBinary(f.t.Context(), f.linkPath("proj")) },
+		"migrate": func(f *fixture) error { return f.manager.MigrateBinary(f.linkPath("tool")) },
+		"pin":     func(f *fixture) error { return f.manager.PinBinary(binary("proj"), model.KindMajor) },
+		"prune":   func(f *fixture) error { return f.manager.PruneBinary(binary("proj")) },
+		"rebuild": func(f *fixture) error {
+			_, err := f.manager.RebuildBinary(f.t.Context(), f.linkPath("proj"), ignoreProgress)
+			return err
+		},
 		"uninstall": func(f *fixture) error { return f.manager.UninstallBinary(binary("proj")) },
-		"upgrade":   func(f *fixture) error { return f.manager.UpgradeBinary(f.t.Context(), f.linkPath("proj"), false) },
+		"upgrade": func(f *fixture) error {
+			_, err := f.manager.UpgradeBinary(f.t.Context(), f.linkPath("proj"), false, ignoreProgress)
+			return err
+		},
 	}
 
 	for name, run := range cases {
@@ -752,7 +764,8 @@ func TestGoBinaryManager_PinBinary(t *testing.T) {
 		"success-version-before-module-moved": {
 			prepare: func(f *fixture) {
 				f.install(movedPackage+"@v1.0.0", "", model.KindLatest)
-				require.NoError(f.t, f.newManager().UpgradeBinary(f.t.Context(), f.linkPath("moved"), false))
+				_, err := f.newManager().UpgradeBinary(f.t.Context(), f.linkPath("moved"), false, ignoreProgress)
+				require.NoError(f.t, err)
 			},
 			bin:           "moved@v1.0.0",
 			kind:          model.KindLatest,
@@ -929,7 +942,8 @@ func TestGoBinaryManager_RebuildBinary(t *testing.T) {
 			f := newFixture(t)
 			tc.prepare(f)
 
-			require.ErrorIs(t, f.manager.RebuildBinary(t.Context(), f.linkPath(tc.link)), tc.expectedErr)
+			_, err := f.manager.RebuildBinary(t.Context(), f.linkPath(tc.link), ignoreProgress)
+			require.ErrorIs(t, err, tc.expectedErr)
 
 			assert.Equal(t, tc.expectedInstalls, f.toolchain.installs)
 			f.assertLinks(tc.expectedLinks)
@@ -1108,7 +1122,17 @@ func TestGoBinaryManager_UpgradeBinary(t *testing.T) {
 			f := newFixture(t)
 			tc.prepare(f)
 
-			tc.expectedErr(t, f.manager.UpgradeBinary(t.Context(), f.linkPath(tc.link), tc.major))
+			var statuses []string
+			info, err := f.manager.UpgradeBinary(t.Context(), f.linkPath(tc.link), tc.major, func(status string) {
+				statuses = append(statuses, status)
+			})
+			tc.expectedErr(t, err)
+
+			expectedStatuses := []string{"checking for updates"}
+			if len(tc.expectedInstalls) > 0 {
+				expectedStatuses = append(expectedStatuses, info.VersionChange()+"  installing")
+			}
+			assert.Equal(t, expectedStatuses, statuses)
 
 			assert.Equal(t, tc.expectedInstalls, f.toolchain.installs)
 			f.assertLinks(tc.expectedLinks)
@@ -1175,7 +1199,9 @@ func (f *fakeToolchain) GetLatestModuleVersion(_ context.Context, mod model.Modu
 	return latest, nil
 }
 
-func (f *fakeToolchain) Install(_ context.Context, path string, pkg model.Package, _ bool) error {
+func (f *fakeToolchain) Install(
+	_ context.Context, path string, pkg model.Package, _ bool, _ func(string),
+) error {
 	if f.installErr != nil {
 		return f.installErr
 	}
@@ -1307,7 +1333,7 @@ func (f *fixture) newProcess() *manager.GoBinaryManager {
 func (f *fixture) install(pkg, name string, kind model.Kind) {
 	f.t.Helper()
 
-	err := f.newManager().InstallPackage(f.t.Context(), model.NewPackage(pkg), name, kind)
+	_, err := f.newManager().InstallPackage(f.t.Context(), model.NewPackage(pkg), name, kind, ignoreProgress)
 	require.NoError(f.t, err)
 	f.toolchain.installs = nil
 }
@@ -1433,3 +1459,6 @@ func exe(name string) string {
 
 	return name
 }
+
+// ignoreProgress is for tests that do not check the progress.
+func ignoreProgress(string) {}

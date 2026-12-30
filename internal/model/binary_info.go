@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -76,6 +77,11 @@ type BinaryUpgradeInfo struct {
 
 	LatestModule       Module
 	IsUpgradeAvailable bool
+}
+
+// VersionChange returns the current and latest versions, to show to the user.
+func (b BinaryUpgradeInfo) VersionChange() string {
+	return fmt.Sprintf("%s → %s", b.Module.Version, b.LatestModule.Version)
 }
 
 // GetUpgradePackage returns the package for a binary upgrade, which has the same

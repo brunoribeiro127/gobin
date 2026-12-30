@@ -2,14 +2,20 @@ package gobin_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/brunoribeiro127/gobin/internal/gobin"
@@ -28,6 +34,32 @@ type errorWriter struct{}
 
 func (errorWriter) Write([]byte) (int, error) {
 	return 0, errUnexpected
+}
+
+// syncBuffer is a buffer that can be read while the live lines are written.
+type syncBuffer struct {
+	mutex  sync.Mutex
+	buffer bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+
+	return b.buffer.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+
+	return b.buffer.String()
+}
+
+// TestMain turns off the logs, as without --verbose.
+func TestMain(m *testing.M) {
+	slog.SetDefault(slog.New(slog.DiscardHandler))
+	m.Run()
 }
 
 func TestGobin_DiagnoseBinaries(t *testing.T) {
@@ -176,7 +208,7 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 			}
 
 			var stdOut bytes.Buffer
-			gobin := gobin.NewGobin(binaryManager, fs, nil, nil, writer(&stdOut, tc.writeErr), false, workspace)
+			gobin := gobin.NewGobin(binaryManager, fs, nil, writer(&stdOut, tc.writeErr), false, false, workspace)
 			assertError(t, tc.expectedErr, gobin.DiagnoseBinaries(t.Context(), 2))
 			assert.Equal(t, tc.expectedStdOut, stdOut.String())
 		})
@@ -247,8 +279,8 @@ func TestGobin_InstallPackages(t *testing.T) {
 		"error-go-command": {
 			packages:         []string{tool},
 			expectedInstalls: []string{tool},
-			mockInstallErr:   &exec.ExitError{},
-			expectedErr:      installFailed,
+			mockInstallErr:   errors.New("exit status 1\ngo: module not found"),
+			expectedErr:      installFailed + ": exit status 1\ngo: module not found",
 		},
 		"error-name-taken": {
 			packages:         []string{tool},
@@ -279,8 +311,8 @@ func TestGobin_InstallPackages(t *testing.T) {
 
 			binaryManager := managermocks.NewBinaryManager(t)
 			for _, pkg := range tc.expectedInstalls {
-				binaryManager.EXPECT().InstallPackage(t.Context(), model.NewPackage(pkg), "", tc.kind).
-					Return(tc.mockInstallErr).
+				binaryManager.EXPECT().InstallPackage(t.Context(), model.NewPackage(pkg), "", tc.kind, mock.Anything).
+					Return(model.NewBinaryFromString("tool@v1.0.0"), tc.mockInstallErr).
 					Once()
 			}
 
@@ -289,7 +321,7 @@ func TestGobin_InstallPackages(t *testing.T) {
 				packages[i] = model.NewPackage(pkg)
 			}
 
-			gobin := gobin.NewGobin(binaryManager, nil, nil, nil, nil, false, nil)
+			gobin := gobin.NewGobin(binaryManager, nil, nil, io.Discard, false, false, nil)
 			assertError(t, tc.expectedErr, gobin.InstallPackages(t.Context(), 2, "", tc.kind, packages...))
 		})
 	}
@@ -358,7 +390,7 @@ func TestGobin_ListBinaries(t *testing.T) {
 
 			var stdOut bytes.Buffer
 			gobin := gobin.NewGobin(
-				binaryManager, nil, nil, nil, writer(&stdOut, tc.writeErr), tc.useColors, nil,
+				binaryManager, nil, nil, writer(&stdOut, tc.writeErr), false, tc.useColors, nil,
 			)
 			assertError(t, tc.expectedErr, gobin.ListBinaries(tc.managed))
 			assert.Equal(t, tc.expectedStdOut, stdOut.String())
@@ -454,7 +486,7 @@ func TestGobin_ListOutdatedBinaries(t *testing.T) {
 				Once()
 
 			var stdOut bytes.Buffer
-			gobin := gobin.NewGobin(binaryManager, nil, nil, nil, writer(&stdOut, tc.writeErr), true, nil)
+			gobin := gobin.NewGobin(binaryManager, nil, nil, writer(&stdOut, tc.writeErr), false, true, nil)
 			assertError(t, tc.expectedErr, gobin.ListOutdatedBinaries(t.Context(), true, 2))
 			assert.Equal(t, tc.expectedStdOut, stdOut.String())
 		})
@@ -500,7 +532,7 @@ func TestGobin_MigrateBinaries(t *testing.T) {
 				binaryManager.EXPECT().MigrateBinary(filepath.Join(goBinPath, bin)).Return(migrateErr).Once()
 			}
 
-			gobin := gobin.NewGobin(binaryManager, fs, nil, nil, nil, false, workspace)
+			gobin := gobin.NewGobin(binaryManager, fs, nil, nil, false, false, workspace)
 			assertError(t, tc.expectedErr, gobin.MigrateBinaries(tc.bins...))
 		})
 	}
@@ -514,7 +546,7 @@ func TestGobin_PinBinaries(t *testing.T) {
 	binaryManager.EXPECT().PinBinary(bin1, model.KindMajor).Return(toolchain.ErrBinaryNotFound).Once()
 	binaryManager.EXPECT().PinBinary(bin2, model.KindMajor).Return(errUnexpected).Once()
 
-	gobin := gobin.NewGobin(binaryManager, nil, nil, nil, nil, false, nil)
+	gobin := gobin.NewGobin(binaryManager, nil, nil, nil, false, false, nil)
 	assertError(t, "binary \"tool1@v1\" not found\nerror pinning binary \"tool2\": unexpected error",
 		gobin.PinBinaries(model.KindMajor, bin1, bin2))
 }
@@ -588,7 +620,7 @@ Env Vars      CGO_ENABLED=1
 				Once()
 
 			var stdOut bytes.Buffer
-			gobin := gobin.NewGobin(binaryManager, nil, nil, nil, &stdOut, false, workspace)
+			gobin := gobin.NewGobin(binaryManager, nil, nil, &stdOut, false, false, workspace)
 			assertError(t, tc.expectedErr, gobin.PrintBinaryInfo(model.NewBinaryFromString("tool")))
 			assert.Equal(t, tc.expectedStdOut, stdOut.String())
 		})
@@ -621,7 +653,7 @@ func TestGobin_PrintVersion(t *testing.T) {
 			binaryManager.EXPECT().GetBinaryInfo("/bin/gobin").Return(info, tc.mockGetBinaryInfoErr).Once()
 
 			var stdOut bytes.Buffer
-			gobin := gobin.NewGobin(binaryManager, nil, nil, nil, &stdOut, false, nil)
+			gobin := gobin.NewGobin(binaryManager, nil, nil, &stdOut, false, false, nil)
 			printVersion := gobin.PrintVersion
 			if tc.short {
 				printVersion = gobin.PrintShortVersion
@@ -679,7 +711,7 @@ func TestGobin_PruneBinaries(t *testing.T) {
 				binaryManager.EXPECT().PruneBinary(model.NewBinaryFromString(bin)).Return(pruneErr).Once()
 			}
 
-			gobin := gobin.NewGobin(binaryManager, fs, nil, nil, nil, false, workspace)
+			gobin := gobin.NewGobin(binaryManager, fs, nil, nil, false, false, workspace)
 			assertError(t, tc.expectedErr, gobin.PruneBinaries(tc.bins...))
 		})
 	}
@@ -692,19 +724,25 @@ func TestGobin_RebuildBinaries(t *testing.T) {
 	path := filepath.Join(workspace.GetGoBinPath(), "tool")
 
 	cases := map[string]struct {
+		isTerminal          bool
 		mockListBinariesErr error
 		callRebuildBinary   bool
 		mockRebuildErr      error
 		expectedErr         string
-		expectedStdErr      string
+		expectedStdOut      string
 	}{
 		"success": {
+			callRebuildBinary: true,
+			expectedStdOut:    "✓ tool  v1.0.0\n1 rebuilt\n",
+		},
+		"success-in-terminal": {
+			isTerminal:        true,
 			callRebuildBinary: true,
 		},
 		"success-skip-local-build": {
 			callRebuildBinary: true,
 			mockRebuildErr:    manager.ErrLocalBuild,
-			expectedStdErr:    "⚠️  binary \"tool\" was built from local source code, rebuild skipped\n",
+			expectedStdOut:    "- tool  built from local source code, skipped\n0 rebuilt, 1 skipped\n",
 		},
 		"error-list-binaries": {
 			mockListBinariesErr: errUnexpected,
@@ -714,6 +752,7 @@ func TestGobin_RebuildBinaries(t *testing.T) {
 			callRebuildBinary: true,
 			mockRebuildErr:    errUnexpected,
 			expectedErr:       `error rebuilding binary "tool": unexpected error`,
+			expectedStdOut:    "0 rebuilt, 1 failed\n",
 		},
 	}
 
@@ -721,6 +760,7 @@ func TestGobin_RebuildBinaries(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
+			var stdOut syncBuffer
 			fs := systemmocks.NewFileSystem(t)
 			binaryManager := managermocks.NewBinaryManager(t)
 
@@ -728,13 +768,30 @@ func TestGobin_RebuildBinaries(t *testing.T) {
 				Return([]string{path}, tc.mockListBinariesErr).
 				Once()
 			if tc.callRebuildBinary {
-				binaryManager.EXPECT().RebuildBinary(t.Context(), path).Return(tc.mockRebuildErr).Once()
+				binaryManager.EXPECT().RebuildBinary(t.Context(), path, mock.Anything).
+					Run(func(_ context.Context, _ string, onProgress func(string)) {
+						onProgress("installing")
+						if tc.isTerminal {
+							assert.Eventually(t, func() bool {
+								return strings.Contains(ansi.Strip(stdOut.String()), "tool  installing")
+							}, 5*time.Second, time.Millisecond)
+						}
+					}).
+					Return(model.NewBinaryFromString("tool@v1.0.0"), tc.mockRebuildErr).
+					Once()
 			}
 
-			var stdErr bytes.Buffer
-			gobin := gobin.NewGobin(binaryManager, fs, nil, &stdErr, nil, false, workspace)
+			gobin := gobin.NewGobin(binaryManager, fs, nil, &stdOut, tc.isTerminal, false, workspace)
 			assertError(t, tc.expectedErr, gobin.RebuildBinaries(t.Context(), 2))
-			assert.Equal(t, tc.expectedStdErr, stdErr.String())
+			if tc.isTerminal {
+				// The live line is removed before the summary, and the cursor is shown again.
+				_, end, _ := strings.Cut(stdOut.String(), ansi.ShowCursor)
+				assert.Contains(t, stdOut.String(), "✓ tool  v1.0.0")
+				assert.Equal(t, "1 rebuilt\n", ansi.Strip(end))
+				return
+			}
+
+			assert.Equal(t, tc.expectedStdOut, stdOut.String())
 		})
 	}
 }
@@ -784,7 +841,7 @@ func TestGobin_ShowBinaryRepository(t *testing.T) {
 			}
 
 			var stdOut bytes.Buffer
-			gobin := gobin.NewGobin(binaryManager, nil, resource, nil, &stdOut, false, nil)
+			gobin := gobin.NewGobin(binaryManager, nil, resource, &stdOut, false, false, nil)
 			assertError(t, tc.expectedErr, gobin.ShowBinaryRepository(t.Context(), bin, tc.callOpen))
 			assert.Equal(t, tc.expectedStdOut, stdOut.String())
 		})
@@ -799,7 +856,7 @@ func TestGobin_UninstallBinaries(t *testing.T) {
 	binaryManager.EXPECT().UninstallBinary(bin1).Return(os.ErrNotExist).Once()
 	binaryManager.EXPECT().UninstallBinary(bin2).Return(errUnexpected).Once()
 
-	gobin := gobin.NewGobin(binaryManager, nil, nil, nil, nil, false, nil)
+	gobin := gobin.NewGobin(binaryManager, nil, nil, nil, false, false, nil)
 	assertError(t, "binary \"tool1\" not found\nerror uninstalling binary \"tool2\": unexpected error",
 		gobin.UninstallBinaries(bin1, bin2))
 }
@@ -810,14 +867,28 @@ func TestGobin_UpgradeBinaries(t *testing.T) {
 	workspace := newWorkspace(t)
 	path := filepath.Join(workspace.GetGoBinPath(), "tool")
 
+	outdated := model.BinaryUpgradeInfo{
+		BinaryInfo:         newBinaryInfo("tool", "example.com/org/tool", "v1.0.0"),
+		LatestModule:       model.NewModule("example.com/org/tool", model.NewVersion("v1.1.0")),
+		IsUpgradeAvailable: true,
+	}
+
 	cases := map[string]struct {
 		mockListBinariesErr error
 		callUpgradeBinary   bool
+		mockUpgradeInfo     model.BinaryUpgradeInfo
 		mockUpgradeErr      error
 		expectedErr         string
+		expectedStdOut      string
 	}{
 		"success": {
 			callUpgradeBinary: true,
+			mockUpgradeInfo:   outdated,
+			expectedStdOut:    "✓ tool  v1.0.0 → v1.1.0\n1 upgraded\n",
+		},
+		"success-up-to-date": {
+			callUpgradeBinary: true,
+			expectedStdOut:    "0 upgraded, 1 already up to date\n",
 		},
 		"error-list-binaries": {
 			mockListBinariesErr: errUnexpected,
@@ -827,6 +898,7 @@ func TestGobin_UpgradeBinaries(t *testing.T) {
 			callUpgradeBinary: true,
 			mockUpgradeErr:    errUnexpected,
 			expectedErr:       `error upgrading binary "tool": unexpected error`,
+			expectedStdOut:    "0 upgraded, 1 failed\n",
 		},
 	}
 
@@ -841,11 +913,15 @@ func TestGobin_UpgradeBinaries(t *testing.T) {
 				Return([]string{path}, tc.mockListBinariesErr).
 				Once()
 			if tc.callUpgradeBinary {
-				binaryManager.EXPECT().UpgradeBinary(t.Context(), path, true).Return(tc.mockUpgradeErr).Once()
+				binaryManager.EXPECT().UpgradeBinary(t.Context(), path, true, mock.Anything).
+					Return(tc.mockUpgradeInfo, tc.mockUpgradeErr).
+					Once()
 			}
 
-			gobin := gobin.NewGobin(binaryManager, fs, nil, nil, nil, false, workspace)
+			var stdOut bytes.Buffer
+			gobin := gobin.NewGobin(binaryManager, fs, nil, &stdOut, false, false, workspace)
 			assertError(t, tc.expectedErr, gobin.UpgradeBinaries(t.Context(), true, 2))
+			assert.Equal(t, tc.expectedStdOut, stdOut.String())
 		})
 	}
 }

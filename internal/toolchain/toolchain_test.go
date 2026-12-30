@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/brunoribeiro127/gobin/internal/model"
@@ -266,12 +267,14 @@ func TestGoToolchain_Install(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct {
-		path            string
-		pkg             model.Package
-		rebuild         bool
-		mockExecCmdArgs []string
-		mockExecCmdErr  error
-		expectedErr     error
+		path             string
+		pkg              model.Package
+		rebuild          bool
+		mockExecCmdArgs  []string
+		mockExecCmdErr   error
+		mockOutput       []string
+		expectedStatuses []string
+		expectedErr      error
 	}{
 		"success": {
 			path: "/home/user/.gobin/.tmp/mockproj-1234567890",
@@ -282,6 +285,7 @@ func TestGoToolchain_Install(t *testing.T) {
 			rebuild: false,
 			mockExecCmdArgs: []string{
 				"install",
+				"-v",
 				"example.com/mockorg/mockproj/cmd/mockproj@v0.1.0",
 			},
 		},
@@ -294,9 +298,28 @@ func TestGoToolchain_Install(t *testing.T) {
 			rebuild: true,
 			mockExecCmdArgs: []string{
 				"install",
+				"-v",
 				"-a",
 				"example.com/mockorg/mockproj/cmd/mockproj@v0.1.0",
 			},
+		},
+		"success-progress": {
+			path:            "/tmp/proj",
+			pkg:             model.NewPackage("example.com/proj@v0.1.0"),
+			mockExecCmdArgs: []string{"install", "-v", "example.com/proj@v0.1.0"},
+			mockOutput:      []string{"go: downloading example.com/proj v0.1.0", "internal/abi", "example.com/proj"},
+			expectedStatuses: []string{
+				"downloading example.com/proj v0.1.0", "compiling (1 packages)", "compiling (2 packages)",
+			},
+		},
+		"error-with-output": {
+			path:             "/tmp/proj",
+			pkg:              model.NewPackage("example.com/proj@v0.1.0"),
+			mockExecCmdArgs:  []string{"install", "-v", "example.com/proj@v0.1.0"},
+			mockOutput:       []string{"example.com/proj", "# example.com/proj", "main.go:1:1: syntax error"},
+			mockExecCmdErr:   errors.New("exit status 1"),
+			expectedStatuses: []string{"compiling (1 packages)"},
+			expectedErr:      errors.New("exit status 1\n# example.com/proj\nmain.go:1:1: syntax error"),
 		},
 		"error-installing-binary": {
 			path: "/home/user/.gobin/.tmp/mockproj-1234567890",
@@ -307,6 +330,7 @@ func TestGoToolchain_Install(t *testing.T) {
 			rebuild: false,
 			mockExecCmdArgs: []string{
 				"install",
+				"-v",
 				"example.com/mockorg/mockproj/cmd/mockproj@v0.1.0",
 			},
 			mockExecCmdErr: errors.New("unexpected error"),
@@ -327,11 +351,21 @@ func TestGoToolchain_Install(t *testing.T) {
 				tc.mockExecCmdArgs,
 			).Return(execRun).Once()
 
-			execRun.EXPECT().Run().Return(tc.mockExecCmdErr).Once()
+			execRun.EXPECT().Run(mock.Anything).RunAndReturn(func(onOutput func(string)) error {
+				for _, line := range tc.mockOutput {
+					onOutput(line)
+				}
+
+				return tc.mockExecCmdErr
+			}).Once()
 			execRun.EXPECT().InjectEnv([]string{"GOBIN=" + tc.path}).Once()
 
 			toolchain := toolchain.NewGoToolchain(nil, exec, nil)
-			err := toolchain.Install(t.Context(), tc.path, tc.pkg, tc.rebuild)
+			var statuses []string
+			err := toolchain.Install(t.Context(), tc.path, tc.pkg, tc.rebuild, func(status string) {
+				statuses = append(statuses, status)
+			})
+			assert.Equal(t, append([]string{"preparing"}, tc.expectedStatuses...), statuses)
 			if tc.expectedErr != nil {
 				assert.EqualError(t, err, tc.expectedErr.Error())
 			} else {

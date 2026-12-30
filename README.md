@@ -96,6 +96,8 @@ These flags can be used with any command:
 
 ### Output
 
+The `install`, `rebuild` and `upgrade` commands show the current step of each binary while they work, then a line per result and a summary. The steps are only shown in a terminal. With `--verbose`, the output of the `go` command is shown instead.
+
 Colors are only used in a terminal. To turn them off there too, set the `NO_COLOR` environment variable.
 
 Errors are printed at the end, one per binary or package. The exit code is 1 if there is any error, or 130 if the command is stopped with Ctrl-C.

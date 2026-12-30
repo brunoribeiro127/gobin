@@ -5,6 +5,7 @@ import (
 	"debug/buildinfo"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -58,6 +59,7 @@ type Toolchain interface {
 		path string,
 		pkg model.Package,
 		rebuild bool,
+		onProgress func(status string),
 	) error
 	// VulnCheck checks for vulnerabilities in a binary.
 	VulnCheck(
@@ -232,18 +234,21 @@ func (t *GoToolchain) listModule(ctx context.Context, module model.Module, flags
 // Install installs a package and its dependencies for the specified version in
 // the target path. It uses the go install command to install the package and
 // its dependencies. If the rebuild flag is true, it uses the -a option to force
-// the rebuild of the package and its dependencies. It fails if the go install
-// command fails.
+// the rebuild of the package and its dependencies. It calls onProgress with each
+// download and compiled package. If the go install command fails, the error
+// includes the rest of its output.
 func (t *GoToolchain) Install(
 	ctx context.Context,
 	path string,
 	pkg model.Package,
 	rebuild bool,
+	onProgress func(status string),
 ) error {
 	logger := slog.Default().With("path", path, "package", pkg.String())
 	logger.InfoContext(ctx, "installing package")
 
-	args := []string{"install"}
+	// With -v, it prints each package that it compiles.
+	args := []string{"install", "-v"}
 	if rebuild {
 		args = append(args, "-a")
 	}
@@ -252,8 +257,28 @@ func (t *GoToolchain) Install(
 	cmd := t.exec.Run(ctx, "go", args...)
 	cmd.InjectEnv("GOBIN=" + path)
 
-	if err := cmd.Run(); err != nil {
+	var compiled int
+	var details []string
+
+	onProgress("preparing")
+	err := cmd.Run(func(line string) {
+		logger.InfoContext(ctx, "go install output", "line", line)
+
+		if module, ok := strings.CutPrefix(line, "go: downloading "); ok {
+			onProgress("downloading " + module)
+		} else if line != "" && !strings.ContainsAny(line, " \t") {
+			compiled++
+			onProgress(fmt.Sprintf("compiling (%d packages)", compiled))
+		} else {
+			details = append(details, line)
+		}
+	})
+	if err != nil {
 		logger.ErrorContext(ctx, "error installing binary", "err", err)
+		if len(details) > 0 {
+			err = fmt.Errorf("%w\n%s", err, strings.Join(details, "\n"))
+		}
+
 		return err
 	}
 

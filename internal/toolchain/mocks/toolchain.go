@@ -243,16 +243,16 @@ func (_c *Toolchain_GetModuleInfo_Call) RunAndReturn(run func(ctx context.Contex
 }
 
 // Install provides a mock function for the type Toolchain
-func (_mock *Toolchain) Install(ctx context.Context, path string, pkg model.Package, rebuild bool) error {
-	ret := _mock.Called(ctx, path, pkg, rebuild)
+func (_mock *Toolchain) Install(ctx context.Context, path string, pkg model.Package, rebuild bool, onProgress func(status string)) error {
+	ret := _mock.Called(ctx, path, pkg, rebuild, onProgress)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Install")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, model.Package, bool) error); ok {
-		r0 = returnFunc(ctx, path, pkg, rebuild)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, model.Package, bool, func(status string)) error); ok {
+		r0 = returnFunc(ctx, path, pkg, rebuild, onProgress)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -269,11 +269,12 @@ type Toolchain_Install_Call struct {
 //   - path string
 //   - pkg model.Package
 //   - rebuild bool
-func (_e *Toolchain_Expecter) Install(ctx any, path any, pkg any, rebuild any) *Toolchain_Install_Call {
-	return &Toolchain_Install_Call{Call: _e.mock.On("Install", ctx, path, pkg, rebuild)}
+//   - onProgress func(status string)
+func (_e *Toolchain_Expecter) Install(ctx any, path any, pkg any, rebuild any, onProgress any) *Toolchain_Install_Call {
+	return &Toolchain_Install_Call{Call: _e.mock.On("Install", ctx, path, pkg, rebuild, onProgress)}
 }
 
-func (_c *Toolchain_Install_Call) Run(run func(ctx context.Context, path string, pkg model.Package, rebuild bool)) *Toolchain_Install_Call {
+func (_c *Toolchain_Install_Call) Run(run func(ctx context.Context, path string, pkg model.Package, rebuild bool, onProgress func(status string))) *Toolchain_Install_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -291,11 +292,16 @@ func (_c *Toolchain_Install_Call) Run(run func(ctx context.Context, path string,
 		if args[3] != nil {
 			arg3 = args[3].(bool)
 		}
+		var arg4 func(status string)
+		if args[4] != nil {
+			arg4 = args[4].(func(status string))
+		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -306,7 +312,7 @@ func (_c *Toolchain_Install_Call) Return(err error) *Toolchain_Install_Call {
 	return _c
 }
 
-func (_c *Toolchain_Install_Call) RunAndReturn(run func(ctx context.Context, path string, pkg model.Package, rebuild bool) error) *Toolchain_Install_Call {
+func (_c *Toolchain_Install_Call) RunAndReturn(run func(ctx context.Context, path string, pkg model.Package, rebuild bool, onProgress func(status string)) error) *Toolchain_Install_Call {
 	_c.Call.Return(run)
 	return _c
 }
