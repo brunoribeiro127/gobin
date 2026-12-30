@@ -10,7 +10,6 @@ import (
 
 	"github.com/brunoribeiro127/gobin/internal/model"
 	mock "github.com/stretchr/testify/mock"
-	"golang.org/x/mod/modfile"
 )
 
 // NewToolchain creates a new instance of Toolchain. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
@@ -177,25 +176,23 @@ func (_c *Toolchain_GetLatestModuleVersion_Call) RunAndReturn(run func(ctx conte
 	return _c
 }
 
-// GetModuleFile provides a mock function for the type Toolchain
-func (_mock *Toolchain) GetModuleFile(ctx context.Context, module model.Module) (*modfile.File, error) {
+// GetModuleInfo provides a mock function for the type Toolchain
+func (_mock *Toolchain) GetModuleInfo(ctx context.Context, module model.Module) (model.ModuleInfo, error) {
 	ret := _mock.Called(ctx, module)
 
 	if len(ret) == 0 {
-		panic("no return value specified for GetModuleFile")
+		panic("no return value specified for GetModuleInfo")
 	}
 
-	var r0 *modfile.File
+	var r0 model.ModuleInfo
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, model.Module) (*modfile.File, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, model.Module) (model.ModuleInfo, error)); ok {
 		return returnFunc(ctx, module)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, model.Module) *modfile.File); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, model.Module) model.ModuleInfo); ok {
 		r0 = returnFunc(ctx, module)
 	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*modfile.File)
-		}
+		r0 = ret.Get(0).(model.ModuleInfo)
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context, model.Module) error); ok {
 		r1 = returnFunc(ctx, module)
@@ -205,19 +202,19 @@ func (_mock *Toolchain) GetModuleFile(ctx context.Context, module model.Module) 
 	return r0, r1
 }
 
-// Toolchain_GetModuleFile_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetModuleFile'
-type Toolchain_GetModuleFile_Call struct {
+// Toolchain_GetModuleInfo_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetModuleInfo'
+type Toolchain_GetModuleInfo_Call struct {
 	*mock.Call
 }
 
-// GetModuleFile is a helper method to define mock.On call
+// GetModuleInfo is a helper method to define mock.On call
 //   - ctx context.Context
 //   - module model.Module
-func (_e *Toolchain_Expecter) GetModuleFile(ctx any, module any) *Toolchain_GetModuleFile_Call {
-	return &Toolchain_GetModuleFile_Call{Call: _e.mock.On("GetModuleFile", ctx, module)}
+func (_e *Toolchain_Expecter) GetModuleInfo(ctx any, module any) *Toolchain_GetModuleInfo_Call {
+	return &Toolchain_GetModuleInfo_Call{Call: _e.mock.On("GetModuleInfo", ctx, module)}
 }
 
-func (_c *Toolchain_GetModuleFile_Call) Run(run func(ctx context.Context, module model.Module)) *Toolchain_GetModuleFile_Call {
+func (_c *Toolchain_GetModuleInfo_Call) Run(run func(ctx context.Context, module model.Module)) *Toolchain_GetModuleInfo_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -235,80 +232,12 @@ func (_c *Toolchain_GetModuleFile_Call) Run(run func(ctx context.Context, module
 	return _c
 }
 
-func (_c *Toolchain_GetModuleFile_Call) Return(file *modfile.File, err error) *Toolchain_GetModuleFile_Call {
-	_c.Call.Return(file, err)
+func (_c *Toolchain_GetModuleInfo_Call) Return(moduleInfo model.ModuleInfo, err error) *Toolchain_GetModuleInfo_Call {
+	_c.Call.Return(moduleInfo, err)
 	return _c
 }
 
-func (_c *Toolchain_GetModuleFile_Call) RunAndReturn(run func(ctx context.Context, module model.Module) (*modfile.File, error)) *Toolchain_GetModuleFile_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// GetModuleOrigin provides a mock function for the type Toolchain
-func (_mock *Toolchain) GetModuleOrigin(ctx context.Context, module model.Module) (*model.ModuleOrigin, error) {
-	ret := _mock.Called(ctx, module)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetModuleOrigin")
-	}
-
-	var r0 *model.ModuleOrigin
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, model.Module) (*model.ModuleOrigin, error)); ok {
-		return returnFunc(ctx, module)
-	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, model.Module) *model.ModuleOrigin); ok {
-		r0 = returnFunc(ctx, module)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*model.ModuleOrigin)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, model.Module) error); ok {
-		r1 = returnFunc(ctx, module)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// Toolchain_GetModuleOrigin_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetModuleOrigin'
-type Toolchain_GetModuleOrigin_Call struct {
-	*mock.Call
-}
-
-// GetModuleOrigin is a helper method to define mock.On call
-//   - ctx context.Context
-//   - module model.Module
-func (_e *Toolchain_Expecter) GetModuleOrigin(ctx any, module any) *Toolchain_GetModuleOrigin_Call {
-	return &Toolchain_GetModuleOrigin_Call{Call: _e.mock.On("GetModuleOrigin", ctx, module)}
-}
-
-func (_c *Toolchain_GetModuleOrigin_Call) Run(run func(ctx context.Context, module model.Module)) *Toolchain_GetModuleOrigin_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 model.Module
-		if args[1] != nil {
-			arg1 = args[1].(model.Module)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *Toolchain_GetModuleOrigin_Call) Return(moduleOrigin *model.ModuleOrigin, err error) *Toolchain_GetModuleOrigin_Call {
-	_c.Call.Return(moduleOrigin, err)
-	return _c
-}
-
-func (_c *Toolchain_GetModuleOrigin_Call) RunAndReturn(run func(ctx context.Context, module model.Module) (*model.ModuleOrigin, error)) *Toolchain_GetModuleOrigin_Call {
+func (_c *Toolchain_GetModuleInfo_Call) RunAndReturn(run func(ctx context.Context, module model.Module) (model.ModuleInfo, error)) *Toolchain_GetModuleInfo_Call {
 	_c.Call.Return(run)
 	return _c
 }

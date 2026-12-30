@@ -161,15 +161,15 @@ func (m *GoBinaryManager) DiagnoseBinary(
 	diagnostic.IsNotManaged = !m.isManaged(path)
 
 	if buildInfo.Main.Sum != "" {
-		retracted, deprecated, modErr := m.diagnoseGoModFile(
+		modInfo, modErr := m.toolchain.GetModuleInfo(
 			ctx, model.NewModule(buildInfo.Main.Path, model.NewVersion(buildInfo.Main.Version)),
 		)
 		if modErr != nil {
 			return model.BinaryDiagnostic{}, modErr
 		}
 
-		diagnostic.Retracted = retracted
-		diagnostic.Deprecated = deprecated
+		diagnostic.Retracted = modInfo.Retracted
+		diagnostic.Deprecated = modInfo.Deprecated
 	}
 
 	diagnostic.Vulnerabilities, err = m.toolchain.VulnCheck(ctx, path)
@@ -282,16 +282,14 @@ func (m *GoBinaryManager) GetBinaryRepository(
 		return "", err
 	}
 
-	modOrigin, err := m.toolchain.GetModuleOrigin(ctx, binInfo.Module)
-	if err != nil &&
-		!errors.Is(err, toolchain.ErrModuleNotFound) &&
-		!errors.Is(err, toolchain.ErrModuleOriginNotAvailable) {
+	modInfo, err := m.toolchain.GetModuleInfo(ctx, binInfo.Module)
+	if err != nil && !errors.Is(err, toolchain.ErrModuleNotFound) {
 		return "", err
 	}
 
 	repoURL := "https://" + binInfo.Module.Path
-	if modOrigin != nil {
-		repoURL = modOrigin.URL
+	if modInfo.Origin != nil && modInfo.Origin.URL != "" {
+		repoURL = modInfo.Origin.URL
 	}
 
 	return repoURL, nil
@@ -796,34 +794,6 @@ func getInstalledNameAndKind(info model.BinaryInfo) (string, model.Kind) {
 	default:
 		return name, kind
 	}
-}
-
-// diagnoseGoModFile diagnoses the Go module file for a given module and
-// version leveraging the toolchain. It returns the retracted and deprecated
-// information if available.
-func (m *GoBinaryManager) diagnoseGoModFile(
-	ctx context.Context,
-	module model.Module,
-) (string, string, error) {
-	modFile, err := m.toolchain.GetModuleFile(ctx, model.NewLatestModule(module.Path))
-	if err != nil {
-		return "", "", err
-	}
-
-	var retracted string
-	for _, r := range modFile.Retract {
-		if model.NewVersion(r.Low).Compare(module.Version) <= 0 &&
-			model.NewVersion(r.High).Compare(module.Version) >= 0 {
-			retracted = r.Rationale
-		}
-	}
-
-	var deprecated string
-	if modFile.Module != nil && modFile.Module.Deprecated != "" {
-		deprecated = modFile.Module.Deprecated
-	}
-
-	return retracted, deprecated, nil
 }
 
 // getBinaryPlatform returns the platform of a binary based on the build info.

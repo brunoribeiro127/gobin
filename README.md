@@ -103,9 +103,10 @@ Binaries are installed internally in the following paths:
 - Windows: `%USERPROFILE%\AppData\Local\gobin\bin`
 
 The Go binary installation path is determined by the following:
-- checks if the `GOBIN` environment variable is set
-- if not, checks if the `GOPATH` environment variable is set
-- if not, use the default path `$HOME/go/bin`
+- uses `GOBIN`, if set
+- if not, uses the `bin` directory of the first `GOPATH` entry, which is `$HOME/go` by default
+
+Both are read from `go env`, which uses the environment variables and then the values saved with `go env -w`. The `go` command must be installed. Go commands do not run in the current directory, so a project there does not affect them.
 
 The directories where links are created are recorded in `state.json`, next to the internal binary directory. The `prune` command keeps binaries linked from any of them. Directories used only by versions before v0.4.0 are not recorded until gobin creates a link in them again.
 

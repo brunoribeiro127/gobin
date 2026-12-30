@@ -2,14 +2,18 @@ package system
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 )
 
 // Exec is the interface for creating commands to be executed.
 type Exec interface {
 	Run(ctx context.Context, name string, args ...string) ExecRun
-	CombinedOutput(ctx context.Context, name string, args ...string) ExecCombinedOutput
+	Output(ctx context.Context, name string, args ...string) ExecOutput
 }
 
 // ExecRun is an interface that represents a command that can be run and inject
@@ -19,10 +23,11 @@ type ExecRun interface {
 	InjectEnv(env ...string)
 }
 
-// ExecCombinedOutput is an interface that represents a command that can be run
-// and returns the combined output.
-type ExecCombinedOutput interface {
-	CombinedOutput() ([]byte, error)
+// ExecOutput is an interface that represents a command that can be run and
+// returns its standard output. If the command fails, the error includes its
+// standard error.
+type ExecOutput interface {
+	Output() ([]byte, error)
 }
 
 // execCmd is the default implementation of the Exec interface.
@@ -38,9 +43,9 @@ func (e *execCmd) Run(ctx context.Context, name string, args ...string) ExecRun 
 	return NewExecRun(ctx, name, args...)
 }
 
-// CombinedOutput creates a new ExecCombinedOutput that runs a command.
-func (e *execCmd) CombinedOutput(ctx context.Context, name string, args ...string) ExecCombinedOutput {
-	return NewExecCombinedOutput(ctx, name, args...)
+// Output creates a new ExecOutput that runs a command.
+func (e *execCmd) Output(ctx context.Context, name string, args ...string) ExecOutput {
+	return NewExecOutput(ctx, name, args...)
 }
 
 // execRun is the default implementation of ExecRun that runs a command.
@@ -48,18 +53,15 @@ type execRun struct {
 	cmd *exec.Cmd
 }
 
-// NewExecRun creates a new ExecRun that runs a command. It uses the exec
-// package to run the command, injecting the environment variables from the
-// current process.
+// NewExecRun creates a new ExecRun that runs a command.
 func NewExecRun(
 	ctx context.Context,
 	name string,
 	args ...string,
 ) ExecRun {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := newCmd(ctx, name, args...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	cmd.Env = os.Environ()
 
 	return &execRun{
 		cmd: cmd,
@@ -76,29 +78,43 @@ func (e *execRun) InjectEnv(env ...string) {
 	e.cmd.Env = append(e.cmd.Env, env...)
 }
 
-// execCombinedOutput is the default implementation of ExecCombinedOutput that
-// runs a command and returns the combined output.
-type execCombinedOutput struct {
+// execOutput is the default implementation of ExecOutput that
+// runs a command and returns its standard output.
+type execOutput struct {
 	cmd *exec.Cmd
 }
 
-// NewExecCombinedOutput creates a new ExecCombinedOutput that runs a command.
-// It uses the exec package to run the command, injecting the environment
-// variables from the current process.
-func NewExecCombinedOutput(
+// NewExecOutput creates a new ExecOutput that runs a command.
+func NewExecOutput(
 	ctx context.Context,
 	name string,
 	args ...string,
-) ExecCombinedOutput {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Env = os.Environ()
-
-	return &execCombinedOutput{
-		cmd: cmd,
+) ExecOutput {
+	return &execOutput{
+		cmd: newCmd(ctx, name, args...),
 	}
 }
 
-// CombinedOutput runs the command and returns the combined output.
-func (e *execCombinedOutput) CombinedOutput() ([]byte, error) {
-	return e.cmd.CombinedOutput()
+// Output runs the command and returns its standard output. If the command fails,
+// the error includes its standard error.
+func (e *execOutput) Output() ([]byte, error) {
+	output, err := e.cmd.Output()
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+		if stderr := strings.TrimSpace(string(exitErr.Stderr)); stderr != "" {
+			err = fmt.Errorf("%w: %s", err, stderr)
+		}
+	}
+
+	return output, err
+}
+
+// newCmd creates a command with the environment variables of the current
+// process. It runs in the root directory, because a Go project in the working
+// directory, or above it, changes how go commands behave.
+func newCmd(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = filepath.VolumeName(os.TempDir()) + string(filepath.Separator)
+	cmd.Env = os.Environ()
+
+	return cmd
 }

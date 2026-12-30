@@ -14,9 +14,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/mod/modfile"
 
 	"github.com/brunoribeiro127/gobin/internal/manager"
 	"github.com/brunoribeiro127/gobin/internal/model"
@@ -77,10 +75,7 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 					{Key: "GOARCH", Value: "arm64"},
 				}
 				f.toolchain.vulns = vulns
-				f.toolchain.moduleFile = &modfile.File{
-					Module:  &modfile.Module{Deprecated: "deprecated"},
-					Retract: []*modfile.Retract{{Low: pseudoVersion, High: pseudoVersion, Rationale: "retracted"}},
-				}
+				f.toolchain.moduleInfo = model.ModuleInfo{Retracted: "retracted", Deprecated: "deprecated"}
 			},
 			expected: model.BinaryDiagnostic{
 				Name:             exe("proj"),
@@ -293,20 +288,19 @@ func TestGoBinaryManager_GetBinaryRepository(t *testing.T) {
 
 	cases := map[string]struct {
 		bin         string
-		origin      *model.ModuleOrigin
+		moduleInfo  model.ModuleInfo
 		moduleErr   error
 		expected    string
 		expectedErr error
 	}{
 		"success-module-origin": {
-			bin:      "proj",
-			origin:   &model.ModuleOrigin{URL: "https://github.com/org/proj"},
-			expected: "https://github.com/org/proj",
+			bin:        "proj",
+			moduleInfo: model.ModuleInfo{Origin: &model.ModuleOrigin{URL: "https://github.com/org/proj"}},
+			expected:   "https://github.com/org/proj",
 		},
 		"success-origin-not-available": {
-			bin:       "proj",
-			moduleErr: toolchain.ErrModuleOriginNotAvailable,
-			expected:  "https://" + projModule,
+			bin:      "proj",
+			expected: "https://" + projModule,
 		},
 		"success-module-not-found": {
 			bin:       "proj",
@@ -323,7 +317,7 @@ func TestGoBinaryManager_GetBinaryRepository(t *testing.T) {
 
 			f := newFixture(t)
 			f.addUnmanaged("proj", projPackage, "v1.0.0")
-			f.toolchain.origin, f.toolchain.moduleErr = tc.origin, tc.moduleErr
+			f.toolchain.moduleInfo, f.toolchain.moduleErr = tc.moduleInfo, tc.moduleErr
 
 			repository, err := f.manager.GetBinaryRepository(t.Context(), binary(tc.bin))
 			require.ErrorIs(t, err, tc.expectedErr)
@@ -1130,12 +1124,10 @@ type fakeToolchain struct {
 	settings []debug.BuildSetting
 	// latestErrs holds the errors of module queries.
 	latestErrs map[string]error
-	moduleFile *modfile.File
-	origin     *model.ModuleOrigin
-	// moduleErr is the error of getting the module file or origin.
-	moduleErr error
-	vulns     []model.Vulnerability
-	vulnErr   error
+	moduleInfo model.ModuleInfo
+	moduleErr  error
+	vulns      []model.Vulnerability
+	vulnErr    error
 }
 
 func (f *fakeToolchain) GetBuildInfo(path string) (*buildinfo.BuildInfo, error) {
@@ -1193,16 +1185,8 @@ func (f *fakeToolchain) Install(_ context.Context, path string, pkg model.Packag
 	return os.WriteFile(filepath.Join(path, exe(pkg.GetBinaryName())), []byte(content), 0700)
 }
 
-func (f *fakeToolchain) GetModuleFile(context.Context, model.Module) (*modfile.File, error) {
-	if f.moduleFile == nil {
-		return &modfile.File{}, f.moduleErr
-	}
-
-	return f.moduleFile, f.moduleErr
-}
-
-func (f *fakeToolchain) GetModuleOrigin(context.Context, model.Module) (*model.ModuleOrigin, error) {
-	return f.origin, f.moduleErr
+func (f *fakeToolchain) GetModuleInfo(context.Context, model.Module) (model.ModuleInfo, error) {
+	return f.moduleInfo, f.moduleErr
 }
 
 func (f *fakeToolchain) VulnCheck(context.Context, string) ([]model.Vulnerability, error) {
@@ -1213,8 +1197,6 @@ func (f *fakeToolchain) VulnCheck(context.Context, string) ([]model.Vulnerabilit
 type fakeRuntime struct{ system.Runtime }
 
 func (fakeRuntime) Platform() string { return "linux/amd64" }
-
-func (fakeRuntime) Version() string { return "go1.27.0" }
 
 // failingFileSystem is a file system where creating or removing failPath fails.
 type failingFileSystem struct {
@@ -1269,10 +1251,9 @@ func newFixture(t *testing.T) *fixture {
 	home := t.TempDir()
 	env := systemmocks.NewEnvironment(t)
 	env.EXPECT().UserHomeDir().Return(home, nil)
-	env.EXPECT().Get(mock.Anything).Return("", false)
 
 	fs := &failingFileSystem{FileSystem: system.NewFileSystem()}
-	workspace, err := system.NewWorkspace(env, fs, system.NewRuntime())
+	workspace, err := system.NewWorkspace(env, system.GoEnv{}, fs, system.NewRuntime("go1.27.0"))
 	require.NoError(t, err)
 	require.NoError(t, workspace.Initialize())
 	require.NoError(t, os.MkdirAll(workspace.GetGoBinPath(), 0700))
@@ -1298,7 +1279,13 @@ func newFixture(t *testing.T) *fixture {
 // newManager returns another manager on the same directories. Each command runs
 // in its own process, with a new manager.
 func (f *fixture) newManager() *manager.GoBinaryManager {
-	return manager.NewGoBinaryManager(f.fs, fakeRuntime{system.NewRuntime()}, f.toolchain, f.workspace, f.state)
+	return manager.NewGoBinaryManager(
+		f.fs,
+		fakeRuntime{system.NewRuntime("go1.27.0")},
+		f.toolchain,
+		f.workspace,
+		f.state,
+	)
 }
 
 // newProcess returns a manager that can run at the same time as others.

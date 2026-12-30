@@ -47,8 +47,8 @@ func (_m *Exec) EXPECT() *Exec_Expecter {
 	return &Exec_Expecter{mock: &_m.Mock}
 }
 
-// CombinedOutput provides a mock function for the type Exec
-func (_mock *Exec) CombinedOutput(ctx context.Context, name string, args ...string) system.ExecCombinedOutput {
+// Output provides a mock function for the type Exec
+func (_mock *Exec) Output(ctx context.Context, name string, args ...string) system.ExecOutput {
 	var tmpRet mock.Arguments
 	if len(args) > 0 {
 		tmpRet = _mock.Called(ctx, name, args)
@@ -58,35 +58,35 @@ func (_mock *Exec) CombinedOutput(ctx context.Context, name string, args ...stri
 	ret := tmpRet
 
 	if len(ret) == 0 {
-		panic("no return value specified for CombinedOutput")
+		panic("no return value specified for Output")
 	}
 
-	var r0 system.ExecCombinedOutput
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, ...string) system.ExecCombinedOutput); ok {
+	var r0 system.ExecOutput
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, ...string) system.ExecOutput); ok {
 		r0 = returnFunc(ctx, name, args...)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(system.ExecCombinedOutput)
+			r0 = ret.Get(0).(system.ExecOutput)
 		}
 	}
 	return r0
 }
 
-// Exec_CombinedOutput_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CombinedOutput'
-type Exec_CombinedOutput_Call struct {
+// Exec_Output_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Output'
+type Exec_Output_Call struct {
 	*mock.Call
 }
 
-// CombinedOutput is a helper method to define mock.On call
+// Output is a helper method to define mock.On call
 //   - ctx context.Context
 //   - name string
 //   - args ...string
-func (_e *Exec_Expecter) CombinedOutput(ctx any, name any, args ...any) *Exec_CombinedOutput_Call {
-	return &Exec_CombinedOutput_Call{Call: _e.mock.On("CombinedOutput",
+func (_e *Exec_Expecter) Output(ctx any, name any, args ...any) *Exec_Output_Call {
+	return &Exec_Output_Call{Call: _e.mock.On("Output",
 		append([]any{ctx, name}, args...)...)}
 }
 
-func (_c *Exec_CombinedOutput_Call) Run(run func(ctx context.Context, name string, args ...string)) *Exec_CombinedOutput_Call {
+func (_c *Exec_Output_Call) Run(run func(ctx context.Context, name string, args ...string)) *Exec_Output_Call {
 	_c.Call.Run(func(args1 mock.Arguments) {
 		var arg0 context.Context
 		if args1[0] != nil {
@@ -111,12 +111,12 @@ func (_c *Exec_CombinedOutput_Call) Run(run func(ctx context.Context, name strin
 	return _c
 }
 
-func (_c *Exec_CombinedOutput_Call) Return(execCombinedOutput system.ExecCombinedOutput) *Exec_CombinedOutput_Call {
-	_c.Call.Return(execCombinedOutput)
+func (_c *Exec_Output_Call) Return(execOutput system.ExecOutput) *Exec_Output_Call {
+	_c.Call.Return(execOutput)
 	return _c
 }
 
-func (_c *Exec_CombinedOutput_Call) RunAndReturn(run func(ctx context.Context, name string, args ...string) system.ExecCombinedOutput) *Exec_CombinedOutput_Call {
+func (_c *Exec_Output_Call) RunAndReturn(run func(ctx context.Context, name string, args ...string) system.ExecOutput) *Exec_Output_Call {
 	_c.Call.Return(run)
 	return _c
 }

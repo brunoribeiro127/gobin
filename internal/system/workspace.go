@@ -40,6 +40,7 @@ type workspace struct {
 // initialization fails.
 func NewWorkspace(
 	env Environment,
+	goEnv GoEnv,
 	fs FileSystem,
 	runtime Runtime,
 ) (Workspace, error) {
@@ -55,7 +56,7 @@ func NewWorkspace(
 		return nil, err
 	}
 
-	w.loadGoBinPath(homeDir)
+	w.loadGoBinPath(goEnv, homeDir)
 	w.loadInternalPaths(homeDir)
 
 	return w, nil
@@ -100,19 +101,19 @@ func (w *workspace) Initialize() error {
 	return nil
 }
 
-// loadGoBinPath loads the Go binary path.
-func (w *workspace) loadGoBinPath(homeDir string) {
-	if gobin, ok := w.env.Get("GOBIN"); ok {
-		w.goBinPath = gobin
+// loadGoBinPath loads the Go binary path, which is where go install puts binaries.
+func (w *workspace) loadGoBinPath(goEnv GoEnv, homeDir string) {
+	if goEnv.BinPath != "" {
+		w.goBinPath = goEnv.BinPath
 		return
 	}
 
-	if gopath, ok := w.env.Get("GOPATH"); ok {
-		w.goBinPath = filepath.Join(gopath, "bin")
-		return
+	goPath := filepath.Join(homeDir, "go")
+	if paths := filepath.SplitList(goEnv.Path); len(paths) > 0 {
+		goPath = paths[0]
 	}
 
-	w.goBinPath = filepath.Join(homeDir, "go", "bin")
+	w.goBinPath = filepath.Join(goPath, "bin")
 }
 
 // loadInternalPaths loads the internal paths.

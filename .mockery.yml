@@ -12,7 +12,7 @@ packages:
       BuildInfo:
       Environment:
       Exec:
-      ExecCombinedOutput:
+      ExecOutput:
       ExecRun:
       FileSystem:
       Resource:

@@ -11,16 +11,18 @@ type Runtime interface {
 	OS() string
 	// Platform returns the platform in the format "os/arch".
 	Platform() string
-	// Version returns the version.
+	// Version returns the version of the installed Go.
 	Version() string
 }
 
 // rt is the default implementation of the Runtime interface.
-type rt struct{}
+type rt struct {
+	goVersion string
+}
 
-// NewRuntime creates a new runtime.
-func NewRuntime() Runtime {
-	return &rt{}
+// NewRuntime creates a new runtime, with the version of the installed Go.
+func NewRuntime(goVersion string) Runtime {
+	return &rt{goVersion: goVersion}
 }
 
 // OS returns the operating system.
@@ -33,7 +35,7 @@ func (r *rt) Platform() string {
 	return runtime.GOOS + "/" + runtime.GOARCH
 }
 
-// Version returns the version.
+// Version returns the version of the installed Go.
 func (r *rt) Version() string {
-	return runtime.Version()
+	return r.goVersion
 }

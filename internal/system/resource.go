@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
 )
 
 // Resource is the interface for handling resources.
@@ -35,28 +34,22 @@ func NewResource(
 func (r *resource) Open(ctx context.Context, resource string) error {
 	logger := slog.Default().With("resource", resource)
 
-	var cmd ExecCombinedOutput
+	var cmd ExecOutput
 	runtimeOS := r.runtime.OS()
 	switch runtimeOS {
 	case "darwin":
-		cmd = r.exec.CombinedOutput(ctx, "open", resource)
+		cmd = r.exec.Output(ctx, "open", resource)
 	case "linux":
-		cmd = r.exec.CombinedOutput(ctx, "xdg-open", resource)
+		cmd = r.exec.Output(ctx, "xdg-open", resource)
 	case OSWindows:
-		cmd = r.exec.CombinedOutput(ctx, "cmd", "/c", "start", resource)
+		cmd = r.exec.Output(ctx, "cmd", "/c", "start", resource)
 	default:
 		err := fmt.Errorf("unsupported platform: %s", runtimeOS)
 		logger.ErrorContext(ctx, "error opening resource", "err", err)
 		return err
 	}
 
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		outputStr := strings.TrimSpace(string(output))
-		if outputStr != "" {
-			err = fmt.Errorf("%w: %s", err, outputStr)
-		}
-
+	if _, err := cmd.Output(); err != nil {
 		logger.ErrorContext(ctx, "error opening resource", "err", err)
 		return err
 	}

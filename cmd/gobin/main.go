@@ -69,10 +69,12 @@ func exitWithSignal(sig os.Signal) {
 func run(ctx context.Context) int {
 	env := system.NewEnvironment()
 	exec := system.NewExec()
-	rt := system.NewRuntime()
 	fs := system.NewFileSystem()
 
-	workspace, err := system.NewWorkspace(env, fs, rt)
+	goEnv, goEnvErr := system.NewGoEnv(ctx, exec)
+	rt := system.NewRuntime(goEnv.Version)
+
+	workspace, err := system.NewWorkspace(env, goEnv, fs, rt)
 	if err != nil {
 		return 1
 	}
@@ -88,7 +90,7 @@ func run(ctx context.Context) int {
 			toolchain.NewGoToolchain(
 				system.NewBuildInfo(),
 				exec,
-				toolchain.NewScanExecCombinedOutput,
+				toolchain.NewScanExecOutput,
 			),
 			workspace,
 			state.NewStore(workspace.GetStatePath()),
@@ -152,6 +154,13 @@ func run(ctx context.Context) int {
 	cmd.AddCommand(newRepoCmd(gobin, fs, workspace))
 	cmd.AddCommand(newUninstallCmd(gobin, fs, workspace))
 	cmd.AddCommand(newUpgradeCmd(gobin, fs, workspace))
+
+	// Without the Go settings, the Go binary path is unknown. Only the version,
+	// help and completion commands work.
+	if goEnvErr != nil {
+		disableCommands(cmd.Commands(), goEnvErr)
+	}
+
 	cmd.AddCommand(newVersionCmd(gobin))
 
 	if err = cmd.ExecuteContext(ctx); err != nil {
@@ -159,6 +168,19 @@ func run(ctx context.Context) int {
 	}
 
 	return 0
+}
+
+// disableCommands makes the commands fail with an error about the Go settings.
+func disableCommands(cmds []*cobra.Command, err error) {
+	for _, cmd := range cmds {
+		cmd.ValidArgsFunction = cobra.NoFileCompletions
+		cmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
+			cmd.SilenceUsage = true
+			fmt.Fprintf(os.Stderr, "❌ error reading Go settings: %s\n", err)
+
+			return err
+		}
+	}
 }
 
 // newDoctorCmd creates a doctor command to diagnose issues with installed

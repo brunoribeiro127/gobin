@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -167,8 +168,9 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
+		system.GoEnv{},
 		nil,
-		system.NewRuntime(),
+		system.NewRuntime(runtime.Version()),
 	)
 	require.NoError(t, err)
 
@@ -1126,8 +1128,9 @@ func TestGobin_MigrateBinaries(t *testing.T) {
 
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
+		system.GoEnv{},
 		nil,
-		system.NewRuntime(),
+		system.NewRuntime(runtime.Version()),
 	)
 	require.NoError(t, err)
 
@@ -1372,8 +1375,9 @@ func TestGobin_PrintBinaryInfo(t *testing.T) {
 
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
+		system.GoEnv{},
 		nil,
-		system.NewRuntime(),
+		system.NewRuntime(runtime.Version()),
 	)
 	require.NoError(t, err)
 
@@ -1599,8 +1603,9 @@ func TestGobin_PruneBinaries(t *testing.T) {
 
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
+		system.GoEnv{},
 		nil,
-		system.NewRuntime(),
+		system.NewRuntime(runtime.Version()),
 	)
 	require.NoError(t, err)
 
@@ -1698,7 +1703,9 @@ func TestGobin_PruneBinaries(t *testing.T) {
 func TestGobin_RebuildBinaries(t *testing.T) {
 	t.Parallel()
 
-	workspace, err := system.NewWorkspace(system.NewEnvironment(), nil, system.NewRuntime())
+	workspace, err := system.NewWorkspace(
+		system.NewEnvironment(), system.GoEnv{}, nil, system.NewRuntime(runtime.Version()),
+	)
 	require.NoError(t, err)
 
 	goBinPath := workspace.GetGoBinPath()
@@ -1924,8 +1931,9 @@ func TestGobin_UpgradeBinaries(t *testing.T) {
 
 	workspace, err := system.NewWorkspace(
 		system.NewEnvironment(),
+		system.GoEnv{},
 		nil,
-		system.NewRuntime(),
+		system.NewRuntime(runtime.Version()),
 	)
 	require.NoError(t, err)
 

@@ -64,6 +64,12 @@ func TestGobin(t *testing.T) {
 		"doctor reports local builds":                       testDoctorLocalBuild,
 		"doctor reports binaries not in path":               testDoctorNotInPath,
 		"doctor reports duplicates in path":                 testDoctorDuplicates,
+		"doctor reports self-retracted modules":             testDoctorWithdrawnModule,
+		"go settings from go env -w are used":               testGoEnvFile,
+		"go path with several entries uses the first":       testGoPathList,
+		"project in the working directory is ignored":       testProjectDirectory,
+		"go command warnings are ignored":                   testGoWarnings,
+		"missing go command is reported":                    testMissingGo,
 		"commands reject missing or invalid args":           testInvalidArgs,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -610,4 +616,82 @@ func testInvalidArgs(t *testing.T, e *environment) {
 	} {
 		assert.NotZero(t, e.run(t, args...).exitCode, args)
 	}
+}
+
+func testDoctorWithdrawnModule(t *testing.T, e *environment) {
+	e.mustRun(t, "install", withdrawnPackage+"@v1.1.0")
+	assert.Contains(t, e.mustRun(t, "doctor").stdout, "retracted module version: loses data")
+
+	// Only the installed versions are downloaded.
+	downloads := filepath.Join(e.suite.modCache, "cache", "download", filepath.FromSlash(withdrawnPackage), "@v")
+	assert.NoFileExists(t, filepath.Join(downloads, "v1.0.0.zip"))
+
+	e.mustRun(t, "install", withdrawnPackage+"@v1.1.1")
+	assert.Contains(t, e.mustRun(t, "doctor").stdout, "retracted module version")
+}
+
+func testGoEnvFile(t *testing.T, e *environment) {
+	configured := e.withVars("GOBIN=", "GOENV="+filepath.Join(e.home, "goenv"))
+	res := configured.exec(t, "go", "env", "-w", "GOBIN="+e.goBin)
+	require.Zero(t, res.exitCode, res.stderr)
+
+	configured.mustRun(t, "install", toolPackage)
+
+	assert.Equal(t, map[string]string{"tool": "tool@v1.1.0"}, e.links(t))
+	assert.Empty(t, fileNames(t, e.work))
+}
+
+func testGoPathList(t *testing.T, e *environment) {
+	first := t.TempDir()
+	goPath := first + string(filepath.ListSeparator) + t.TempDir()
+
+	e.withVars("GOBIN=", "GOPATH="+goPath).mustRun(t, "install", toolPackage)
+
+	assert.Equal(t, []string{"tool"}, fileNames(t, filepath.Join(first, "bin")))
+}
+
+func testProjectDirectory(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0")
+
+	for name, files := range map[string]map[string]string{
+		"broken module": {"go.mod": "invalid"},
+		"vendor":        {"go.mod": "module example.com/project\n\ngo 1.21\n", "vendor/modules.txt": ""},
+		"toolchain":     {"go.mod": "module example.com/project\n\ngo 1.99\n"},
+	} {
+		project := *e
+		project.work = t.TempDir()
+		for path, content := range files {
+			writeFile(t, filepath.Join(project.work, path), content)
+		}
+
+		assert.Contains(t, project.mustRun(t, "outdated").stdout, "v1.1.0", name)
+		assert.Contains(t, project.mustRun(t, "doctor").stdout, vulnerabilityID, name)
+	}
+}
+
+func testGoWarnings(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0")
+
+	// With -x, go writes the commands it runs to the standard error.
+	verbose := e.withVars("GOFLAGS=-modcacherw -x")
+
+	assert.Contains(t, verbose.mustRun(t, "outdated").stdout, "v1.1.0")
+	assert.Contains(t, verbose.mustRun(t, "doctor").stdout, vulnerabilityID)
+}
+
+func testMissingGo(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0")
+	withoutGo := e.withVars("PATH=" + e.goBin)
+
+	for _, args := range [][]string{{"version"}, {"help"}, {"list", "--help"}, {"completion", "zsh"}} {
+		withoutGo.mustRun(t, args...)
+	}
+
+	for _, args := range [][]string{{"install", toolPackage}, {"list"}, {"prune", "--all"}, {"uninstall", "tool"}} {
+		res := withoutGo.run(t, args...)
+		assert.NotZero(t, res.exitCode, args)
+		assert.Contains(t, res.stderr, "go command not found", args)
+	}
+
+	assert.Equal(t, map[string]string{"tool": "tool@v1.0.0"}, e.links(t))
 }

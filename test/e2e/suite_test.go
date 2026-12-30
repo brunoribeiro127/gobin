@@ -35,6 +35,8 @@ const (
 	// oldPackage is a package from a deprecated module. Version v1.0.0 is
 	// retracted by v1.1.0.
 	oldPackage = "example.com/old"
+	// withdrawnPackage is a package where v1.1.1 retracts v1.1.0 and itself.
+	withdrawnPackage = "example.com/withdrawn"
 	// vulnerabilityID identifies the only entry in the vulnerability database. It
 	// affects example.com/tool before v1.0.1.
 	vulnerabilityID = "GO-2025-9999"
@@ -56,7 +58,9 @@ func newSuite(t *testing.T) *suite {
 	t.Helper()
 
 	gobin := filepath.Join(t.TempDir(), exe("gobin"))
-	goCommand(t, "build", "-o", gobin, "github.com/brunoribeiro127/gobin/cmd/gobin")
+	// Released binaries are built with another Go version than the installed one.
+	goCommand(t, "build", "-ldflags", "-X runtime.buildVersion=go1.20", "-o", gobin,
+		"github.com/brunoribeiro127/gobin/cmd/gobin")
 
 	proxyDir := t.TempDir()
 	for _, version := range []string{"v1.0.0", "v1.0.1", "v1.1.0", "v1.2.0-rc.1"} {
@@ -73,6 +77,17 @@ module example.com/old
 go 1.21
 
 retract v1.0.0 // loses data
+`, ".")
+
+	// The latest version is v1.0.0, because v1.1.1 also retracts itself.
+	publish(t, proxyDir, withdrawnPackage, "v1.0.0", ".")
+	publish(t, proxyDir, withdrawnPackage, "v1.1.0", ".")
+	publishWithGoMod(t, proxyDir, withdrawnPackage, "v1.1.1", "module "+withdrawnPackage+`
+
+go 1.21
+
+retract v1.1.0 // loses data
+retract v1.1.1
 `, ".")
 
 	publish(t, proxyDir, "example.com/before", "v1.0.0", "cmd/moved")
@@ -106,6 +121,8 @@ type environment struct {
 	work  string
 	// path holds the directories to put first in PATH.
 	path []string
+	// vars holds environment variables that replace the default ones.
+	vars []string
 }
 
 // newEnvironment creates an environment with empty directories.
@@ -132,6 +149,14 @@ func (e *environment) withGoBin(goBin string) *environment {
 	other := *e
 	other.goBin = goBin
 	other.path = []string{goBin}
+
+	return &other
+}
+
+// withVars returns the same environment with other environment variables.
+func (e *environment) withVars(vars ...string) *environment {
+	other := *e
+	other.vars = vars
 
 	return &other
 }
@@ -258,7 +283,7 @@ func (e *environment) env() []string {
 		}
 	}
 
-	return env
+	return append(env, e.vars...)
 }
 
 // publish adds a module version to the proxy. The module has a command in each

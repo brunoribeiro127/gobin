@@ -24,12 +24,7 @@ func TestWorkspace(t *testing.T) {
 	cases := map[string]struct {
 		mockUserHomeDir          string
 		mockUserHomeDirErr       error
-		callGetGOBINEnvVar       bool
-		mockGOBINEnvVar          string
-		mockGOBINEnvVarOk        bool
-		callGetGOPATHEnvVar      bool
-		mockGOPATHEnvVar         string
-		mockGOPATHEnvVarOk       bool
+		goEnv                    system.GoEnv
 		callRuntimeOS            bool
 		mockRuntimeOS            string
 		mockMkdirAllCalls        []mockMkdirAllCall
@@ -40,11 +35,9 @@ func TestWorkspace(t *testing.T) {
 		expectedErr              error
 	}{
 		"success-unix-default-go-bin-path": {
-			mockUserHomeDir:     filepath.Join("home", "user"),
-			callGetGOBINEnvVar:  true,
-			callGetGOPATHEnvVar: true,
-			callRuntimeOS:       true,
-			mockRuntimeOS:       "linux",
+			mockUserHomeDir: filepath.Join("home", "user"),
+			callRuntimeOS:   true,
+			mockRuntimeOS:   "linux",
 			mockMkdirAllCalls: []mockMkdirAllCall{
 				{
 					dir:  filepath.Join("home", "user", ".gobin"),
@@ -64,13 +57,11 @@ func TestWorkspace(t *testing.T) {
 			expectedInternalBinPath:  filepath.Join("home", "user", ".gobin", "bin"),
 			expectedInternalTempPath: filepath.Join("home", "user", ".gobin", ".tmp"),
 		},
-		"success-unix-gobin-env-var": {
-			mockUserHomeDir:    filepath.Join("home", "user"),
-			callGetGOBINEnvVar: true,
-			mockGOBINEnvVar:    filepath.Join("home", "user", "go", "bin"),
-			mockGOBINEnvVarOk:  true,
-			callRuntimeOS:      true,
-			mockRuntimeOS:      "linux",
+		"success-unix-gobin": {
+			mockUserHomeDir: filepath.Join("home", "user"),
+			goEnv:           system.GoEnv{BinPath: filepath.Join("home", "user", "go", "bin")},
+			callRuntimeOS:   true,
+			mockRuntimeOS:   "linux",
 			mockMkdirAllCalls: []mockMkdirAllCall{
 				{
 					dir:  filepath.Join("home", "user", ".gobin"),
@@ -90,14 +81,11 @@ func TestWorkspace(t *testing.T) {
 			expectedInternalBinPath:  filepath.Join("home", "user", ".gobin", "bin"),
 			expectedInternalTempPath: filepath.Join("home", "user", ".gobin", ".tmp"),
 		},
-		"success-unix-gopath-env-var": {
-			mockUserHomeDir:     filepath.Join("home", "user"),
-			callGetGOBINEnvVar:  true,
-			callGetGOPATHEnvVar: true,
-			mockGOPATHEnvVar:    filepath.Join("home", "user", "go"),
-			mockGOPATHEnvVarOk:  true,
-			callRuntimeOS:       true,
-			mockRuntimeOS:       "linux",
+		"success-unix-gopath": {
+			mockUserHomeDir: filepath.Join("home", "user"),
+			goEnv:           system.GoEnv{Path: filepath.Join("home", "user", "go")},
+			callRuntimeOS:   true,
+			mockRuntimeOS:   "linux",
 			mockMkdirAllCalls: []mockMkdirAllCall{
 				{
 					dir:  filepath.Join("home", "user", ".gobin"),
@@ -118,11 +106,9 @@ func TestWorkspace(t *testing.T) {
 			expectedInternalTempPath: filepath.Join("home", "user", ".gobin", ".tmp"),
 		},
 		"success-windows-default-go-bin-path": {
-			mockUserHomeDir:     filepath.Join("home", "user"),
-			callGetGOBINEnvVar:  true,
-			callGetGOPATHEnvVar: true,
-			callRuntimeOS:       true,
-			mockRuntimeOS:       "windows",
+			mockUserHomeDir: filepath.Join("home", "user"),
+			callRuntimeOS:   true,
+			mockRuntimeOS:   "windows",
 			mockMkdirAllCalls: []mockMkdirAllCall{
 				{
 					dir:  filepath.Join("home", "user", "AppData", "Local", "gobin"),
@@ -142,13 +128,11 @@ func TestWorkspace(t *testing.T) {
 			expectedInternalBinPath:  filepath.Join("home", "user", "AppData", "Local", "gobin", "bin"),
 			expectedInternalTempPath: filepath.Join("home", "user", "AppData", "Local", "gobin", "tmp"),
 		},
-		"success-windows-gobin-env-var": {
-			mockUserHomeDir:    filepath.Join("home", "user"),
-			callGetGOBINEnvVar: true,
-			mockGOBINEnvVar:    filepath.Join("home", "user", "go", "bin"),
-			mockGOBINEnvVarOk:  true,
-			callRuntimeOS:      true,
-			mockRuntimeOS:      "windows",
+		"success-windows-gobin": {
+			mockUserHomeDir: filepath.Join("home", "user"),
+			goEnv:           system.GoEnv{BinPath: filepath.Join("home", "user", "go", "bin")},
+			callRuntimeOS:   true,
+			mockRuntimeOS:   "windows",
 			mockMkdirAllCalls: []mockMkdirAllCall{
 				{
 					dir:  filepath.Join("home", "user", "AppData", "Local", "gobin"),
@@ -168,14 +152,11 @@ func TestWorkspace(t *testing.T) {
 			expectedInternalBinPath:  filepath.Join("home", "user", "AppData", "Local", "gobin", "bin"),
 			expectedInternalTempPath: filepath.Join("home", "user", "AppData", "Local", "gobin", "tmp"),
 		},
-		"success-windows-gopath-env-var": {
-			mockUserHomeDir:     filepath.Join("home", "user"),
-			callGetGOBINEnvVar:  true,
-			callGetGOPATHEnvVar: true,
-			mockGOPATHEnvVar:    filepath.Join("home", "user", "go"),
-			mockGOPATHEnvVarOk:  true,
-			callRuntimeOS:       true,
-			mockRuntimeOS:       "windows",
+		"success-windows-gopath": {
+			mockUserHomeDir: filepath.Join("home", "user"),
+			goEnv:           system.GoEnv{Path: filepath.Join("home", "user", "go")},
+			callRuntimeOS:   true,
+			mockRuntimeOS:   "windows",
 			mockMkdirAllCalls: []mockMkdirAllCall{
 				{
 					dir:  filepath.Join("home", "user", "AppData", "Local", "gobin"),
@@ -200,11 +181,9 @@ func TestWorkspace(t *testing.T) {
 			expectedErr:        errors.New("unexpected error"),
 		},
 		"error-mkdir-all": {
-			mockUserHomeDir:     filepath.Join("home", "user"),
-			callGetGOBINEnvVar:  true,
-			callGetGOPATHEnvVar: true,
-			callRuntimeOS:       true,
-			mockRuntimeOS:       "linux",
+			mockUserHomeDir: filepath.Join("home", "user"),
+			callRuntimeOS:   true,
+			mockRuntimeOS:   "linux",
 			mockMkdirAllCalls: []mockMkdirAllCall{
 				{
 					dir:  filepath.Join("home", "user", ".gobin"),
@@ -232,18 +211,6 @@ func TestWorkspace(t *testing.T) {
 				Return(tc.mockUserHomeDir, tc.mockUserHomeDirErr).
 				Once()
 
-			if tc.callGetGOBINEnvVar {
-				env.EXPECT().Get("GOBIN").
-					Return(tc.mockGOBINEnvVar, tc.mockGOBINEnvVarOk).
-					Once()
-			}
-
-			if tc.callGetGOPATHEnvVar {
-				env.EXPECT().Get("GOPATH").
-					Return(tc.mockGOPATHEnvVar, tc.mockGOPATHEnvVarOk).
-					Once()
-			}
-
 			if tc.callRuntimeOS {
 				rt.EXPECT().OS().
 					Return(tc.mockRuntimeOS).
@@ -256,7 +223,7 @@ func TestWorkspace(t *testing.T) {
 					Once()
 			}
 
-			workspace, err := system.NewWorkspace(env, fs, rt)
+			workspace, err := system.NewWorkspace(env, tc.goEnv, fs, rt)
 			if err != nil {
 				assert.Equal(t, tc.expectedErr, err)
 			} else {

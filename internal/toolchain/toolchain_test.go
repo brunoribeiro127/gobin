@@ -13,8 +13,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/mod/modfile"
-	"golang.org/x/mod/module"
 
 	"github.com/brunoribeiro127/gobin/internal/model"
 	"github.com/brunoribeiro127/gobin/internal/system"
@@ -120,19 +118,13 @@ func TestGoToolchain_GetLatestModuleVersion(t *testing.T) {
 			expectedModule:    model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v1.1.0")),
 		},
 		"error-module-not-found": {
-			module: model.NewLatestModule("example.com/mockorg/mockproj"),
-			mockExecCmdOutput: func() []byte {
-				return []byte(`no matching versions for query`)
-			}(),
-			mockExecCmdErr: errors.New("exit status 1"),
+			module:         model.NewLatestModule("example.com/mockorg/mockproj"),
+			mockExecCmdErr: errors.New("exit status 1: no matching versions for query"),
 			expectedErr:    toolchain.ErrModuleNotFound,
 		},
 		"error-getting-latest-version": {
-			module: model.NewLatestModule("example.com/mockorg/mockproj"),
-			mockExecCmdOutput: func() []byte {
-				return []byte(`unexpected error	`)
-			}(),
-			mockExecCmdErr: errors.New("exit status 1"),
+			module:         model.NewLatestModule("example.com/mockorg/mockproj"),
+			mockExecCmdErr: errors.New("exit status 1: unexpected error"),
 			expectedErr:    errors.New("exit status 1: unexpected error"),
 		},
 		"error-parsing-module-latest-version-response": {
@@ -173,15 +165,15 @@ func TestGoToolchain_GetLatestModuleVersion(t *testing.T) {
 			t.Parallel()
 
 			exec := systemmocks.NewExec(t)
-			execCombinedOutput := systemmocks.NewExecCombinedOutput(t)
+			execOutput := systemmocks.NewExecOutput(t)
 
-			exec.EXPECT().CombinedOutput(
+			exec.EXPECT().Output(
 				t.Context(),
 				"go",
 				[]string{"list", "-m", "-json", tc.module.String()},
-			).Return(execCombinedOutput).Once()
+			).Return(execOutput).Once()
 
-			execCombinedOutput.EXPECT().CombinedOutput().
+			execOutput.EXPECT().Output().
 				Return(tc.mockExecCmdOutput, tc.mockExecCmdErr).
 				Once()
 
@@ -197,191 +189,40 @@ func TestGoToolchain_GetLatestModuleVersion(t *testing.T) {
 	}
 }
 
-func TestGoToolchain_GetModuleFile(t *testing.T) {
-	t.Parallel()
-
-	makeExecCmdOutput := func(t *testing.T, modFile string) []byte {
-		wd, err := os.Getwd()
-		require.NoError(t, err)
-		testFile := filepath.Join(wd, "testdata", modFile)
-		bytes, err := json.Marshal(map[string]string{"GoMod": testFile})
-		require.NoError(t, err)
-		return bytes
-	}
-
-	cases := map[string]struct {
-		module            model.Module
-		mockExecCmdOutput []byte
-		mockExecCmdErr    error
-		expectedModFile   *modfile.File
-		expectedErr       error
-	}{
-		"success": {
-			module:            model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-			mockExecCmdOutput: makeExecCmdOutput(t, "go.mod"),
-			expectedModFile: &modfile.File{
-				Module: &modfile.Module{
-					Mod: module.Version{
-						Path: "example.com/mockorg/mockproj",
-					},
-					Syntax: &modfile.Line{
-						Start: modfile.Position{
-							Line:     1,
-							LineRune: 1,
-						},
-						End: modfile.Position{
-							Line:     1,
-							LineRune: 36,
-							Byte:     35,
-						},
-						Token: []string{
-							"module",
-							"example.com/mockorg/mockproj",
-						},
-					},
-				},
-				Syntax: &modfile.FileSyntax{
-					Name: "go.mod",
-					Stmt: []modfile.Expr{
-						&modfile.Line{
-							Start: modfile.Position{
-								Line:     1,
-								LineRune: 1,
-							},
-							End: modfile.Position{
-								Line:     1,
-								LineRune: 36,
-								Byte:     35,
-							},
-							Token: []string{
-								"module",
-								"example.com/mockorg/mockproj",
-							},
-						},
-					},
-				},
-			},
-		},
-		"error-downloading-module": {
-			module: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-			mockExecCmdOutput: func() []byte {
-				return []byte(`{"Error":"unexpected error"}`)
-			}(),
-			mockExecCmdErr: errors.New("exit status 1"),
-			expectedErr:    errors.New("unexpected error"),
-		},
-		"error-parsing-module-download-success-response": {
-			module: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-			mockExecCmdOutput: func() []byte {
-				return []byte(``)
-			}(),
-			expectedErr: errors.New("unexpected end of JSON input"),
-		},
-		"error-reading-go-mod-file": {
-			module: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-			mockExecCmdOutput: func() []byte {
-				return []byte(`{"GoMod":"./go.mod"}`)
-			}(),
-			expectedErr: &os.PathError{Op: "open", Path: "./go.mod", Err: syscall.ENOENT},
-		},
-		"error-parsing-go-mod-file": {
-			module:            model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-			mockExecCmdOutput: makeExecCmdOutput(t, "invalid.go.mod"),
-			expectedErr:       errors.New("go.mod:1: unknown directive: invalid"),
-		},
-	}
-
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			exec := systemmocks.NewExec(t)
-			execCombinedOutput := systemmocks.NewExecCombinedOutput(t)
-
-			exec.EXPECT().CombinedOutput(
-				t.Context(),
-				"go",
-				[]string{"mod", "download", "-json", tc.module.String()},
-			).Return(execCombinedOutput).Once()
-
-			execCombinedOutput.EXPECT().CombinedOutput().
-				Return(tc.mockExecCmdOutput, tc.mockExecCmdErr).
-				Once()
-
-			toolchain := toolchain.NewGoToolchain(nil, exec, nil)
-			modFile, err := toolchain.GetModuleFile(t.Context(), tc.module)
-			assert.Equal(t, tc.expectedModFile, modFile)
-			if tc.expectedErr != nil {
-				assert.EqualError(t, err, tc.expectedErr.Error())
-			} else {
-				assert.NoError(t, err)
-			}
-		})
-	}
-}
-
-func TestGoToolchain_GetModuleOrigin(t *testing.T) {
+func TestGoToolchain_GetModuleInfo(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct {
-		module            model.Module
-		mockExecCmdOutput []byte
-		mockExecCmdErr    error
-		expectedModOrigin *model.ModuleOrigin
-		expectedErr       error
+		mockExecCmdOutput  string
+		mockExecCmdErr     error
+		expectedModuleInfo model.ModuleInfo
+		expectedErr        error
 	}{
 		"success": {
-			module: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-			mockExecCmdOutput: []byte(`{
-				"Origin":{
-					"VCS":"git",
-					"URL":"https://github.com/mockorg/mockproj",
-					"Hash":"1234567890",
-					"Ref":"refs/heads/v0.1.0"
-				}
-			}`),
-			expectedModOrigin: &model.ModuleOrigin{
-				VCS:  "git",
-				URL:  "https://github.com/mockorg/mockproj",
-				Hash: "1234567890",
-				Ref: func() *string {
-					v := "refs/heads/v0.1.0"
-					return &v
-				}(),
+			mockExecCmdOutput: `{"Version":"v0.1.0"}`,
+		},
+		"success-all-info": {
+			mockExecCmdOutput: `{
+				"Retracted":["loses data","wrong license"],
+				"Deprecated":"use another module",
+				"Origin":{"VCS":"git","URL":"https://example.com/mockorg/mockproj"}
+			}`,
+			expectedModuleInfo: model.ModuleInfo{
+				Retracted:  "loses data; wrong license",
+				Deprecated: "use another module",
+				Origin:     &model.ModuleOrigin{VCS: "git", URL: "https://example.com/mockorg/mockproj"},
 			},
 		},
 		"error-module-not-found": {
-			module: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-			mockExecCmdOutput: func() []byte {
-				return []byte(`{"Error":"not found"}`)
-			}(),
-			mockExecCmdErr: errors.New("exit status 1"),
+			mockExecCmdErr: errors.New("exit status 1: not found"),
 			expectedErr:    toolchain.ErrModuleNotFound,
 		},
-		"error-downloading-module": {
-			module: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-			mockExecCmdOutput: func() []byte {
-				return []byte(`{"Error":"unexpected error"}`)
-			}(),
-			mockExecCmdErr: errors.New("exit status 1"),
-			expectedErr:    errors.New("unexpected error"),
+		"error-listing-module": {
+			mockExecCmdErr: errors.New("exit status 1: unexpected error"),
+			expectedErr:    errors.New("exit status 1: unexpected error"),
 		},
-		"error-parsing-module-download-success-response": {
-			module: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-			mockExecCmdOutput: func() []byte {
-				return []byte(``)
-			}(),
+		"error-parsing-response": {
 			expectedErr: errors.New("unexpected end of JSON input"),
-		},
-		"error-module-origin-not-available-empty-origin": {
-			module:            model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-			mockExecCmdOutput: []byte(`{"Origin":{}}`),
-			expectedErr:       toolchain.ErrModuleOriginNotAvailable,
-		},
-		"error-module-origin-not-available-empty-url": {
-			module:            model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
-			mockExecCmdOutput: []byte(`{"Origin":{"URL":""}}`),
-			expectedErr:       toolchain.ErrModuleOriginNotAvailable,
 		},
 	}
 
@@ -389,22 +230,24 @@ func TestGoToolchain_GetModuleOrigin(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			exec := systemmocks.NewExec(t)
-			execCombinedOutput := systemmocks.NewExecCombinedOutput(t)
+			execCmd := systemmocks.NewExec(t)
+			execOutput := systemmocks.NewExecOutput(t)
 
-			exec.EXPECT().CombinedOutput(
+			execCmd.EXPECT().Output(
 				t.Context(),
 				"go",
-				[]string{"mod", "download", "-json", tc.module.String()},
-			).Return(execCombinedOutput).Once()
+				[]string{"list", "-m", "-json", "-u", "-retracted", "example.com/mockorg/mockproj@v0.1.0"},
+			).Return(execOutput).Once()
 
-			execCombinedOutput.EXPECT().CombinedOutput().
-				Return(tc.mockExecCmdOutput, tc.mockExecCmdErr).
+			execOutput.EXPECT().Output().
+				Return([]byte(tc.mockExecCmdOutput), tc.mockExecCmdErr).
 				Once()
 
-			toolchain := toolchain.NewGoToolchain(nil, exec, nil)
-			modOrigin, err := toolchain.GetModuleOrigin(t.Context(), tc.module)
-			assert.Equal(t, tc.expectedModOrigin, modOrigin)
+			toolchain := toolchain.NewGoToolchain(nil, execCmd, nil)
+			info, err := toolchain.GetModuleInfo(
+				t.Context(), model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v0.1.0")),
+			)
+			assert.Equal(t, tc.expectedModuleInfo, info)
 			if tc.expectedErr != nil {
 				assert.EqualError(t, err, tc.expectedErr.Error())
 			} else {
@@ -533,10 +376,9 @@ func TestGoToolchain_VulnCheck(t *testing.T) {
 			},
 		},
 		"error-running-govulncheck-command": {
-			path:              "/home/user/go/bin/mockproj",
-			mockExecCmdOutput: []byte(`unexpected error`),
-			mockExecCmdErr:    errors.New("exit status 1"),
-			expectedErr:       errors.New("exit status 1: unexpected error"),
+			path:           "/home/user/go/bin/mockproj",
+			mockExecCmdErr: errors.New("exit status 1: unexpected error"),
+			expectedErr:    errors.New("exit status 1: unexpected error"),
 		},
 		"error-parsing-govulncheck-response": {
 			path:              "/home/user/go/bin/mockproj",
@@ -549,12 +391,12 @@ func TestGoToolchain_VulnCheck(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			execCmd := systemmocks.NewExecCombinedOutput(t)
-			execCmd.EXPECT().CombinedOutput().
+			execCmd := systemmocks.NewExecOutput(t)
+			execCmd.EXPECT().Output().
 				Return(tc.mockExecCmdOutput, tc.mockExecCmdErr).
 				Once()
 
-			execCmdFunc := func(_ context.Context, args ...string) system.ExecCombinedOutput {
+			execCmdFunc := func(_ context.Context, args ...string) system.ExecOutput {
 				assert.Equal(t, []string{"-mode", "binary", "-format", "openvex", tc.path}, args)
 				return execCmd
 			}

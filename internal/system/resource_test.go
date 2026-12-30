@@ -48,15 +48,13 @@ func TestResource_Open(t *testing.T) {
 			mockRuntimeOS: "unsupported",
 			expectedErr:   errors.New("unsupported platform: unsupported"),
 		},
-		"error-cmd-output": {
+		"error-running-command": {
 			resource:      "https://example.com",
-			mockRuntimeOS: "windows",
+			mockRuntimeOS: "darwin",
 			callCmd:       true,
-			mockCmdName:   "cmd",
-			mockCmdArgs:   []string{"/c", "start"},
-			mockCmdOutput: []byte("unexpected error"),
-			mockCmdErr:    errors.New("exit status 1"),
-			expectedErr:   errors.New("exit status 1: unexpected error"),
+			mockCmdName:   "open",
+			mockCmdErr:    errors.New("unexpected error"),
+			expectedErr:   errors.New("unexpected error"),
 		},
 	}
 
@@ -65,19 +63,19 @@ func TestResource_Open(t *testing.T) {
 			t.Parallel()
 
 			exec := mocks.NewExec(t)
-			execCmd := mocks.NewExecCombinedOutput(t)
+			execCmd := mocks.NewExecOutput(t)
 			runtime := mocks.NewRuntime(t)
 
 			runtime.EXPECT().OS().Return(tc.mockRuntimeOS).Once()
 
 			if tc.callCmd {
-				exec.EXPECT().CombinedOutput(
+				exec.EXPECT().Output(
 					t.Context(),
 					tc.mockCmdName,
 					append(tc.mockCmdArgs, tc.resource),
 				).Return(execCmd).Once()
 
-				execCmd.EXPECT().CombinedOutput().Return(tc.mockCmdOutput, tc.mockCmdErr).Once()
+				execCmd.EXPECT().Output().Return(tc.mockCmdOutput, tc.mockCmdErr).Once()
 			}
 
 			resource := system.NewResource(exec, runtime)

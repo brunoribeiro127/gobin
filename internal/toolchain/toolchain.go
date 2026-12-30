@@ -5,7 +5,6 @@ import (
 	"debug/buildinfo"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -32,9 +31,6 @@ var (
 
 	// ErrModuleInfoNotAvailable indicates the module info is not available.
 	ErrModuleInfoNotAvailable = errors.New("module info not available")
-
-	// ErrModuleOriginNotAvailable indicates the module origin is not available.
-	ErrModuleOriginNotAvailable = errors.New("module origin not available")
 )
 
 // Toolchain is an interface for a toolchain.
@@ -48,16 +44,11 @@ type Toolchain interface {
 		ctx context.Context,
 		module model.Module,
 	) (model.Module, error)
-	// GetModuleFile gets the module file for a given module and version.
-	GetModuleFile(
+	// GetModuleInfo gets the information about a given module and version.
+	GetModuleInfo(
 		ctx context.Context,
 		module model.Module,
-	) (*modfile.File, error)
-	// GetModuleOrigin gets the module origin for a given module and version.
-	GetModuleOrigin(
-		ctx context.Context,
-		module model.Module,
-	) (*model.ModuleOrigin, error)
+	) (model.ModuleInfo, error)
 	// Install installs a package in the target path.
 	Install(
 		ctx context.Context,
@@ -76,14 +67,14 @@ type Toolchain interface {
 type GoToolchain struct {
 	buildInfo system.BuildInfo
 	exec      system.Exec
-	scanExec  ScanExecCombinedOutputFunc
+	scanExec  ScanExecOutputFunc
 }
 
 // NewGoToolchain creates a new GoToolchain to interact with the Go toolchain.
 func NewGoToolchain(
 	buildInfo system.BuildInfo,
 	exec system.Exec,
-	scanExec ScanExecCombinedOutputFunc,
+	scanExec ScanExecOutputFunc,
 ) *GoToolchain {
 	return &GoToolchain{
 		buildInfo: buildInfo,
@@ -130,21 +121,8 @@ func (t *GoToolchain) GetLatestModuleVersion(
 	logger := slog.Default().With("module", module.Path)
 	logger.InfoContext(ctx, "getting latest module version")
 
-	cmd := t.exec.CombinedOutput(ctx, "go", "list", "-m", "-json", module.String())
-
-	output, err := cmd.CombinedOutput()
+	output, err := t.listModule(ctx, module)
 	if err != nil {
-		outputStr := strings.TrimSpace(string(output))
-		if outputStr != "" {
-			err = fmt.Errorf("%w: %s", err, outputStr)
-		}
-
-		if isModuleNotFound(err.Error()) {
-			logger.WarnContext(ctx, "module not found", "err", err)
-			return model.Module{}, ErrModuleNotFound
-		}
-
-		logger.ErrorContext(ctx, "error getting latest version for module", "err", err)
 		return model.Module{}, err
 	}
 
@@ -187,106 +165,59 @@ func (t *GoToolchain) GetLatestModuleVersion(
 	return model.NewModule(modFile.Module.Mod.Path, model.NewVersion(res.Version)), nil
 }
 
-// GetModuleFile returns the go.mod file for a module. It uses the go mod download
-// command with the module path and version to download the go.mod file and retrive
-// the location of it. It then parses the go.mod file and returns it. It fails if
-// the module is not found or the go mod download command fails.
-func (t *GoToolchain) GetModuleFile(
+// GetModuleInfo returns the retraction, deprecation and origin of a module
+// version. It uses the go list command, which does not download the module. It
+// fails if the module is not found or the go list command fails.
+func (t *GoToolchain) GetModuleInfo(
 	ctx context.Context,
 	module model.Module,
-) (*modfile.File, error) {
+) (model.ModuleInfo, error) {
 	logger := slog.Default().With("module", module.String())
-	logger.InfoContext(ctx, "getting module file")
+	logger.InfoContext(ctx, "getting module info")
 
-	cmd := t.exec.CombinedOutput(ctx, "go", "mod", "download", "-json", module.String())
-
-	output, err := cmd.CombinedOutput()
+	output, err := t.listModule(ctx, module, "-u", "-retracted")
 	if err != nil {
-		var res struct {
-			Error string `json:"Error"`
-		}
-
-		if jsonErr := json.Unmarshal(output, &res); jsonErr == nil {
-			err = errors.New(res.Error)
-		}
-
-		logger.ErrorContext(ctx, "error downloading module", "err", err)
-		return nil, err
+		return model.ModuleInfo{}, err
 	}
 
 	var res struct {
-		GoMod string `json:"GoMod"`
+		Retracted  []string            `json:"Retracted"`
+		Deprecated string              `json:"Deprecated"`
+		Origin     *model.ModuleOrigin `json:"Origin"`
 	}
 
 	if err = json.Unmarshal(output, &res); err != nil {
-		logger.ErrorContext(ctx, "error parsing module download response", "err", err)
-		return nil, err
+		logger.ErrorContext(ctx, "error parsing module info response", "err", err)
+		return model.ModuleInfo{}, err
 	}
 
-	logger = logger.With("go_mod_file", res.GoMod)
-
-	bytes, err := os.ReadFile(res.GoMod)
-	if err != nil {
-		logger.ErrorContext(ctx, "error reading go mod file", "err", err)
-		return nil, err
-	}
-
-	modFile, err := modfile.Parse("go.mod", bytes, nil)
-	if err != nil {
-		logger.ErrorContext(ctx, "error parsing go mod file", "err", err)
-		return nil, err
-	}
-
-	return modFile, nil
+	return model.ModuleInfo{
+		Retracted:  strings.Join(res.Retracted, "; "),
+		Deprecated: res.Deprecated,
+		Origin:     res.Origin,
+	}, nil
 }
 
-// GetModuleOrigin returns the origin of a module. It uses the go mod download
-// command with the module path and version to download the go.mod file and retrive
-// the origin of the module. It fails if the module is not found or the go mod
-// download command fails.
-func (t *GoToolchain) GetModuleOrigin(
-	ctx context.Context,
-	module model.Module,
-) (*model.ModuleOrigin, error) {
+// listModule runs the go list command for a module, with the given flags, and
+// returns its JSON response.
+func (t *GoToolchain) listModule(ctx context.Context, module model.Module, flags ...string) ([]byte, error) {
 	logger := slog.Default().With("module", module.String())
-	logger.InfoContext(ctx, "getting module origin")
 
-	cmd := t.exec.CombinedOutput(ctx, "go", "mod", "download", "-json", module.String())
+	args := append([]string{"list", "-m", "-json"}, flags...)
 
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		var res struct {
-			Error string `json:"Error"`
-		}
-
-		if jsonErr := json.Unmarshal(output, &res); jsonErr == nil {
-			err = errors.New(res.Error)
-		}
-
-		if isModuleNotFound(err.Error()) {
-			logger.WarnContext(ctx, "module not found", "err", err)
-			return nil, ErrModuleNotFound
-		}
-
-		logger.ErrorContext(ctx, "error downloading module", "err", err)
-		return nil, err
-	}
-	var res struct {
-		Origin *model.ModuleOrigin `json:"Origin"`
+	output, err := t.exec.Output(ctx, "go", append(args, module.String())...).Output()
+	if err == nil {
+		return output, nil
 	}
 
-	if err = json.Unmarshal(output, &res); err != nil {
-		logger.ErrorContext(ctx, "error parsing module download response", "err", err)
-		return nil, err
+	if isModuleNotFound(err.Error()) {
+		logger.WarnContext(ctx, "module not found", "err", err)
+		return nil, ErrModuleNotFound
 	}
 
-	if res.Origin == nil || res.Origin.URL == "" {
-		err = ErrModuleOriginNotAvailable
-		logger.WarnContext(ctx, err.Error())
-		return nil, err
-	}
+	logger.ErrorContext(ctx, "error listing module", "err", err)
 
-	return res.Origin, nil
+	return nil, err
 }
 
 // Install installs a package and its dependencies for the specified version in
@@ -333,13 +264,8 @@ func (t *GoToolchain) VulnCheck(
 
 	cmd := t.scanExec(ctx, "-mode", "binary", "-format", "openvex", path)
 
-	output, err := cmd.CombinedOutput()
+	output, err := cmd.Output()
 	if err != nil {
-		outputStr := strings.TrimSpace(string(output))
-		if outputStr != "" {
-			err = fmt.Errorf("%w: %s", err, outputStr)
-		}
-
 		logger.ErrorContext(ctx, "error running govulncheck command", "err", err)
 		return nil, err
 	}
