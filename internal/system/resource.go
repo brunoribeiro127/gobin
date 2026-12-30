@@ -3,7 +3,6 @@ package system
 import (
 	"context"
 	"fmt"
-	"log/slog"
 )
 
 // Resource is the interface for handling resources.
@@ -32,8 +31,6 @@ func NewResource(
 // Open opens a resource using the default system tools. It returns an
 // error if the resource cannot be opened or the platform is not supported.
 func (r *resource) Open(ctx context.Context, resource string) error {
-	logger := slog.Default().With("resource", resource)
-
 	var cmd ExecOutput
 	runtimeOS := r.runtime.OS()
 	switch runtimeOS {
@@ -45,15 +42,10 @@ func (r *resource) Open(ctx context.Context, resource string) error {
 		// "cmd /c start" would run what follows an "&" in the resource.
 		cmd = r.exec.Output(ctx, "rundll32", "url.dll,FileProtocolHandler", resource)
 	default:
-		err := fmt.Errorf("unsupported platform: %s", runtimeOS)
-		logger.ErrorContext(ctx, "error opening resource", "err", err)
-		return err
+		return fmt.Errorf("unsupported platform: %s", runtimeOS)
 	}
 
-	if _, err := cmd.Output(); err != nil {
-		logger.ErrorContext(ctx, "error opening resource", "err", err)
-		return err
-	}
+	_, err := cmd.Output()
 
-	return nil
+	return err
 }

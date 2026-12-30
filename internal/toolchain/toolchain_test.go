@@ -138,7 +138,7 @@ func TestGoToolchain_GetLatestModuleVersion(t *testing.T) {
 			mockExecCmdOutput: func() []byte {
 				return []byte(``)
 			}(),
-			expectedErr: errors.New("unexpected end of JSON input"),
+			expectedErr: errors.New("parsing latest module version: unexpected end of JSON input"),
 		},
 		"error-reading-go-mod-file": {
 			module: model.NewLatestModule("example.com/mockorg/mockproj"),
@@ -228,7 +228,7 @@ func TestGoToolchain_GetModuleInfo(t *testing.T) {
 			expectedErr:    errors.New("exit status 1: unexpected error"),
 		},
 		"error-parsing-response": {
-			expectedErr: errors.New("unexpected end of JSON input"),
+			expectedErr: errors.New("parsing module info: unexpected end of JSON input"),
 		},
 	}
 
@@ -422,7 +422,7 @@ func TestGoToolchain_VulnCheck(t *testing.T) {
 		"error-parsing-govulncheck-response": {
 			path:              "/home/user/go/bin/mockproj",
 			mockExecCmdOutput: []byte(``),
-			expectedErr:       errors.New("unexpected end of JSON input"),
+			expectedErr:       errors.New("parsing govulncheck response: unexpected end of JSON input"),
 		},
 	}
 

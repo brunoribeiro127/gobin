@@ -203,8 +203,8 @@ func (m *GoBinaryManager) DiagnoseBinary(
 
 // GetAllBinaryInfos gets all binary infos in the Go binary directory or managed
 // binaries only if managed is true. It returns a list of binary infos, or an
-// error if the binary directory cannot be determined or listed. It skips
-// silently failures to get the binary info.
+// error if the binary directory cannot be determined or listed. It logs and skips
+// the binaries whose info cannot be read.
 func (m *GoBinaryManager) GetAllBinaryInfos(managed bool) ([]model.BinaryInfo, error) {
 	path := m.workspace.GetGoBinPath()
 	if managed {
@@ -227,6 +227,7 @@ func (m *GoBinaryManager) GetAllBinaryInfos(managed bool) ([]model.BinaryInfo, e
 	for _, bin := range bins {
 		info, infoErr := m.GetBinaryInfo(bin)
 		if infoErr != nil {
+			slog.Default().Warn("skipping binary", "path", bin, "err", infoErr)
 			continue
 		}
 
@@ -434,7 +435,11 @@ func (m *GoBinaryManager) buildAndInstall(
 	if err != nil {
 		return model.Binary{}, err
 	}
-	defer func() { _ = cleanup() }()
+	defer func() {
+		if cleanupErr := cleanup(); cleanupErr != nil {
+			logger.WarnContext(ctx, "error removing temp directory", "err", cleanupErr)
+		}
+	}()
 
 	if err = m.toolchain.Install(ctx, binTempDir, pkg, rebuild, onProgress); err != nil {
 		return model.Binary{}, err
@@ -451,10 +456,6 @@ func (m *GoBinaryManager) buildAndInstall(
 
 	info, err := m.GetBinaryInfo(tempBinPath)
 	if err != nil {
-		logger.ErrorContext(
-			ctx, "error while getting build info for internal binary",
-			"err", err, "temp_bin_path", tempBinPath,
-		)
 		return model.Binary{}, err
 	}
 
@@ -508,7 +509,6 @@ func (m *GoBinaryManager) installBinary(
 	logger.InfoContext(ctx, "moving binary to the internal binary directory")
 
 	if err = m.fs.Move(builtPath, binPath); err != nil {
-		logger.ErrorContext(ctx, "error while moving binary to the internal binary directory", "err", err)
 		return err
 	}
 
@@ -602,7 +602,6 @@ func (m *GoBinaryManager) PinBinary(bin model.Binary, kind model.Kind) (model.Bi
 	}
 
 	if matchPath == "" {
-		logger.Warn("binary not found")
 		return model.Binary{}, toolchain.ErrBinaryNotFound
 	}
 
@@ -631,8 +630,6 @@ func (m *GoBinaryManager) PinBinary(bin model.Binary, kind model.Kind) (model.Bi
 // PruneBinary removes a binary from the internal binary directory. It fails if the
 // binary does not exist, or if it is linked from any known Go binary directory.
 func (m *GoBinaryManager) PruneBinary(path string) error {
-	logger := slog.Default().With("path", path)
-
 	unlock, err := m.state.Lock()
 	if err != nil {
 		return err
@@ -654,11 +651,7 @@ func (m *GoBinaryManager) PruneBinary(path string) error {
 		return ErrBinaryPinned
 	}
 
-	if err = m.fs.Remove(path); err != nil {
-		logger.Error("failed to remove binary", "err", err)
-	}
-
-	return err
+	return m.fs.Remove(path)
 }
 
 // RebuildBinary builds the installed version of a binary and its dependencies
@@ -689,8 +682,6 @@ func (m *GoBinaryManager) RebuildBinary(
 // symlink for managed binaries, and returns the managed binary that is kept. It
 // returns an error if the binary cannot be found or removed.
 func (m *GoBinaryManager) UninstallBinary(bin model.Binary) (model.Binary, error) {
-	logger := slog.Default().With("bin", bin.String())
-
 	unlock, err := m.state.Lock()
 	if err != nil {
 		return model.Binary{}, err
@@ -709,14 +700,7 @@ func (m *GoBinaryManager) UninstallBinary(bin model.Binary) (model.Binary, error
 		managed = model.NewBinaryFromString(filepath.Base(realPath))
 	}
 
-	err = m.fs.Remove(path)
-	if errors.Is(err, os.ErrNotExist) {
-		logger.Warn("binary not found")
-	} else if err != nil {
-		logger.Error("failed to remove binary", "err", err)
-	}
-
-	return managed, err
+	return managed, m.fs.Remove(path)
 }
 
 // UpgradeBinary upgrades a binary leveraging the toolchain. It installs a newer
@@ -811,6 +795,7 @@ func (m *GoBinaryManager) checkManagedName(path string, tools ...model.BinaryInf
 
 		info, infoErr := m.GetBinaryInfo(binPath)
 		if infoErr != nil {
+			slog.Default().Warn("skipping binary", "path", binPath, "err", infoErr)
 			continue
 		}
 

@@ -106,14 +106,11 @@ func (t *GoToolchain) GetBuildInfo(path string) (*buildinfo.BuildInfo, error) {
 			return nil, ErrNotGoBinary
 		}
 
-		logger.Error("error reading binary build info", "err", err)
 		return nil, err
 	}
 
 	if info.Main.Path == "" {
-		err = ErrBinaryBuiltWithoutGoModules
-		logger.Warn(err.Error())
-		return nil, err
+		return nil, ErrBinaryBuiltWithoutGoModules
 	}
 
 	return info, nil
@@ -129,8 +126,7 @@ func (t *GoToolchain) GetLatestModuleVersion(
 	ctx context.Context,
 	module model.Module,
 ) (model.Module, error) {
-	logger := slog.Default().With("module", module.Path)
-	logger.InfoContext(ctx, "getting latest module version")
+	slog.Default().InfoContext(ctx, "getting latest module version", "module", module.Path)
 
 	output, err := t.listModule(ctx, module)
 	if err != nil {
@@ -143,34 +139,25 @@ func (t *GoToolchain) GetLatestModuleVersion(
 	}
 
 	if err = json.Unmarshal(output, &res); err != nil {
-		logger.ErrorContext(ctx, "error parsing module latest version response", "err", err)
-		return model.Module{}, err
+		return model.Module{}, fmt.Errorf("parsing latest module version: %w", err)
 	}
 
 	if res.GoMod == nil {
-		err = ErrGoModFileNotAvailable
-		logger.WarnContext(ctx, err.Error())
-		return model.Module{}, err
+		return model.Module{}, ErrGoModFileNotAvailable
 	}
-
-	logger = logger.With("go_mod_file", *res.GoMod, "go_mod_version", res.Version)
 
 	bytes, err := os.ReadFile(*res.GoMod)
 	if err != nil {
-		logger.ErrorContext(ctx, "error reading go mod file", "err", err)
 		return model.Module{}, err
 	}
 
 	modFile, err := modfile.Parse("go.mod", bytes, nil)
 	if err != nil {
-		logger.ErrorContext(ctx, "error parsing go mod file", "err", err)
 		return model.Module{}, err
 	}
 
 	if modFile.Module == nil {
-		err = ErrModuleInfoNotAvailable
-		logger.WarnContext(ctx, err.Error())
-		return model.Module{}, err
+		return model.Module{}, ErrModuleInfoNotAvailable
 	}
 
 	return model.NewModule(modFile.Module.Mod.Path, model.NewVersion(res.Version)), nil
@@ -183,8 +170,7 @@ func (t *GoToolchain) GetModuleInfo(
 	ctx context.Context,
 	module model.Module,
 ) (model.ModuleInfo, error) {
-	logger := slog.Default().With("module", module.String())
-	logger.InfoContext(ctx, "getting module info")
+	slog.Default().InfoContext(ctx, "getting module info", "module", module.String())
 
 	output, err := t.listModule(ctx, module, "-u", "-retracted")
 	if err != nil {
@@ -198,8 +184,7 @@ func (t *GoToolchain) GetModuleInfo(
 	}
 
 	if err = json.Unmarshal(output, &res); err != nil {
-		logger.ErrorContext(ctx, "error parsing module info response", "err", err)
-		return model.ModuleInfo{}, err
+		return model.ModuleInfo{}, fmt.Errorf("parsing module info: %w", err)
 	}
 
 	return model.ModuleInfo{
@@ -212,8 +197,6 @@ func (t *GoToolchain) GetModuleInfo(
 // listModule runs the go list command for a module, with the given flags, and
 // returns its JSON response.
 func (t *GoToolchain) listModule(ctx context.Context, module model.Module, flags ...string) ([]byte, error) {
-	logger := slog.Default().With("module", module.String())
-
 	args := append([]string{"list", "-m", "-json"}, flags...)
 
 	output, err := t.exec.Output(ctx, "go", append(args, module.String())...).Output()
@@ -222,11 +205,9 @@ func (t *GoToolchain) listModule(ctx context.Context, module model.Module, flags
 	}
 
 	if isModuleNotFound(err.Error()) {
-		logger.WarnContext(ctx, "module not found", "err", err)
+		slog.Default().WarnContext(ctx, "module not found", "module", module.String(), "err", err)
 		return nil, ErrModuleNotFound
 	}
-
-	logger.ErrorContext(ctx, "error listing module", "err", err)
 
 	return nil, err
 }
@@ -274,7 +255,6 @@ func (t *GoToolchain) Install(
 		}
 	})
 	if err != nil {
-		logger.ErrorContext(ctx, "error installing binary", "err", err)
 		if len(details) > 0 {
 			err = fmt.Errorf("%w\n%s", err, strings.Join(details, "\n"))
 		}
@@ -293,14 +273,12 @@ func (t *GoToolchain) VulnCheck(
 	ctx context.Context,
 	path string,
 ) ([]model.Vulnerability, error) {
-	logger := slog.Default().With("path", path)
-	logger.InfoContext(ctx, "running govulncheck")
+	slog.Default().InfoContext(ctx, "running govulncheck", "path", path)
 
 	cmd := t.scanExec(ctx, "-mode", "binary", "-format", "openvex", path)
 
 	output, err := cmd.Output()
 	if err != nil {
-		logger.ErrorContext(ctx, "error running govulncheck command", "err", err)
 		return nil, err
 	}
 
@@ -315,8 +293,7 @@ func (t *GoToolchain) VulnCheck(
 	}
 
 	if err = json.Unmarshal(output, &res); err != nil {
-		logger.ErrorContext(ctx, "error parsing govulncheck response", "err", err)
-		return nil, err
+		return nil, fmt.Errorf("parsing govulncheck response: %w", err)
 	}
 
 	var vulns = make([]model.Vulnerability, 0, len(res.Statements))

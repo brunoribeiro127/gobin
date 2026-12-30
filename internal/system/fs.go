@@ -3,7 +3,6 @@ package system
 import (
 	"errors"
 	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -63,24 +62,12 @@ func (fs *fileSystem) CreateDir(path string, perm os.FileMode) error {
 // It returns the path to the temporary directory, a function to clean up the
 // directory, and an error if the directory cannot be created.
 func (fs *fileSystem) CreateTempDir(dir, pattern string) (string, CleanupFunc, error) {
-	logger := slog.Default().With("dir", dir, "pattern", pattern)
-
 	tempDir, err := os.MkdirTemp(dir, pattern)
 	if err != nil {
-		logger.Error("error while creating temp dir", "err", err)
 		return "", nil, err
 	}
 
-	cleanup := func() error {
-		if rmErr := os.RemoveAll(tempDir); rmErr != nil {
-			logger.Error("error while removing temp dir", "err", rmErr)
-			return rmErr
-		}
-
-		return nil
-	}
-
-	return tempDir, cleanup, nil
+	return tempDir, func() error { return os.RemoveAll(tempDir) }, nil
 }
 
 // IsInDir checks if the real file of a path, after following all symlinks, is
@@ -108,11 +95,8 @@ func (fs *fileSystem) IsInDir(path, dir string) (bool, error) {
 // ListBinaries lists the binaries in a directory. It returns an error if the
 // directory cannot be read.
 func (fs *fileSystem) ListBinaries(path string) ([]string, error) {
-	logger := slog.Default().With("path", path)
-
 	entries, err := os.ReadDir(path)
 	if err != nil {
-		logger.Error("error while listing directory", "err", err)
 		return nil, err
 	}
 
@@ -181,12 +165,9 @@ func (fs *fileSystem) Move(source, target string) error {
 // It works across file systems. The original file is only replaced in the last
 // step, so it is still there if anything fails.
 func (fs *fileSystem) MoveWithSymlink(source, target string) error {
-	logger := slog.Default().With("source", source, "target", target)
-
 	_, statErr := os.Lstat(target)
 
 	if err := copyFile(source, target); err != nil {
-		logger.Error("error while copying file", "err", err)
 		return err
 	}
 
@@ -211,22 +192,14 @@ func (fs *fileSystem) Remove(path string) error {
 // the target never goes missing. It creates the target directory if needed. It
 // returns an error if the symlink cannot be created.
 func (fs *fileSystem) ReplaceSymlink(source, target string) error {
-	logger := slog.Default().With("source", source, "target", target)
-
 	dir := filepath.Dir(target)
 	if err := os.MkdirAll(dir, goBinDirPerm); err != nil {
-		logger.Error("error while creating symlink directory", "err", err)
 		return err
 	}
 
-	err := replaceFile(target, func(tempPath string) error {
+	return replaceFile(target, func(tempPath string) error {
 		return os.Symlink(source, tempPath)
 	})
-	if err != nil {
-		logger.Error("error while replacing symlink", "err", err)
-	}
-
-	return err
 }
 
 // ResolvePath returns the real path of a file, following all symlinks. It
