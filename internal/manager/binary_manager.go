@@ -545,7 +545,7 @@ func (m *GoBinaryManager) MigrateBinary(path string, dryRun bool) (model.Binary,
 		return model.Binary{}, ErrBinaryAlreadyManaged
 	}
 
-	bin := model.NewBinary(info.Binary.Name, info.Module.Version, filepath.Ext(path))
+	bin := model.NewBinary(info.Binary.Name, info.Module.Version, info.Binary.Extension)
 	internalBinPath := filepath.Join(m.workspace.GetInternalBinPath(), bin.String())
 
 	if err = m.checkManagedName(internalBinPath, info); err != nil {

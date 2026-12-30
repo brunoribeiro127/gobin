@@ -740,6 +740,7 @@ func TestGoBinaryManager_MigrateBinary(t *testing.T) {
 
 	cases := map[string]struct {
 		prepare         func(f *fixture)
+		link            string
 		dryRun          bool
 		expectedErr     require.ErrorAssertionFunc
 		expectedLinks   map[string]string
@@ -747,12 +748,21 @@ func TestGoBinaryManager_MigrateBinary(t *testing.T) {
 	}{
 		"success": {
 			prepare:         func(f *fixture) { f.addUnmanaged("proj", projPackage, "v1.0.0") },
+			link:            "proj",
 			expectedErr:     require.NoError,
 			expectedLinks:   map[string]string{"proj": "proj@v1.0.0"},
 			expectedManaged: []string{"proj@v1.0.0"},
 		},
+		"success-name-with-dots": {
+			prepare:         func(f *fixture) { f.addUnmanaged("proj1.2.3", projPackage, "v1.0.0") },
+			link:            "proj1.2.3",
+			expectedErr:     require.NoError,
+			expectedLinks:   map[string]string{"proj1.2.3": "proj1.2.3@v1.0.0"},
+			expectedManaged: []string{"proj1.2.3@v1.0.0"},
+		},
 		"success-dry-run": {
 			prepare:       func(f *fixture) { f.addUnmanaged("proj", projPackage, "v1.0.0") },
+			link:          "proj",
 			dryRun:        true,
 			expectedErr:   require.NoError,
 			expectedLinks: map[string]string{"proj": ""},
@@ -762,6 +772,7 @@ func TestGoBinaryManager_MigrateBinary(t *testing.T) {
 				f.install(clashPackage+"@v1.0.0", "", model.KindMajor)
 				f.addUnmanaged("proj", projPackage, "v1.0.0")
 			},
+			link:            "proj",
 			dryRun:          true,
 			expectedErr:     isNameTaken("proj", clashPackage),
 			expectedLinks:   map[string]string{"proj": "", "proj-v1": "proj@v1.0.0"},
@@ -769,12 +780,14 @@ func TestGoBinaryManager_MigrateBinary(t *testing.T) {
 		},
 		"error-already-managed": {
 			prepare:         func(f *fixture) { f.install(projPackage+"@v1.0.0", "", model.KindLatest) },
+			link:            "proj",
 			expectedErr:     isError(manager.ErrBinaryAlreadyManaged),
 			expectedLinks:   map[string]string{"proj": "proj@v1.0.0"},
 			expectedManaged: []string{"proj@v1.0.0"},
 		},
 		"error-not-found": {
 			prepare:       func(*fixture) {},
+			link:          "proj",
 			expectedErr:   isError(toolchain.ErrBinaryNotFound),
 			expectedLinks: map[string]string{},
 		},
@@ -783,6 +796,7 @@ func TestGoBinaryManager_MigrateBinary(t *testing.T) {
 				f.install(clashPackage+"@v1.0.0", "", model.KindMajor)
 				f.addUnmanaged("proj", projPackage, "v1.0.0")
 			},
+			link:            "proj",
 			expectedErr:     isNameTaken("proj", clashPackage),
 			expectedLinks:   map[string]string{"proj": "", "proj-v1": "proj@v1.0.0"},
 			expectedManaged: []string{"proj@v1.0.0"},
@@ -792,6 +806,7 @@ func TestGoBinaryManager_MigrateBinary(t *testing.T) {
 				f.addUnmanaged("proj", projPackage, "v1.0.0")
 				f.breakState()
 			},
+			link:          "proj",
 			expectedErr:   isStateError,
 			expectedLinks: map[string]string{"proj": ""},
 		},
@@ -804,10 +819,10 @@ func TestGoBinaryManager_MigrateBinary(t *testing.T) {
 			f := newFixture(t)
 			tc.prepare(f)
 
-			bin, err := f.manager.MigrateBinary(f.linkPath("proj"), tc.dryRun)
+			bin, err := f.manager.MigrateBinary(f.linkPath(tc.link), tc.dryRun)
 			tc.expectedErr(t, err)
 			if err == nil {
-				assert.Equal(t, binary("proj@v1.0.0"), bin)
+				assert.Equal(t, binary(tc.link+"@v1.0.0"), bin)
 			}
 
 			f.assertLinks(tc.expectedLinks)
