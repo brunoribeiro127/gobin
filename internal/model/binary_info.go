@@ -1,6 +1,7 @@
 package model
 
 import (
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/mod/module"
@@ -24,6 +25,28 @@ type BinaryInfo struct {
 
 	IsManaged bool
 	IsPinned  bool
+}
+
+// GetPin returns the name that the binary was installed with, and the kind and
+// version it is pinned to. A binary such as "tool-v2" is pinned only if its name
+// without the version is "tool", because it can also be the name of the tool.
+func (b BinaryInfo) GetPin() (string, Kind, Version) {
+	name := NewPackage(b.PackagePath).GetBinaryName()
+	if b.IsManaged {
+		name = NewBinaryFromString(filepath.Base(b.InstallPath)).Name
+	}
+
+	suffix := pinSuffixRegexp.FindString(b.Binary.Name)
+	if suffix == "" || b.Binary.Name != name+suffix {
+		return b.Binary.Name, KindLatest, NewLatestVersion()
+	}
+
+	kind := KindMajor
+	if strings.Contains(suffix, ".") {
+		kind = KindMinor
+	}
+
+	return name, kind, NewVersion(suffix[1:])
 }
 
 // IsLocalBuild checks if the binary was built from local source code. There is
@@ -55,20 +78,11 @@ type BinaryUpgradeInfo struct {
 	IsUpgradeAvailable bool
 }
 
-// GetUpgradePackage returns the package for a binary upgrade. If the latest
-// version is a major version v2 or higher, it adjusts the package path to
-// include the major version, following the Go module versioning rules.
+// GetUpgradePackage returns the package for a binary upgrade, which has the same
+// path inside the latest module.
 func (b BinaryUpgradeInfo) GetUpgradePackage() Package {
-	baseModule := b.LatestModule.GetBaseModule()
-	packageSuffix := strings.TrimPrefix(b.PackagePath, b.Module.Path)
-
-	pkg := baseModule + packageSuffix
-	if major := b.LatestModule.Version.Major(); major != "v0" && major != "v1" {
-		pkg = baseModule + "/" + major + packageSuffix
-	}
-
-	return Package{
-		Path:    pkg,
-		Version: b.LatestModule.Version,
-	}
+	return NewPackageWithVersion(
+		b.LatestModule.Path+strings.TrimPrefix(b.PackagePath, b.Module.Path),
+		b.LatestModule.Version,
+	)
 }

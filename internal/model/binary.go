@@ -10,6 +10,9 @@ import (
 // binaryNameRegexp matches the names that can be given to a binary.
 var binaryNameRegexp = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._+-]*$`)
 
+// pinSuffixRegexp matches the end of the names of pinned binaries.
+var pinSuffixRegexp = regexp.MustCompile(`-v[0-9]+(\.[0-9]+)?$`)
+
 // ValidateBinaryName checks if a name can be given to a binary. Names that end
 // in a version, such as "tool-v1", are reserved for pinned binaries.
 func ValidateBinaryName(name string) error {
@@ -17,7 +20,7 @@ func ValidateBinaryName(name string) error {
 		return fmt.Errorf("invalid name %q: use only letters, numbers, and the characters . _ + -", name)
 	}
 
-	if NewBinaryFromString(name).GetPinKind() != KindLatest {
+	if pinSuffixRegexp.MatchString(name) {
 		return fmt.Errorf("invalid name %q: names ending in a version are reserved for pinned binaries", name)
 	}
 
@@ -65,35 +68,6 @@ func NewBinaryFromString(bin string) Binary {
 		Version:   NewVersion(version),
 		Extension: extension,
 	}
-}
-
-// GetPinKind returns the pin kind of the binary. If the binary name contains
-// a version suffix, it returns the kind. Otherwise, it returns latest.
-func (b Binary) GetPinKind() Kind {
-	parts := strings.Split(b.Name, "-")
-	if version := NewVersion(parts[len(parts)-1]); version.IsValid() {
-		if strings.Contains(version.String(), ".") {
-			return KindMinor
-		}
-
-		return KindMajor
-	}
-
-	return KindLatest
-}
-
-// GetPinnedVersion returns the pinned version of the binary. If the binary
-// name contains a version suffix, it returns the version. Otherwise, it
-// returns "latest".
-func (b Binary) GetPinnedVersion() Version {
-	parts := strings.Split(b.Name, "-")
-	if len(parts) > 1 {
-		if version := NewVersion(parts[len(parts)-1]); version.IsValid() {
-			return version
-		}
-	}
-
-	return NewLatestVersion()
 }
 
 // GetTargetBinName returns the target binary name for a binary based on the

@@ -92,92 +92,6 @@ func TestNewBinaryFromString(t *testing.T) {
 	}
 }
 
-func TestBinary_GetPinKind(t *testing.T) {
-	t.Parallel()
-
-	cases := map[string]struct {
-		bin      model.Binary
-		expected model.Kind
-	}{
-		"latest": {
-			bin:      model.NewBinaryFromString("mockproj"),
-			expected: model.KindLatest,
-		},
-		"latest-multiple-parts": {
-			bin:      model.NewBinaryFromString("mockproj-test"),
-			expected: model.KindLatest,
-		},
-		"major-pinned-version": {
-			bin:      model.NewBinaryFromString("mockproj-v1"),
-			expected: model.KindMajor,
-		},
-		"major-pinned-version-multiple-parts": {
-			bin:      model.NewBinaryFromString("mockproj-test-v1"),
-			expected: model.KindMajor,
-		},
-		"minor-pinned-version": {
-			bin:      model.NewBinaryFromString("mockproj-v1.2"),
-			expected: model.KindMinor,
-		},
-		"minor-pinned-version-multiple-parts": {
-			bin:      model.NewBinaryFromString("mockproj-test-v1.2"),
-			expected: model.KindMinor,
-		},
-	}
-
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			result := tc.bin.GetPinKind()
-			assert.Equal(t, tc.expected, result)
-		})
-	}
-}
-
-func TestBinary_GetPinnedVersion(t *testing.T) {
-	t.Parallel()
-
-	cases := map[string]struct {
-		bin      model.Binary
-		expected model.Version
-	}{
-		"latest": {
-			bin:      model.NewBinaryFromString("mockproj"),
-			expected: model.NewLatestVersion(),
-		},
-		"latest-multiple-parts": {
-			bin:      model.NewBinaryFromString("mockproj-test"),
-			expected: model.NewLatestVersion(),
-		},
-		"with-major-pinned-version": {
-			bin:      model.NewBinaryFromString("mockproj-v1"),
-			expected: model.NewVersion("v1"),
-		},
-		"with-major-pinned-version-multiple-parts": {
-			bin:      model.NewBinaryFromString("mockproj-test-v1"),
-			expected: model.NewVersion("v1"),
-		},
-		"with-minor-pinned-version": {
-			bin:      model.NewBinaryFromString("mockproj-v1.2"),
-			expected: model.NewVersion("v1.2"),
-		},
-		"with-minor-pinned-version-multiple-parts": {
-			bin:      model.NewBinaryFromString("mockproj-test-v1.2"),
-			expected: model.NewVersion("v1.2"),
-		},
-	}
-
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			result := tc.bin.GetPinnedVersion()
-			assert.Equal(t, tc.expected, result)
-		})
-	}
-}
-
 func TestBinary_GetTargetBinName(t *testing.T) {
 	t.Parallel()
 
@@ -344,12 +258,12 @@ func TestBinary_String(t *testing.T) {
 func TestValidateBinaryName(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range []string{"tool", "my-tool", "my_tool", "tool2", "tool.sh", "v2tool", "g++"} {
+	for _, name := range []string{"tool", "my-tool", "my_tool", "tool2", "tool.sh", "v2tool", "g++", "v1"} {
 		require.NoError(t, model.ValidateBinaryName(name), name)
 	}
 
 	for _, name := range []string{
-		"", " ", "a b", "a/b", `a\b`, ".", "..", ".tool", "-tool", "tool@v1", "tool.exe", "tool-v1", "tool-v1.2", "v1",
+		"", " ", "a b", "a/b", `a\b`, ".", "..", ".tool", "-tool", "tool@v1", "tool.exe", "tool-v1", "tool-v1.2",
 	} {
 		assert.Error(t, model.ValidateBinaryName(name), name)
 	}

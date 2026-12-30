@@ -310,7 +310,7 @@ func (m *GoBinaryManager) GetBinaryUpgradeInfo(
 		BinaryInfo: info,
 	}
 
-	version := info.Binary.GetPinnedVersion()
+	_, _, version := info.GetPin()
 	mod, err := m.toolchain.GetLatestModuleVersion(ctx, model.NewModule(binUpInfo.Module.Path, version))
 	if err != nil {
 		return model.BinaryUpgradeInfo{}, err
@@ -362,14 +362,10 @@ func (m *GoBinaryManager) buildAndInstall(
 	logger := slog.Default().With("pkg", pkg.String())
 
 	tempDir := m.workspace.GetInternalTempPath()
-	builtName := pkg.GetBinaryName()
-	if name == "" {
-		name = builtName
-	}
 
 	logger.InfoContext(ctx, "creating internal binary temp directory")
 
-	binTempDir, cleanup, err := m.fs.CreateTempDir(tempDir, builtName+"-*")
+	binTempDir, cleanup, err := m.fs.CreateTempDir(tempDir, pkg.GetBinaryName()+"-*")
 	if err != nil {
 		return err
 	}
@@ -379,11 +375,14 @@ func (m *GoBinaryManager) buildAndInstall(
 		return err
 	}
 
-	var extension string
-	if m.runtime.OS() == system.OSWindows {
-		extension = ".exe"
+	builtPaths, err := m.fs.ListBinaries(binTempDir)
+	if err != nil {
+		return err
+	} else if len(builtPaths) != 1 {
+		return ErrNotSinglePackage
 	}
-	tempBinPath := filepath.Join(binTempDir, builtName+extension)
+
+	tempBinPath := builtPaths[0]
 
 	info, err := m.GetBinaryInfo(tempBinPath)
 	if err != nil {
@@ -394,7 +393,10 @@ func (m *GoBinaryManager) buildAndInstall(
 		return err
 	}
 
-	bin := model.NewBinary(name, info.Module.Version, extension)
+	bin := model.NewBinary(info.Binary.Name, info.Module.Version, info.Binary.Extension)
+	if name != "" {
+		bin.Name = name
+	}
 
 	return m.installBinary(ctx, tempBinPath, bin, kind, append(replaced, info)...)
 }
@@ -620,7 +622,7 @@ func (m *GoBinaryManager) RebuildBinary(ctx context.Context, binFullPath string)
 		return ErrLocalBuild
 	}
 
-	name, kind := getInstalledNameAndKind(info)
+	name, kind, _ := info.GetPin()
 	pkg := model.NewPackageWithVersion(info.PackagePath, info.Module.Version)
 
 	return m.buildAndInstall(ctx, pkg, name, kind, true)
@@ -670,7 +672,7 @@ func (m *GoBinaryManager) UpgradeBinary(
 		return nil
 	}
 
-	name, kind := getInstalledNameAndKind(info)
+	name, kind, _ := info.GetPin()
 
 	// The new version has another package path if the module moved.
 	return m.buildAndInstall(ctx, binUpInfo.GetUpgradePackage(), name, kind, false, info)
@@ -774,26 +776,6 @@ func (m *GoBinaryManager) checkLinkName(path, name string, tools ...model.Binary
 	}
 
 	return &NameTakenError{Name: filepath.Base(path), Package: info.PackagePath}
-}
-
-// getInstalledNameAndKind returns the name and the pin kind that a binary was
-// installed with.
-func getInstalledNameAndKind(info model.BinaryInfo) (string, model.Kind) {
-	name := model.NewPackage(info.PackagePath).GetBinaryName()
-	if info.IsManaged {
-		name = model.NewBinaryFromString(filepath.Base(info.InstallPath)).Name
-	}
-
-	kind := info.Binary.GetPinKind()
-
-	switch {
-	case info.Binary.Name == name:
-		return name, model.KindLatest
-	case kind == model.KindLatest:
-		return info.Binary.Name, kind
-	default:
-		return name, kind
-	}
 }
 
 // getBinaryPlatform returns the platform of a binary based on the build info.

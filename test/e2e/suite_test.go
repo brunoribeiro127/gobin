@@ -95,6 +95,20 @@ retract v1.1.1
 	publish(t, proxyDir, "example.com/after", "v1.1.0", "cmd/moved")
 	publish(t, proxyDir, "example.com/after", "v1.2.0", "cmd/moved")
 
+	for _, version := range []string{"v2.0.0+incompatible", "v2.1.0+incompatible"} {
+		publish(t, proxyDir, "example.com/legacy", version, "cmd/legacy")
+	}
+	publish(t, proxyDir, "example.com/legacy/v3", "v3.0.0", "cmd/legacy")
+	publish(t, proxyDir, "gopkg.in/dotted.v2", "v2.0.0", "cmd/dotted")
+	publish(t, proxyDir, "gopkg.in/dotted.v2", "v2.1.0", "cmd/dotted")
+	publish(t, proxyDir, "gopkg.in/dotted.v3", "v3.0.0", "cmd/dotted")
+	publish(t, proxyDir, "example.com/upper", "v1.0.0-RC.1", ".")
+	publish(t, proxyDir, "example.com/upper", "v1.0.0-RC.2", ".")
+	for _, version := range []string{"v1.0.0", "v1.1.0"} {
+		publish(t, proxyDir, "example.com/tool-v2", version, ".")
+		publish(t, proxyDir, "example.com/named", version, "cmd/v1")
+	}
+
 	// A real proxy is an HTTP server too, so missing modules give the same errors.
 	proxy := httptest.NewServer(http.FileServer(http.Dir(proxyDir)))
 	t.Cleanup(proxy.Close)
@@ -307,7 +321,10 @@ func publishWithGoMod(t *testing.T, proxyDir, modulePath, version, goMod string,
 	source := fmt.Sprintf("package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(%q) }\n", version)
 
 	moduleDir := t.TempDir()
-	writeFile(t, filepath.Join(moduleDir, "go.mod"), goMod)
+	// Versions v2 or higher without a go.mod file are incompatible.
+	if !strings.HasSuffix(version, "+incompatible") {
+		writeFile(t, filepath.Join(moduleDir, "go.mod"), goMod)
+	}
 	for _, dir := range commandDirs {
 		writeFile(t, filepath.Join(moduleDir, dir, "main.go"), source)
 	}
@@ -317,10 +334,12 @@ func publishWithGoMod(t *testing.T, proxyDir, modulePath, version, goMod string,
 	require.NoError(t, err)
 
 	versionsDir := filepath.Join(proxyDir, filepath.FromSlash(modulePath), "@v")
+	fileName, err := module.EscapeVersion(version)
+	require.NoError(t, err)
 	info := fmt.Sprintf("{\"Version\":%q,\"Time\":\"2025-01-01T00:00:00Z\"}", version)
-	writeFile(t, filepath.Join(versionsDir, version+".info"), info)
-	writeFile(t, filepath.Join(versionsDir, version+".mod"), goMod)
-	writeFile(t, filepath.Join(versionsDir, version+".zip"), archive.String())
+	writeFile(t, filepath.Join(versionsDir, fileName+".info"), info)
+	writeFile(t, filepath.Join(versionsDir, fileName+".mod"), goMod)
+	writeFile(t, filepath.Join(versionsDir, fileName+".zip"), archive.String())
 
 	listPath := filepath.Join(versionsDir, "list")
 	list, err := os.ReadFile(listPath)

@@ -1,10 +1,20 @@
 package model
 
 import (
+	"path"
+	"regexp"
 	"slices"
 	"strings"
 
 	"golang.org/x/mod/semver"
+)
+
+var (
+	// majorVersionRegexp matches the last part of a package path that Go does not
+	// use as the binary name.
+	majorVersionRegexp = regexp.MustCompile(`^v([2-9]|[1-9][0-9]+)$`)
+	// gopkgInVersionRegexp matches the major version in a gopkg.in path.
+	gopkgInVersionRegexp = regexp.MustCompile(`\.v[0-9]+(/|$)`)
 )
 
 // Package represents a package.
@@ -16,37 +26,36 @@ type Package struct {
 // NewPackage creates a new package from a package version string. If the
 // package does not contain a version, it defaults to "latest".
 func NewPackage(pkg string) Package {
-	path, version := pkg, latestVersion
+	pkgPath, version := pkg, latestVersion
 
 	if p, v, ok := splitNameVersion(pkg); ok {
-		path, version = p, v
+		pkgPath, version = p, v
 	}
 
 	return Package{
-		Path:    path,
+		Path:    pkgPath,
 		Version: NewVersion(version),
 	}
 }
 
 // NewPackageWithVersion creates a new package with the given path and version.
-func NewPackageWithVersion(path string, version Version) Package {
+func NewPackageWithVersion(pkgPath string, version Version) Package {
 	return Package{
-		Path:    path,
+		Path:    pkgPath,
 		Version: version,
 	}
 }
 
-// GetBinaryName returns the binary name of the package. It returns the last
-// part of the package path, unless the last part is a major version. In that
-// case, it returns the previous part of the path.
+// GetBinaryName returns the name that Go gives to the binary of the package. It
+// is the last part of the package path, or the previous one if the last part is
+// a major version v2 or higher.
 func (p Package) GetBinaryName() string {
-	parts := strings.Split(p.Path, "/")
-	binName := parts[len(parts)-1]
-	if semver.Major(binName) != "" {
-		binName = parts[len(parts)-2]
+	dir, name := path.Split(p.Path)
+	if dir != "" && majorVersionRegexp.MatchString(name) {
+		name = path.Base(dir)
 	}
 
-	return binName
+	return name
 }
 
 // GetLinkName returns the name of the link that installing the package creates
@@ -80,12 +89,17 @@ func (p Package) String() string {
 	return p.Path + "@" + p.Version.String()
 }
 
-// trimMajorVersions removes the major version elements from a package path.
-func trimMajorVersions(path string) string {
-	parts := strings.Split(path, "/")
+// trimMajorVersions removes the major versions from a package path.
+func trimMajorVersions(pkgPath string) string {
+	parts := strings.Split(pkgPath, "/")
 	parts = slices.DeleteFunc(parts, func(part string) bool {
 		return semver.Major(part) == part && part != ""
 	})
 
-	return strings.Join(parts, "/")
+	pkgPath = strings.Join(parts, "/")
+	if strings.HasPrefix(pkgPath, gopkgInPrefix) {
+		pkgPath = gopkgInVersionRegexp.ReplaceAllString(pkgPath, "$1")
+	}
+
+	return pkgPath
 }

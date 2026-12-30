@@ -8,33 +8,6 @@ import (
 	"github.com/brunoribeiro127/gobin/internal/model"
 )
 
-func TestModule_GetBaseModule(t *testing.T) {
-	t.Parallel()
-
-	cases := map[string]struct {
-		module   model.Module
-		expected string
-	}{
-		"no-version-suffix": {
-			module:   model.NewLatestModule("example.com/mockorg/mockproj"),
-			expected: "example.com/mockorg/mockproj",
-		},
-		"with-version-suffix": {
-			module:   model.NewLatestModule("example.com/mockorg/mockproj/v2"),
-			expected: "example.com/mockorg/mockproj",
-		},
-	}
-
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			result := tc.module.GetBaseModule()
-			assert.Equal(t, tc.expected, result)
-		})
-	}
-}
-
 func TestModule_IsValid(t *testing.T) {
 	t.Parallel()
 
@@ -84,6 +57,14 @@ func TestModule_NextMajorModule(t *testing.T) {
 		"with-version-suffix": {
 			module:   model.NewLatestModule("example.com/mockorg/mockproj/v2"),
 			expected: model.NewLatestModule("example.com/mockorg/mockproj/v3"),
+		},
+		"incompatible-version": {
+			module:   model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v2.1.0+incompatible")),
+			expected: model.NewLatestModule("example.com/mockorg/mockproj/v3"),
+		},
+		"gopkg-in": {
+			module:   model.NewLatestModule("gopkg.in/mockproj.v2"),
+			expected: model.NewLatestModule("gopkg.in/mockproj.v3"),
 		},
 	}
 

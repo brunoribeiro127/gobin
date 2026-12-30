@@ -36,6 +36,48 @@ func TestBinaryInfo_IsSameTool(t *testing.T) {
 	}
 }
 
+func TestBinaryInfo_GetPin(t *testing.T) {
+	t.Parallel()
+
+	const pkg = "example.com/tool"
+
+	cases := map[string]struct {
+		bin             string
+		packagePath     string
+		managedName     string
+		expectedName    string
+		expectedKind    model.Kind
+		expectedVersion model.Version
+	}{
+		"latest":        {"tool", pkg, "tool@v1.0.0", "tool", model.KindLatest, "latest"},
+		"major":         {"tool-v1", pkg, "tool@v1.0.0", "tool", model.KindMajor, "v1"},
+		"minor":         {"tool-v1.2", pkg, "tool@v1.2.0", "tool", model.KindMinor, "v1.2"},
+		"custom-name":   {"other-v1", pkg, "other@v1.0.0", "other", model.KindMajor, "v1"},
+		"other-link":    {"other-v1", pkg, "tool@v1.0.0", "other-v1", model.KindLatest, "latest"},
+		"version-name":  {"tool-v2", pkg + "-v2", "tool-v2@v1.0.0", "tool-v2", model.KindLatest, "latest"},
+		"version-major": {"tool-v2-v1", pkg + "-v2", "tool-v2@v1.0.0", "tool-v2", model.KindMajor, "v1"},
+		"unmanaged":     {"tool-v1", pkg, "", "tool", model.KindMajor, "v1"},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			info := model.BinaryInfo{
+				Binary:      model.NewBinaryFromString(tc.bin),
+				InstallPath: tc.managedName,
+				PackagePath: tc.packagePath,
+				IsManaged:   tc.managedName != "",
+			}
+
+			pinName, kind, version := info.GetPin()
+			assert.Equal(t, tc.expectedName, pinName)
+			assert.Equal(t, tc.expectedKind, kind)
+			assert.Equal(t, tc.expectedVersion, version)
+		})
+	}
+}
+
 func TestBinaryUpgradeInfo_GetUpgradePackage(t *testing.T) {
 	t.Parallel()
 
@@ -51,7 +93,7 @@ func TestBinaryUpgradeInfo_GetUpgradePackage(t *testing.T) {
 						Path: "example.com/mockorg/mockproj",
 					},
 				},
-				LatestModule: model.NewModule("example.com/mockorg/mockproj/v1", model.NewVersion("v1.0.0")),
+				LatestModule: model.NewModule("example.com/mockorg/mockproj", model.NewVersion("v1.0.0")),
 			},
 			expected: model.NewPackage("example.com/mockorg/mockproj@v1.0.0"),
 		},

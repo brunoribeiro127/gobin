@@ -60,6 +60,9 @@ func TestPackage_GetBinaryName(t *testing.T) {
 			pkg:      "example.com/mockorg/mockproj/v2@v2.3.1",
 			expected: "mockproj",
 		},
+		"v1-is-not-a-path-version": {pkg: "example.com/mockorg/mockproj/v1", expected: "v1"},
+		"gopkg-in":                 {pkg: "gopkg.in/mockproj.v2", expected: "mockproj.v2"},
+		"single-part":              {pkg: "v2", expected: "v2"},
 	}
 
 	for name, tc := range cases {
@@ -171,23 +174,29 @@ func TestPackage_GetLinkName(t *testing.T) {
 func TestPackage_IsSameTool(t *testing.T) {
 	t.Parallel()
 
-	pkg := model.NewPackage("example.com/tool/cmd/tool")
-
 	cases := map[string]struct {
+		pkg      string
 		other    string
 		expected bool
 	}{
-		"same-package":    {other: "example.com/tool/cmd/tool", expected: true},
-		"other-major":     {other: "example.com/tool/v2/cmd/tool@v2.1.0", expected: true},
-		"other-module":    {other: "example.com/other/cmd/tool"},
-		"other-directory": {other: "example.com/tool/cmd/other"},
+		"same-package": {pkg: "example.com/tool/cmd/tool", other: "example.com/tool/cmd/tool", expected: true},
+		"other-major": {
+			pkg:      "example.com/tool/cmd/tool",
+			other:    "example.com/tool/v2/cmd/tool@v2.1.0",
+			expected: true,
+		},
+		"other-module":    {pkg: "example.com/tool/cmd/tool", other: "example.com/other/cmd/tool"},
+		"other-directory": {pkg: "example.com/tool/cmd/tool", other: "example.com/tool/cmd/other"},
+		"other-major-gopkg-in": {
+			pkg: "gopkg.in/tool.v2/cmd/tool", other: "gopkg.in/tool.v3/cmd/tool", expected: true,
+		},
 	}
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tc.expected, pkg.IsSameTool(model.NewPackage(tc.other)))
+			assert.Equal(t, tc.expected, model.NewPackage(tc.pkg).IsSameTool(model.NewPackage(tc.other)))
 		})
 	}
 }

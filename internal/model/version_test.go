@@ -33,7 +33,7 @@ func TestNewVersion(t *testing.T) {
 		},
 		"with-case": {
 			version:  "v1.2.3-ALPHA",
-			expected: model.Version("v1.2.3-alpha"),
+			expected: model.Version("v1.2.3-ALPHA"),
 		},
 	}
 

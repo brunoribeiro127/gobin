@@ -65,6 +65,11 @@ func TestGobin(t *testing.T) {
 		"doctor reports binaries not in path":               testDoctorNotInPath,
 		"doctor reports duplicates in path":                 testDoctorDuplicates,
 		"doctor reports self-retracted modules":             testDoctorWithdrawnModule,
+		"install keeps the case of versions":                testInstallVersionCase,
+		"install uses the file name of go":                  testInstallVersionName,
+		"upgrade incompatible versions":                     testUpgradeIncompatible,
+		"upgrade gopkg.in modules":                          testUpgradeGopkgIn,
+		"upgrade a name that ends in a version":             testUpgradeVersionName,
 		"go settings from go env -w are used":               testGoEnvFile,
 		"go path with several entries uses the first":       testGoPathList,
 		"project in the working directory is ignored":       testProjectDirectory,
@@ -601,6 +606,7 @@ func testInvalidArgs(t *testing.T, e *environment) {
 	for _, args := range [][]string{
 		{"install"},
 		{"install", toolPackage + "@invalid"},
+		{"install", "v1"},
 		{"install", toolPackage, "--rebuild"},
 		{"pin"},
 		{"upgrade"},
@@ -614,8 +620,59 @@ func testInvalidArgs(t *testing.T, e *environment) {
 		{"uninstall"},
 		{"list", "--unknown"},
 	} {
-		assert.NotZero(t, e.run(t, args...).exitCode, args)
+		res := e.run(t, args...)
+		assert.NotZero(t, res.exitCode, args)
+		assert.NotContains(t, res.stderr, "panic", args)
 	}
+}
+
+func testInstallVersionCase(t *testing.T, e *environment) {
+	e.mustRun(t, "install", "example.com/upper@v1.0.0-RC.1")
+	assert.Equal(t, map[string]string{"upper": "upper@v1.0.0-RC.1"}, e.links(t))
+	assert.Contains(t, e.mustRun(t, "doctor").stdout, "1 binaries checked, 0 with issues")
+
+	e.mustRun(t, "upgrade", "upper")
+	e.mustRun(t, "prune", "upper@v1.0.0-RC.1")
+	assert.Equal(t, []string{"upper@v1.0.0-RC.2"}, e.managed(t))
+}
+
+func testInstallVersionName(t *testing.T, e *environment) {
+	e.mustRun(t, "install", "example.com/named/cmd/v1@v1.0.0")
+	assert.Equal(t, map[string]string{"v1": "v1@v1.0.0"}, e.links(t))
+
+	e.mustRun(t, "upgrade", "v1")
+	assert.Equal(t, map[string]string{"v1": "v1@v1.1.0"}, e.links(t))
+}
+
+func testUpgradeIncompatible(t *testing.T, e *environment) {
+	e.mustRun(t, "install", "example.com/legacy/cmd/legacy@v2.0.0+incompatible")
+
+	e.mustRun(t, "upgrade", "legacy")
+	assert.Equal(t, map[string]string{"legacy": "legacy@v2.1.0+incompatible"}, e.links(t))
+
+	e.mustRun(t, "upgrade", "legacy", "--major")
+	assert.Equal(t, map[string]string{"legacy": "legacy@v3.0.0"}, e.links(t))
+}
+
+func testUpgradeGopkgIn(t *testing.T, e *environment) {
+	e.mustRun(t, "install", "gopkg.in/dotted.v2/cmd/dotted@v2.0.0")
+
+	e.mustRun(t, "upgrade", "dotted")
+	assert.Equal(t, map[string]string{"dotted": "dotted@v2.1.0"}, e.links(t))
+
+	e.mustRun(t, "upgrade", "dotted", "--major")
+	assert.Equal(t, map[string]string{"dotted": "dotted@v3.0.0"}, e.links(t))
+
+	e.mustRun(t, "install", "gopkg.in/dotted.v2/cmd/dotted")
+	assert.Equal(t, map[string]string{"dotted": "dotted@v2.1.0"}, e.links(t))
+}
+
+func testUpgradeVersionName(t *testing.T, e *environment) {
+	e.mustRun(t, "install", "example.com/tool-v2@v1.0.0")
+	e.mustRun(t, "install", "example.com/tool-v2@v1.0.0", "--kind", "major")
+
+	e.mustRun(t, "upgrade", "--all")
+	assert.Equal(t, map[string]string{"tool-v2": "tool-v2@v1.1.0", "tool-v2-v1": "tool-v2@v1.1.0"}, e.links(t))
 }
 
 func testDoctorWithdrawnModule(t *testing.T, e *environment) {

@@ -397,8 +397,9 @@ func TestGoBinaryManager_GetBinaryUpgradeInfo(t *testing.T) {
 
 			path, version, _ := strings.Cut(tc.module, "@")
 			info := model.BinaryInfo{
-				Binary: model.NewBinaryFromString(tc.bin),
-				Module: model.NewModule(path, model.NewVersion(version)),
+				Binary:      model.NewBinaryFromString(tc.bin),
+				PackagePath: path,
+				Module:      model.NewModule(path, model.NewVersion(version)),
 			}
 
 			actual, err := f.manager.GetBinaryUpgradeInfo(t.Context(), info, tc.major)

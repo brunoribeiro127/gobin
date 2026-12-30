@@ -27,7 +27,7 @@ type Version string
 
 // NewVersion creates a new version from a version string.
 func NewVersion(version string) Version {
-	return Version(strings.ToLower(strings.TrimSpace(version)))
+	return Version(strings.TrimSpace(version))
 }
 
 // NewLatestVersion creates a new version "latest".
@@ -94,7 +94,7 @@ func (v Version) MajorMinor() string {
 // NextMajorVersion returns the next major version.
 func (v Version) NextMajorVersion() Version {
 	major := semver.Major(string(v))
-	if major == "v0" || major == "v1" {
+	if major == "" || major == "v0" || major == "v1" {
 		return Version("v2")
 	}
 
