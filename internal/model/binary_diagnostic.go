@@ -21,6 +21,9 @@ type BinaryDiagnostic struct {
 	Retracted       string
 	Deprecated      string
 	Vulnerabilities []Vulnerability
+	// HasUpgrade is true if there is a newer version. It is only checked for
+	// binaries with issues that an upgrade may solve.
+	HasUpgrade bool
 	// BrokenLink is the target of the link, if it does not exist.
 	BrokenLink string
 	// FailedChecks holds the errors of the checks that could not be done.

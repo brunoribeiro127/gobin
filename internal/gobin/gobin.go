@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/version"
 	"io"
 	"log/slog"
 	"os"
@@ -901,10 +902,13 @@ func newDiagnosticReport(diag model.BinaryDiagnostic) model.DiagnosticReport {
 		issues = append(issues, model.Issue{Type: issueType, Details: details, Command: command})
 	}
 
-	rebuild, upgrade := "rebuild", "upgrade"
-	if diag.IsOrphaned {
+	var rebuild, upgrade string
+	if !diag.IsOrphaned {
 		// Binaries built from local source code cannot be downloaded again.
-		rebuild, upgrade = "", ""
+		rebuild = "rebuild"
+	}
+	if diag.HasUpgrade {
+		upgrade = "upgrade"
 	}
 
 	add(diag.BrokenLink != "", "broken-link", diag.BrokenLink+" does not exist", "uninstall")
@@ -933,7 +937,14 @@ func newDiagnosticReport(diag model.BinaryDiagnostic) model.DiagnosticReport {
 			details = fmt.Sprintf("%d known vulnerabilities", count)
 		}
 
-		add(true, "vulnerable", details, upgrade)
+		// An upgrade also builds with the current Go version.
+		command := upgrade
+		inStdlib := slices.ContainsFunc(diag.Vulnerabilities, func(v model.Vulnerability) bool { return v.InStdlib })
+		if command == "" && inStdlib && version.Compare(diag.GoVersion.Actual, diag.GoVersion.Expected) < 0 {
+			command = rebuild
+		}
+
+		add(true, "vulnerable", details, command)
 		issues[len(issues)-1].Vulnerabilities = diag.Vulnerabilities
 	}
 

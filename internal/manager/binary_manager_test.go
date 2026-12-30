@@ -78,6 +78,9 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 				}
 				f.toolchain.vulns = vulns
 				f.toolchain.moduleInfo = model.ModuleInfo{Retracted: "retracted", Deprecated: "deprecated"}
+				f.toolchain.latest = map[string]model.Module{
+					projModule + "@latest": model.NewModule(projModule, "v1.0.0"),
+				}
 			},
 			expected: model.BinaryDiagnostic{
 				Version:          pseudoVersion,
@@ -90,6 +93,42 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 				Retracted:        "retracted",
 				Deprecated:       "deprecated",
 				Vulnerabilities:  vulns,
+				HasUpgrade:       true,
+			},
+		},
+		"success-no-newer-version": {
+			prepare: func(f *fixture) {
+				f.addUnmanaged("proj", projPackage, "v1.0.0")
+				f.fs.locations = paths[:1]
+				f.toolchain.vulns = vulns
+				f.toolchain.latest = map[string]model.Module{
+					projModule + "@latest": model.NewModule(projModule, "v1.0.0"),
+				}
+			},
+			expected: model.BinaryDiagnostic{
+				Version:         "v1.0.0",
+				Name:            exe("proj"),
+				IsNotManaged:    true,
+				GoVersion:       versions{"go1.27.0", "go1.27.0"},
+				Platform:        versions{"linux/amd64", "linux/amd64"},
+				Vulnerabilities: vulns,
+			},
+		},
+		"success-failed-upgrade-check": {
+			prepare: func(f *fixture) {
+				f.addUnmanaged("proj", projPackage, "v1.0.0")
+				f.fs.locations = paths[:1]
+				f.toolchain.vulns = vulns
+				f.toolchain.latestErrs = map[string]error{projModule + "@latest": errToolchain}
+			},
+			expected: model.BinaryDiagnostic{
+				Version:         "v1.0.0",
+				Name:            exe("proj"),
+				IsNotManaged:    true,
+				GoVersion:       versions{"go1.27.0", "go1.27.0"},
+				Platform:        versions{"linux/amd64", "linux/amd64"},
+				Vulnerabilities: vulns,
+				FailedChecks:    []error{fmt.Errorf("could not check for a newer version: %w", errToolchain)},
 			},
 		},
 		"success-local-build": {

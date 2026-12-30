@@ -397,9 +397,21 @@ func TestGoToolchain_VulnCheck(t *testing.T) {
 								"@id":"https://pkg.go.dev/vuln/GO-2025-3754",
 								"name":"GO-2025-3754"
 							},
+							"products":[{"subcomponents":[{"@id":"pkg:golang/golang.org%2Fx%2Fnet@v0.62.0"}]}],
 							"status":"affected"
 						},
-												{
+						{
+							"vulnerability":{
+								"@id":"https://pkg.go.dev/vuln/GO-2026-7051",
+								"name":"GO-2026-7051"
+							},
+							"products":[{"subcomponents":[
+								{"@id":"pkg:golang/golang.org%2Fx%2Fnet@v0.62.0"},
+								{"@id":"pkg:golang/stdlib@v1.27.4"}
+							]}],
+							"status":"affected"
+						},
+						{
 							"vulnerability":{
 								"@id":"https://pkg.go.dev/vuln/GO-2022-0646",
 								"name":"GO-2022-0646"
@@ -413,6 +425,11 @@ func TestGoToolchain_VulnCheck(t *testing.T) {
 				{
 					ID:  "GO-2025-3754",
 					URL: "https://pkg.go.dev/vuln/GO-2025-3754",
+				},
+				{
+					ID:       "GO-2026-7051",
+					URL:      "https://pkg.go.dev/vuln/GO-2026-7051",
+					InStdlib: true,
 				},
 			},
 		},

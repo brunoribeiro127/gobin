@@ -199,7 +199,29 @@ func (m *GoBinaryManager) DiagnoseBinary(
 		)
 	}
 
+	if !diagnostic.IsOrphaned && (diagnostic.Retracted != "" || len(diagnostic.Vulnerabilities) > 0) {
+		diagnostic.HasUpgrade, err = m.hasUpgrade(ctx, path)
+		if err != nil {
+			diagnostic.FailedChecks = append(
+				diagnostic.FailedChecks, fmt.Errorf("could not check for a newer version: %w", err),
+			)
+		}
+	}
+
 	return diagnostic, ctx.Err()
+}
+
+// hasUpgrade checks if the upgrade command would install a newer version of a
+// binary.
+func (m *GoBinaryManager) hasUpgrade(ctx context.Context, path string) (bool, error) {
+	info, err := m.BinaryInfo(path)
+	if err != nil {
+		return false, err
+	}
+
+	upgrade, err := m.BinaryUpgradeInfo(ctx, info, false)
+
+	return upgrade.IsUpgradeAvailable, err
 }
 
 // AllBinaryInfos returns all binary infos in the Go binary directory or managed

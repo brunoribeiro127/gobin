@@ -290,6 +290,11 @@ func (t *GoToolchain) VulnCheck(
 				ID   string `json:"@id"`
 				Name string `json:"name"`
 			} `json:"vulnerability"`
+			Products []struct {
+				Modules []struct {
+					ID string `json:"@id"`
+				} `json:"subcomponents"`
+			} `json:"products"`
 			Status string `json:"status"`
 		} `json:"statements"`
 	}
@@ -300,12 +305,19 @@ func (t *GoToolchain) VulnCheck(
 
 	var vulns = make([]model.Vulnerability, 0, len(res.Statements))
 	for _, stmt := range res.Statements {
-		if stmt.Status == "affected" {
-			vulns = append(vulns, model.Vulnerability{
-				ID:  stmt.Vulnerability.Name,
-				URL: stmt.Vulnerability.ID,
-			})
+		if stmt.Status != "affected" {
+			continue
 		}
+
+		vuln := model.Vulnerability{ID: stmt.Vulnerability.Name, URL: stmt.Vulnerability.ID}
+		for _, product := range stmt.Products {
+			for _, mod := range product.Modules {
+				if strings.HasPrefix(mod.ID, "pkg:golang/stdlib@") {
+					vuln.InStdlib = true
+				}
+			}
+		}
+		vulns = append(vulns, vuln)
 	}
 
 	return vulns, nil

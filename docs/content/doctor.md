@@ -36,8 +36,15 @@ $ gobin doctor
 
 ## Vulnerabilities
 
-Upgrading a binary often removes its vulnerabilities, but not always. Use
-`--verbose` to see all of them with their links.
+The suggested command depends on what may remove the vulnerabilities:
+
+- `gobin upgrade`, if there is a newer version of the binary.
+- `gobin rebuild`, if they are in the Go standard library and you have a newer
+  version of Go than the one that built the binary.
+- None, if neither applies yet.
+
+The command may not remove all of them. Use `--verbose` to see them with their
+links.
 
 ## Checks that fail
 

@@ -92,6 +92,7 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 			{ID: "GO-2025-3772", URL: "https://pkg.go.dev/vuln/GO-2025-3772"},
 			{ID: "GO-2025-3773", URL: "https://pkg.go.dev/vuln/GO-2025-3773"},
 		},
+		HasUpgrade: true,
 	}
 	allIssues.GoVersion.Actual, allIssues.GoVersion.Expected = "go1.24.5", "go1.23.11"
 	allIssues.Platform.Actual, allIssues.Platform.Expected = "darwin/arm64", "linux/amd64"
@@ -102,6 +103,14 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 		Vulnerabilities: allIssues.Vulnerabilities[:1],
 	}
 	localBuild.GoVersion = allIssues.GoVersion
+
+	stdlibVuln := model.Vulnerability{ID: "GO-2026-6599", InStdlib: true}
+	oldGo := model.BinaryDiagnostic{Name: "tool1", Vulnerabilities: []model.Vulnerability{stdlibVuln}}
+	oldGo.GoVersion.Actual, oldGo.GoVersion.Expected = "go1.27.1", "go1.27.5"
+	newGo := model.BinaryDiagnostic{Name: "tool2", Vulnerabilities: oldGo.Vulnerabilities, Retracted: "loses data"}
+	newGo.GoVersion.Actual, newGo.GoVersion.Expected = "go1.27.5", "go1.27.5"
+	otherModule := model.BinaryDiagnostic{Name: "tool3", Vulnerabilities: allIssues.Vulnerabilities[:1]}
+	otherModule.GoVersion = oldGo.GoVersion
 
 	cases := map[string]struct {
 		asJSON                  bool
@@ -154,11 +163,35 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 5 binaries checked, 4 with issues
 `,
 		},
+		"success-no-newer-version": {
+			callListBrokenLinks: true,
+			mockDiagnostics: map[string]model.BinaryDiagnostic{
+				"tool1": oldGo,
+				"tool2": newGo,
+				"tool3": otherModule,
+			},
+			expectedStdOut: `✗ tool1
+    go version  built with go1.27.1, not go1.27.5  gobin rebuild tool1
+    vulnerable  1 known vulnerability              gobin rebuild tool1
+                GO-2026-6599
+✗ tool2
+    retracted   loses data
+    vulnerable  1 known vulnerability
+                GO-2026-6599
+✗ tool3
+    go version  built with go1.27.1, not go1.27.5  gobin rebuild tool3
+    vulnerable  1 known vulnerability
+                GO-2025-3770
+
+3 binaries checked, 3 with issues
+`,
+		},
 		"success-json": {
 			asJSON:              true,
 			callListBrokenLinks: true,
 			mockDiagnostics: map[string]model.BinaryDiagnostic{
 				"tool1": {
+					HasUpgrade:       true,
 					Name:             "tool1",
 					Version:          "v1.0.0",
 					NotInPath:        true,
