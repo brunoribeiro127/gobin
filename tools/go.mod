@@ -1,6 +1,6 @@
 module github.com/brunoribeiro127/gobin/tools
 
-go 1.27.5
+go 1.27
 
 tool (
 	github.com/golangci/golangci-lint/v2/cmd/golangci-lint
