@@ -59,8 +59,12 @@ func newSuite(t *testing.T) *suite {
 
 	gobin := filepath.Join(t.TempDir(), exe("gobin"))
 	// Released binaries are built with another Go version than the installed one.
-	goCommand(t, "build", "-ldflags", "-X runtime.buildVersion=go1.20", "-o", gobin,
-		"github.com/brunoribeiro127/gobin/cmd/gobin")
+	args := []string{"build", "-ldflags", "-X runtime.buildVersion=go1.20", "-o", gobin}
+	// The binary writes coverage data to this directory, if it is set.
+	if os.Getenv("GOCOVERDIR") != "" {
+		args = append(args, "-cover")
+	}
+	goCommand(t, append(args, "github.com/brunoribeiro127/gobin/cmd/gobin")...)
 
 	proxyDir := t.TempDir()
 	for _, version := range []string{"v1.0.0", "v1.0.1", "v1.1.0", "v1.2.0-rc.1"} {
@@ -290,8 +294,9 @@ func (e *environment) env() []string {
 		"PATH=" + strings.Join(path, string(filepath.ListSeparator)),
 	}
 
-	// Windows needs these to start processes and create temporary files.
-	for _, key := range []string{"SYSTEMROOT", "TEMP", "TMP", "PATHEXT", "COMSPEC"} {
+	// Windows needs these to start processes and create temporary files, except
+	// GOCOVERDIR, which is for the coverage data.
+	for _, key := range []string{"GOCOVERDIR", "SYSTEMROOT", "TEMP", "TMP", "PATHEXT", "COMSPEC"} {
 		if value, ok := os.LookupEnv(key); ok {
 			env = append(env, key+"="+value)
 		}

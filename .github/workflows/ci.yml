@@ -59,11 +59,16 @@ jobs:
           go test -race -coverprofile=coverage.txt -covermode=atomic $INTERNAL_PACKAGES
           go tool cover -func=coverage.txt
       - name: End-to-end test
-        run: go test -race ./test/e2e/...
+        run: |
+          export GOCOVERDIR=$(mktemp -d)
+          go test -race ./test/e2e/...
+          go tool covdata textfmt -i=$GOCOVERDIR -o=coverage-e2e.txt
+          go tool cover -func=coverage-e2e.txt
       - name: Upload coverage reports to Codecov
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.txt,coverage-e2e.txt
       - name: Check vulnerabilities
         run: govulncheck ./...
         continue-on-error: true
