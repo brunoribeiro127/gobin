@@ -404,7 +404,7 @@ func (g *Gobin) PrintVersion(path string) error {
 
 // PruneBinaries prunes the given binaries or the whole internal binary
 // directory. It returns an error if the binary directory cannot be determined
-// or listed, or if the binaries failed to be pruned.
+// or listed, or if any of the binaries is not found or cannot be pruned.
 func (g *Gobin) PruneBinaries(bins ...model.Binary) error {
 	if len(bins) == 0 {
 		binPaths, err := g.fs.ListBinaries(g.workspace.GetInternalBinPath())
@@ -420,15 +420,19 @@ func (g *Gobin) PruneBinaries(bins ...model.Binary) error {
 		bins = slices.Compact(bins)
 	}
 
-	var err error
+	var errs []error
 	for _, bin := range bins {
-		if pruneErr := g.binaryManager.PruneBinary(bin); pruneErr != nil {
-			err = pruneErr
-			continue
+		err := g.binaryManager.PruneBinary(bin)
+		if errors.Is(err, toolchain.ErrBinaryNotFound) {
+			fmt.Fprintf(g.stdErr, "❌ binary %q not found\n", bin)
+		} else if err != nil {
+			fmt.Fprintf(g.stdErr, "❌ error pruning binary %q: %s\n", bin, err)
 		}
+
+		errs = append(errs, err)
 	}
 
-	return err
+	return errors.Join(errs...)
 }
 
 // RebuildBinaries builds the installed version of the given binaries, or of all

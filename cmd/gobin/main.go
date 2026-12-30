@@ -18,6 +18,7 @@ import (
 	"github.com/brunoribeiro127/gobin/internal/gobin"
 	"github.com/brunoribeiro127/gobin/internal/manager"
 	"github.com/brunoribeiro127/gobin/internal/model"
+	"github.com/brunoribeiro127/gobin/internal/state"
 	"github.com/brunoribeiro127/gobin/internal/system"
 	"github.com/brunoribeiro127/gobin/internal/toolchain"
 )
@@ -90,6 +91,7 @@ func run(ctx context.Context) int {
 				toolchain.NewScanExecCombinedOutput,
 			),
 			workspace,
+			state.NewStore(workspace.GetStatePath()),
 		),
 		fs,
 		system.NewResource(exec, rt),

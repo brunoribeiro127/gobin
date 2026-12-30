@@ -36,6 +36,8 @@ type FileSystem interface {
 	Remove(path string) error
 	// ReplaceSymlink replaces a symlink with a new source.
 	ReplaceSymlink(source, target string) error
+	// ResolvePath returns the real path of a file, following all symlinks.
+	ResolvePath(path string) (string, error)
 	// GetSymlinkTarget gets the target of a symlink.
 	GetSymlinkTarget(path string) (string, error)
 }
@@ -195,6 +197,12 @@ func (fs *fileSystem) ReplaceSymlink(source, target string) error {
 	}
 
 	return err
+}
+
+// ResolvePath returns the real path of a file, following all symlinks. It
+// returns an error if the file does not exist.
+func (fs *fileSystem) ResolvePath(path string) (string, error) {
+	return filepath.EvalSymlinks(path)
 }
 
 // GetSymlinkTarget gets the target of a symlink.

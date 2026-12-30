@@ -7,11 +7,13 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/mod/module"
 
 	"github.com/brunoribeiro127/gobin/internal/model"
+	"github.com/brunoribeiro127/gobin/internal/state"
 	"github.com/brunoribeiro127/gobin/internal/system"
 	"github.com/brunoribeiro127/gobin/internal/toolchain"
 )
@@ -92,6 +94,7 @@ type GoBinaryManager struct {
 	runtime   system.Runtime
 	toolchain toolchain.Toolchain
 	workspace system.Workspace
+	state     *state.Store
 }
 
 // NewGoBinaryManager creates a new GoBinaryManager.
@@ -100,12 +103,14 @@ func NewGoBinaryManager(
 	runtime system.Runtime,
 	toolchain toolchain.Toolchain,
 	workspace system.Workspace,
+	state *state.Store,
 ) *GoBinaryManager {
 	return &GoBinaryManager{
 		fs:        fs,
 		runtime:   runtime,
 		toolchain: toolchain,
 		workspace: workspace,
+		state:     state,
 	}
 }
 
@@ -184,12 +189,26 @@ func (m *GoBinaryManager) GetAllBinaryInfos(managed bool) ([]model.BinaryInfo, e
 		return nil, err
 	}
 
+	var linked map[string]bool
+	if managed {
+		if linked, err = m.getLinkedBinaries(); err != nil {
+			return nil, err
+		}
+	}
+
 	binInfos := make([]model.BinaryInfo, 0, len(bins))
 	for _, bin := range bins {
 		info, infoErr := m.GetBinaryInfo(bin)
-		if infoErr == nil {
-			binInfos = append(binInfos, info)
+		if infoErr != nil {
+			continue
 		}
+
+		if managed {
+			realPath, resolveErr := m.fs.ResolvePath(bin)
+			info.IsPinned = resolveErr == nil && linked[realPath]
+		}
+
+		binInfos = append(binInfos, info)
 	}
 
 	return binInfos, nil
@@ -199,8 +218,6 @@ func (m *GoBinaryManager) GetAllBinaryInfos(managed bool) ([]model.BinaryInfo, e
 // It constructs the binary info from the binary's build info. It fails if the
 // binary does not exist, is not a Go binary, or the binary was built without
 // Go modules.
-//
-//nolint:gocognit
 func (m *GoBinaryManager) GetBinaryInfo(path string) (model.BinaryInfo, error) {
 	info, err := m.toolchain.GetBuildInfo(path)
 	if err != nil {
@@ -213,8 +230,6 @@ func (m *GoBinaryManager) GetBinaryInfo(path string) (model.BinaryInfo, error) {
 		installPath = target
 	}
 
-	internalBinPath := m.workspace.GetInternalBinPath()
-
 	binInfo := model.BinaryInfo{
 		Binary:      model.NewBinaryFromString(filepath.Base(path)),
 		FullPath:    path,
@@ -224,22 +239,6 @@ func (m *GoBinaryManager) GetBinaryInfo(path string) (model.BinaryInfo, error) {
 		ModuleSum:   info.Main.Sum,
 		GoVersion:   info.GoVersion,
 		IsManaged:   m.isManaged(path),
-	}
-
-	if strings.HasPrefix(path, internalBinPath) {
-		binPaths, listErr := m.fs.ListBinaries(m.workspace.GetGoBinPath())
-		if listErr != nil {
-			return model.BinaryInfo{}, listErr
-		}
-
-		for _, bin := range binPaths {
-			if target, err = m.fs.GetSymlinkTarget(bin); err == nil {
-				if target == path {
-					binInfo.IsPinned = true
-					break
-				}
-			}
-		}
 	}
 
 	for _, s := range info.Settings {
@@ -382,6 +381,16 @@ func (m *GoBinaryManager) buildAndInstall(
 	bin := model.NewBinary(binName, model.NewVersion(buildInfo.Main.Version), extension)
 	binPath := filepath.Join(m.workspace.GetInternalBinPath(), bin.String())
 
+	unlock, err := m.state.Lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	if err = m.state.AddBinDir(m.workspace.GetGoBinPath()); err != nil {
+		return err
+	}
+
 	logger.InfoContext(
 		ctx, "moving binary from temp path to bin path",
 		"temp_path", tempBinPath, "bin_path", binPath,
@@ -415,6 +424,12 @@ func (m *GoBinaryManager) buildAndInstall(
 func (m *GoBinaryManager) MigrateBinary(path string) error {
 	logger := slog.Default().With("path", path)
 
+	unlock, err := m.state.Lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	info, err := m.GetBinaryInfo(path)
 	if err != nil {
 		return err
@@ -432,6 +447,10 @@ func (m *GoBinaryManager) MigrateBinary(path string) error {
 		"go_bin_path", path, "internal_bin_path", internalBinPath,
 	)
 
+	if err = m.state.AddBinDir(m.workspace.GetGoBinPath()); err != nil {
+		return err
+	}
+
 	return m.fs.MoveWithSymlink(path, internalBinPath)
 }
 
@@ -441,6 +460,12 @@ func (m *GoBinaryManager) MigrateBinary(path string) error {
 // respectively.
 func (m *GoBinaryManager) PinBinary(bin model.Binary, kind model.Kind) error {
 	logger := slog.Default().With("bin", bin.String(), "kind", kind.String())
+
+	unlock, err := m.state.Lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	binPaths, err := m.fs.ListBinaries(m.workspace.GetInternalBinPath())
 	if err != nil {
@@ -473,41 +498,64 @@ func (m *GoBinaryManager) PinBinary(bin model.Binary, kind model.Kind) error {
 
 	logger.Info("replacing existing symlink for binary", "path", targetPath)
 
+	if err = m.state.AddBinDir(m.workspace.GetGoBinPath()); err != nil {
+		return err
+	}
+
 	return m.fs.ReplaceSymlink(matchPath, targetPath)
 }
 
 // PruneBinary prunes binaries from the internal binary directory identified by
-// the given binary when not pinned. It returns an error if binaries cannot be
-// listed, retrieved, or removed.
+// the given binary. It keeps binaries that are linked from any known Go binary
+// directory. It returns an error if no binary matches, or if binaries cannot be
+// listed or removed.
 func (m *GoBinaryManager) PruneBinary(bin model.Binary) error {
 	logger := slog.Default().With("bin", bin.String())
+
+	unlock, err := m.state.Lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	binPaths, err := m.fs.ListBinaries(m.workspace.GetInternalBinPath())
 	if err != nil {
 		return err
 	}
 
+	binPaths = slices.DeleteFunc(binPaths, func(path string) bool {
+		return !model.NewBinaryFromString(filepath.Base(path)).IsPartOf(bin)
+	})
+	if len(binPaths) == 0 {
+		logger.Warn("binary not found")
+		return toolchain.ErrBinaryNotFound
+	}
+
+	linked, err := m.getLinkedBinaries()
+	if err != nil {
+		return err
+	}
+
+	var errs []error
 	for _, binPath := range binPaths {
-		intBin := model.NewBinaryFromString(filepath.Base(binPath))
-		if intBin.IsPartOf(bin) {
-			info, infoErr := m.GetBinaryInfo(binPath)
-			if infoErr != nil {
-				return infoErr
-			}
+		realPath, resolveErr := m.fs.ResolvePath(binPath)
+		if resolveErr != nil {
+			errs = append(errs, resolveErr)
+			continue
+		}
 
-			if info.IsPinned {
-				logger.Info("skipping prune for pinned binary", "internal_bin", intBin.String())
-				continue
-			}
+		if linked[realPath] {
+			logger.Info("skipping prune for pinned binary", "path", binPath)
+			continue
+		}
 
-			if err = m.fs.Remove(info.InstallPath); err != nil {
-				logger.Error("failed to remove binary", "err", err, "path", info.InstallPath)
-				return err
-			}
+		if removeErr := m.fs.Remove(binPath); removeErr != nil {
+			logger.Error("failed to remove binary", "err", removeErr, "path", binPath)
+			errs = append(errs, removeErr)
 		}
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
 // RebuildBinary builds the installed version of a binary and its dependencies
@@ -535,7 +583,13 @@ func (m *GoBinaryManager) RebuildBinary(ctx context.Context, binFullPath string)
 func (m *GoBinaryManager) UninstallBinary(bin model.Binary) error {
 	logger := slog.Default().With("bin", bin.String())
 
-	err := m.fs.Remove(filepath.Join(m.workspace.GetGoBinPath(), bin.String()))
+	unlock, err := m.state.Lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	err = m.fs.Remove(filepath.Join(m.workspace.GetGoBinPath(), bin.String()))
 	if errors.Is(err, os.ErrNotExist) {
 		logger.Warn("binary not found")
 	} else if err != nil {
@@ -574,6 +628,38 @@ func (m *GoBinaryManager) UpgradeBinary(
 func (m *GoBinaryManager) isManaged(path string) bool {
 	managed, err := m.fs.IsInDir(path, m.workspace.GetInternalBinPath())
 	return err == nil && managed
+}
+
+// getLinkedBinaries returns the real paths of all binaries in the current Go
+// binary directory and in the ones that gobin created links in before.
+func (m *GoBinaryManager) getLinkedBinaries() (map[string]bool, error) {
+	dirs, err := m.state.BinDirs()
+	if err != nil {
+		return nil, err
+	}
+
+	linked := map[string]bool{}
+	for _, dir := range append(dirs, m.workspace.GetGoBinPath()) {
+		if _, err = m.fs.ResolvePath(dir); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+
+		bins, listErr := m.fs.ListBinaries(dir)
+		if listErr != nil {
+			return nil, listErr
+		}
+
+		for _, bin := range bins {
+			realPath, resolveErr := m.fs.ResolvePath(bin)
+			if resolveErr != nil {
+				return nil, resolveErr
+			}
+
+			linked[realPath] = true
+		}
+	}
+
+	return linked, nil
 }
 
 // diagnoseGoModFile diagnoses the Go module file for a given module and

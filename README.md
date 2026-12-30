@@ -107,6 +107,8 @@ The Go binary installation path is determined by the following:
 - if not, checks if the `GOPATH` environment variable is set
 - if not, use the default path `$HOME/go/bin`
 
+The directories where links are created are recorded in `state.json`, next to the internal binary directory. The `prune` command keeps binaries linked from any of them. Directories used only by versions before v0.4.0 are not recorded until gobin creates a link in them again.
+
 The `rebuild` command builds the installed version of a binary again, for example after updating Go. It never changes the version, and skips binaries built from local source code. To get a newer version, use `upgrade`.
 
 Although not recommended, it is possible to manage multiple binary paths by passing the `GOBIN` or `GOPATH` environment variables to the command. The tool leverages the Go toolchain and injects all Go environment variables to the commands used to manage binaries. The support for private modules is guaranteed by setting the `GOPRIVATE` environment variable.

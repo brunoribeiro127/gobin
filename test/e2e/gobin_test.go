@@ -42,6 +42,10 @@ func TestGobin(t *testing.T) {
 		"uninstall reports every failure":                   testUninstallPartialFailure,
 		"prune removes only unpinned binaries":              testPrune,
 		"prune removes only the given version":              testPruneVersion,
+		"prune keeps binaries linked from another go bin":   testPruneOtherGoBin,
+		"prune ignores a removed go bin":                    testPruneRemovedGoBin,
+		"prune stops when the state is unreadable":          testPruneUnreadableState,
+		"prune fails when nothing matches":                  testPruneUnknown,
 		"rebuild keeps the installed version":               testRebuild,
 		"rebuild skips local builds":                        testRebuildLocalBuild,
 		"doctor finds no issues":                            testDoctorHealthy,
@@ -314,6 +318,52 @@ func testPruneVersion(t *testing.T, e *environment) {
 	e.mustRun(t, "prune", exe("tool@v1.0.0"))
 
 	assert.Equal(t, []string{"tool@v1.0.1", "tool@v1.1.0"}, e.managed(t))
+}
+
+func testPruneOtherGoBin(t *testing.T, e *environment) {
+	other := e.withGoBin(t.TempDir())
+	other.mustRun(t, "install", toolPackage+"@v1.0.0")
+	e.mustRun(t, "install", toolPackage+"@v1.1.0", otherPackage)
+	e.mustRun(t, "uninstall", exe("other"))
+
+	e.mustRun(t, "prune", "--all")
+
+	assert.Equal(t, []string{"tool@v1.0.0", "tool@v1.1.0"}, e.managed(t))
+	assert.Equal(t, "v1.0.0", other.toolVersion(t))
+}
+
+func testPruneRemovedGoBin(t *testing.T, e *environment) {
+	other := e.withGoBin(t.TempDir())
+	other.mustRun(t, "install", toolPackage+"@v1.0.0")
+	e.mustRun(t, "install", toolPackage+"@v1.1.0")
+	require.NoError(t, os.RemoveAll(other.goBin))
+
+	e.mustRun(t, "prune", "--all")
+
+	assert.Equal(t, []string{"tool@v1.1.0"}, e.managed(t))
+}
+
+func testPruneUnreadableState(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0")
+	e.mustRun(t, "install", toolPackage+"@v1.1.0")
+	statePath := filepath.Join(filepath.Dir(e.managedDir()), "state.json")
+	writeFile(t, statePath, "not json")
+
+	res := e.run(t, "prune", "--all")
+
+	assert.NotZero(t, res.exitCode)
+	assert.Contains(t, res.stderr, statePath)
+	assert.Equal(t, []string{"tool@v1.0.0", "tool@v1.1.0"}, e.managed(t))
+}
+
+func testPruneUnknown(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage)
+
+	res := e.run(t, "prune", exe("unknown"), exe("tool"))
+
+	assert.NotZero(t, res.exitCode)
+	assert.Contains(t, res.stderr, "unknown")
+	assert.Contains(t, res.stderr, "not found")
 }
 
 func testRebuild(t *testing.T, e *environment) {

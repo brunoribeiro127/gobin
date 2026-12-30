@@ -640,3 +640,63 @@ func (_c *FileSystem_ReplaceSymlink_Call) RunAndReturn(run func(source string, t
 	_c.Call.Return(run)
 	return _c
 }
+
+// ResolvePath provides a mock function for the type FileSystem
+func (_mock *FileSystem) ResolvePath(path string) (string, error) {
+	ret := _mock.Called(path)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ResolvePath")
+	}
+
+	var r0 string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string) (string, error)); ok {
+		return returnFunc(path)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string) string); ok {
+		r0 = returnFunc(path)
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
+		r1 = returnFunc(path)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// FileSystem_ResolvePath_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ResolvePath'
+type FileSystem_ResolvePath_Call struct {
+	*mock.Call
+}
+
+// ResolvePath is a helper method to define mock.On call
+//   - path string
+func (_e *FileSystem_Expecter) ResolvePath(path any) *FileSystem_ResolvePath_Call {
+	return &FileSystem_ResolvePath_Call{Call: _e.mock.On("ResolvePath", path)}
+}
+
+func (_c *FileSystem_ResolvePath_Call) Run(run func(path string)) *FileSystem_ResolvePath_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *FileSystem_ResolvePath_Call) Return(s string, err error) *FileSystem_ResolvePath_Call {
+	_c.Call.Return(s, err)
+	return _c
+}
+
+func (_c *FileSystem_ResolvePath_Call) RunAndReturn(run func(path string) (string, error)) *FileSystem_ResolvePath_Call {
+	_c.Call.Return(run)
+	return _c
+}

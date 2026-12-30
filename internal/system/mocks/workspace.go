@@ -220,6 +220,50 @@ func (_c *Workspace_GetInternalTempPath_Call) RunAndReturn(run func() string) *W
 	return _c
 }
 
+// GetStatePath provides a mock function for the type Workspace
+func (_mock *Workspace) GetStatePath() string {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetStatePath")
+	}
+
+	var r0 string
+	if returnFunc, ok := ret.Get(0).(func() string); ok {
+		r0 = returnFunc()
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+	return r0
+}
+
+// Workspace_GetStatePath_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetStatePath'
+type Workspace_GetStatePath_Call struct {
+	*mock.Call
+}
+
+// GetStatePath is a helper method to define mock.On call
+func (_e *Workspace_Expecter) GetStatePath() *Workspace_GetStatePath_Call {
+	return &Workspace_GetStatePath_Call{Call: _e.mock.On("GetStatePath")}
+}
+
+func (_c *Workspace_GetStatePath_Call) Run(run func()) *Workspace_GetStatePath_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *Workspace_GetStatePath_Call) Return(s string) *Workspace_GetStatePath_Call {
+	_c.Call.Return(s)
+	return _c
+}
+
+func (_c *Workspace_GetStatePath_Call) RunAndReturn(run func() string) *Workspace_GetStatePath_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Initialize provides a mock function for the type Workspace
 func (_mock *Workspace) Initialize() error {
 	ret := _mock.Called()

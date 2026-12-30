@@ -315,6 +315,38 @@ func TestFileSystem_ReplaceSymlink(t *testing.T) {
 	})
 }
 
+func TestFileSystem_ResolvePath(t *testing.T) {
+	t.Parallel()
+
+	fs := system.NewFileSystem()
+
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	file, link := filepath.Join(dir, "file"), filepath.Join(dir, "link")
+	require.NoError(t, os.WriteFile(file, nil, 0600))
+	require.NoError(t, os.Symlink(file, link))
+
+	cases := map[string]struct {
+		path        string
+		expected    string
+		expectedErr error
+	}{
+		"success-file":  {path: file, expected: file},
+		"success-link":  {path: link, expected: file},
+		"error-missing": {path: filepath.Join(dir, "missing"), expectedErr: os.ErrNotExist},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			actual, resolveErr := fs.ResolvePath(tc.path)
+			require.ErrorIs(t, resolveErr, tc.expectedErr)
+			assert.Equal(t, tc.expected, actual)
+		})
+	}
+}
+
 func TestFileSystem_GetSymlinkTarget(t *testing.T) {
 	t.Parallel()
 

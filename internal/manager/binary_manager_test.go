@@ -18,6 +18,7 @@ import (
 
 	"github.com/brunoribeiro127/gobin/internal/manager"
 	"github.com/brunoribeiro127/gobin/internal/model"
+	"github.com/brunoribeiro127/gobin/internal/state"
 	"github.com/brunoribeiro127/gobin/internal/system"
 	systemmocks "github.com/brunoribeiro127/gobin/internal/system/mocks"
 	"github.com/brunoribeiro127/gobin/internal/toolchain"
@@ -179,6 +180,12 @@ func TestGoBinaryManager_GetAllBinaryInfos(t *testing.T) {
 			},
 			expected:    map[string]binaryState{},
 			expectedErr: isError(os.ErrNotExist),
+		},
+		"error-unreadable-state": {
+			managed:     true,
+			prepare:     (*fixture).breakState,
+			expected:    map[string]binaryState{},
+			expectedErr: isStateError,
 		},
 	}
 
@@ -470,6 +477,13 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 			expectedErr:   isError(errToolchain),
 			expectedLinks: map[string]string{},
 		},
+		"error-unreadable-state": {
+			prepare:       (*fixture).breakState,
+			pkg:           projPackage,
+			kind:          model.KindLatest,
+			expectedErr:   isStateError,
+			expectedLinks: map[string]string{},
+		},
 		"error-move": {
 			prepare: func(f *fixture) {
 				f.install(projPackage+"@v1.0.0", model.KindLatest)
@@ -508,6 +522,49 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 
 			f.assertLinks(tc.expectedLinks)
 			f.assertManaged(tc.expectedManaged...)
+			if err == nil {
+				dirs, dirsErr := f.state.BinDirs()
+				require.NoError(t, dirsErr)
+				assert.Equal(t, []string{f.workspace.GetGoBinPath()}, dirs)
+			}
+		})
+	}
+}
+
+// Every command that changes files must take the lock, so it fails without it.
+func TestGoBinaryManager_Lock(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]func(f *fixture) error{
+		"install": func(f *fixture) error {
+			return f.manager.InstallPackage(f.t.Context(), model.NewPackage(projPackage), model.KindLatest)
+		},
+		"migrate":   func(f *fixture) error { return f.manager.MigrateBinary(f.linkPath("tool")) },
+		"pin":       func(f *fixture) error { return f.manager.PinBinary(binary("proj"), model.KindMajor) },
+		"prune":     func(f *fixture) error { return f.manager.PruneBinary(binary("proj")) },
+		"rebuild":   func(f *fixture) error { return f.manager.RebuildBinary(f.t.Context(), f.linkPath("proj")) },
+		"uninstall": func(f *fixture) error { return f.manager.UninstallBinary(binary("proj")) },
+		"upgrade":   func(f *fixture) error { return f.manager.UpgradeBinary(f.t.Context(), f.linkPath("proj"), false) },
+	}
+
+	for name, run := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			f.install(projPackage+"@v1.0.0", model.KindLatest)
+			f.addManaged("proj@v1.1.0")
+			f.addUnmanaged("tool", "example.com/tool", "v1.0.0")
+
+			// The lock file cannot be created in a missing directory.
+			lockPath := filepath.Join(f.workspace.GetInternalBasePath(), "lock")
+			require.NoError(t, os.Remove(lockPath))
+			require.NoError(t, os.Symlink(filepath.Join(t.TempDir(), "missing", "lock"), lockPath))
+
+			require.ErrorContains(t, run(f), "locking "+lockPath)
+
+			f.assertLinks(map[string]string{"proj": "proj@v1.0.0", "tool": ""})
+			f.assertManaged("proj@v1.0.0", "proj@v1.1.0")
 		})
 	}
 }
@@ -537,6 +594,14 @@ func TestGoBinaryManager_MigrateBinary(t *testing.T) {
 			prepare:       func(*fixture) {},
 			expectedErr:   isError(toolchain.ErrBinaryNotFound),
 			expectedLinks: map[string]string{},
+		},
+		"error-unreadable-state": {
+			prepare: func(f *fixture) {
+				f.addUnmanaged("proj", projPackage, "v1.0.0")
+				f.breakState()
+			},
+			expectedErr:   isStateError,
+			expectedLinks: map[string]string{"proj": ""},
 		},
 	}
 
@@ -617,6 +682,13 @@ func TestGoBinaryManager_PinBinary(t *testing.T) {
 			expectedErr:   isError(toolchain.ErrBinaryNotFound),
 			expectedLinks: map[string]string{},
 		},
+		"error-unreadable-state": {
+			prepare:       (*fixture).breakState,
+			bin:           "proj",
+			kind:          model.KindLatest,
+			expectedErr:   isStateError,
+			expectedLinks: map[string]string{},
+		},
 	}
 
 	for name, tc := range cases {
@@ -633,6 +705,11 @@ func TestGoBinaryManager_PinBinary(t *testing.T) {
 			tc.expectedErr(t, err)
 
 			f.assertLinks(tc.expectedLinks)
+			if err == nil {
+				dirs, dirsErr := f.state.BinDirs()
+				require.NoError(t, dirsErr)
+				assert.Equal(t, []string{f.workspace.GetGoBinPath()}, dirs)
+			}
 		})
 	}
 }
@@ -656,11 +733,33 @@ func TestGoBinaryManager_PruneBinary(t *testing.T) {
 			expectedErr:     require.NoError,
 			expectedManaged: []string{"other@v1.0.0", "proj@v1.0.0", "proj@v2.0.0"},
 		},
-		"error-remove": {
+		"success-linked-from-another-go-bin-path": {
+			prepare: func(f *fixture) {
+				otherGoBin := f.t.TempDir()
+				require.NoError(f.t, os.Symlink(f.managedPath("proj@v1.1.0"), filepath.Join(otherGoBin, exe("proj"))))
+				require.NoError(f.t, f.state.AddBinDir(otherGoBin))
+				require.NoError(f.t, f.state.AddBinDir(filepath.Join(otherGoBin, "missing")))
+			},
+			bin:             "proj",
+			expectedErr:     require.NoError,
+			expectedManaged: []string{"other@v1.0.0", "proj@v1.0.0", "proj@v1.1.0"},
+		},
+		"error-not-found": {
+			bin:             "missing",
+			expectedErr:     isError(toolchain.ErrBinaryNotFound),
+			expectedManaged: []string{"other@v1.0.0", "proj@v1.0.0", "proj@v1.1.0", "proj@v1.2.0", "proj@v2.0.0"},
+		},
+		"error-unreadable-state": {
+			prepare:         (*fixture).breakState,
+			bin:             "proj",
+			expectedErr:     isStateError,
+			expectedManaged: []string{"other@v1.0.0", "proj@v1.0.0", "proj@v1.1.0", "proj@v1.2.0", "proj@v2.0.0"},
+		},
+		"error-remove-continues-with-others": {
 			prepare:         func(f *fixture) { f.fs.failPath = f.managedPath("proj@v1.1.0") },
 			bin:             "proj",
 			expectedErr:     isError(errFileSystem),
-			expectedManaged: []string{"other@v1.0.0", "proj@v1.0.0", "proj@v1.1.0", "proj@v1.2.0", "proj@v2.0.0"},
+			expectedManaged: []string{"other@v1.0.0", "proj@v1.0.0", "proj@v1.1.0"},
 		},
 	}
 
@@ -1051,6 +1150,7 @@ type fixture struct {
 	fs        *failingFileSystem
 	toolchain *fakeToolchain
 	workspace system.Workspace
+	state     *state.Store
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -1078,6 +1178,7 @@ func newFixture(t *testing.T) *fixture {
 			"example.com/before@latest": model.NewModule("example.com/after", model.NewVersion("v1.1.0")),
 		}},
 		workspace: workspace,
+		state:     state.NewStore(workspace.GetStatePath()),
 	}
 	f.manager = f.newManager()
 
@@ -1087,7 +1188,7 @@ func newFixture(t *testing.T) *fixture {
 // newManager returns another manager on the same directories. Each command runs
 // in its own process, with a new manager.
 func (f *fixture) newManager() *manager.GoBinaryManager {
-	return manager.NewGoBinaryManager(f.fs, fakeRuntime{system.NewRuntime()}, f.toolchain, f.workspace)
+	return manager.NewGoBinaryManager(f.fs, fakeRuntime{system.NewRuntime()}, f.toolchain, f.workspace, f.state)
 }
 
 // install installs a package, as an earlier command.
@@ -1114,6 +1215,13 @@ func (f *fixture) addUnmanaged(name, pkg, version string) {
 	f.t.Helper()
 
 	f.writeFile(f.linkPath(name), binaryContent(pkg, version, "h1:sum"))
+}
+
+// breakState makes the state file unreadable.
+func (f *fixture) breakState() {
+	f.t.Helper()
+
+	f.writeFile(f.workspace.GetStatePath(), "invalid")
 }
 
 func (f *fixture) writeFile(path, content string) {
@@ -1176,6 +1284,11 @@ func isError(target error) require.ErrorAssertionFunc {
 	return func(t require.TestingT, err error, args ...any) {
 		require.ErrorIs(t, err, target, args...)
 	}
+}
+
+// isStateError checks that an error mentions the state file.
+func isStateError(t require.TestingT, err error, args ...any) {
+	require.ErrorContains(t, err, "state.json", args...)
 }
 
 func binary(name string) model.Binary {

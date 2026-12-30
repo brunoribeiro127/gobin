@@ -16,6 +16,8 @@ type Workspace interface {
 	GetInternalBasePath() string
 	// GetInternalBinPath returns the internal binary directory.
 	GetInternalBinPath() string
+	// GetStatePath returns the path of the state file.
+	GetStatePath() string
 	// GetInternalTempPath returns the internal temporary directory.
 	GetInternalTempPath() string
 	// Initialize initializes the workspace.
@@ -77,6 +79,11 @@ func (w *workspace) GetInternalBinPath() string {
 // GetTempPath returns the temporary directory.
 func (w *workspace) GetInternalTempPath() string {
 	return w.internalTempPath
+}
+
+// GetStatePath returns the path of the state file.
+func (w *workspace) GetStatePath() string {
+	return filepath.Join(w.internalBasePath, "state.json")
 }
 
 // Initialize initializes the workspace. It creates the base, binary, and

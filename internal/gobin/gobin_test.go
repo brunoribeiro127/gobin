@@ -1464,6 +1464,7 @@ func TestGobin_PruneBinaries(t *testing.T) {
 		mockListBinariesErr  error
 		mockPruneBinaryCalls []mockPruneBinaryCall
 		expectedErr          error
+		expectedStdErr       string
 	}{
 		"success-specific-binaries": {
 			bins: []model.Binary{
@@ -1503,7 +1504,17 @@ func TestGobin_PruneBinaries(t *testing.T) {
 					err: errors.New("unexpected error"),
 				},
 			},
-			expectedErr: errors.New("unexpected error"),
+			expectedErr:    errors.New("unexpected error"),
+			expectedStdErr: "❌ error pruning binary \"mockproj1\": unexpected error\n",
+		},
+		"error-binary-not-found": {
+			bins: []model.Binary{model.NewBinaryFromString("mockproj1"), model.NewBinaryFromString("mockproj2")},
+			mockPruneBinaryCalls: []mockPruneBinaryCall{
+				{bin: model.NewBinaryFromString("mockproj1"), err: toolchain.ErrBinaryNotFound},
+				{bin: model.NewBinaryFromString("mockproj2")},
+			},
+			expectedErr:    toolchain.ErrBinaryNotFound,
+			expectedStdErr: "❌ binary \"mockproj1\" not found\n",
 		},
 	}
 
@@ -1526,9 +1537,11 @@ func TestGobin_PruneBinaries(t *testing.T) {
 					Once()
 			}
 
-			gobin := gobin.NewGobin(binaryManager, fs, nil, nil, nil, workspace)
+			var stdErr bytes.Buffer
+			gobin := gobin.NewGobin(binaryManager, fs, nil, &stdErr, nil, workspace)
 			pruneErr := gobin.PruneBinaries(tc.bins...)
-			assert.Equal(t, tc.expectedErr, pruneErr)
+			assertError(t, tc.expectedErr, pruneErr)
+			assert.Equal(t, tc.expectedStdErr, stdErr.String())
 		})
 	}
 }
