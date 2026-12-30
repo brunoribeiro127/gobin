@@ -263,7 +263,9 @@ func usageError(cmd *cobra.Command, err error) error {
 // newDoctorCmd creates a doctor command to diagnose issues with installed
 // binaries.
 func newDoctorCmd(gobin *gobin.Gobin) *cobra.Command {
-	return &cobra.Command{
+	var asJSON bool
+
+	cmd := &cobra.Command{
 		Use:   "doctor",
 		Short: "Diagnose issues for installed binaries",
 		Long: `Diagnose common issues with installed Go binaries.
@@ -287,9 +289,13 @@ Run this command regularly to make sure everything is ok with your installed bin
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			parallelism, _ := cmd.Flags().GetInt("parallelism")
 
-			return gobin.DiagnoseBinaries(cmd.Context(), parallelism)
+			return gobin.DiagnoseBinaries(cmd.Context(), asJSON, parallelism)
 		},
 	}
+
+	cmd.Flags().BoolVar(&asJSON, "json", false, "prints the result as JSON")
+
+	return cmd
 }
 
 // newInfoCmd creates a info command to print information about a binary.
@@ -298,7 +304,9 @@ func newInfoCmd(
 	fs system.FileSystem,
 	workspace system.Workspace,
 ) *cobra.Command {
-	return &cobra.Command{
+	var asJSON bool
+
+	cmd := &cobra.Command{
 		Use:               "info [binary]",
 		Short:             "Print information about a binary",
 		Args:              cobra.ExactArgs(1),
@@ -309,9 +317,13 @@ func newInfoCmd(
 				return err
 			}
 
-			return gobin.PrintBinaryInfo(bins[0])
+			return gobin.PrintBinaryInfo(bins[0], asJSON)
 		},
 	}
+
+	cmd.Flags().BoolVar(&asJSON, "json", false, "prints the result as JSON")
+
+	return cmd
 }
 
 // newInstallCmd creates a install command to install packages.
@@ -388,7 +400,7 @@ func validateName(name string, packages []string) error {
 
 // newListCmd creates a list command to list installed binaries.
 func newListCmd(gobin *gobin.Gobin) *cobra.Command {
-	var managed bool
+	var managed, asJSON bool
 
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -399,7 +411,7 @@ managed binaries, and mark the ones that are pinned.`,
   gobin list --managed  # List all managed binaries`,
 		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
-			return gobin.ListBinaries(managed)
+			return gobin.ListBinaries(managed, asJSON)
 		},
 	}
 
@@ -410,6 +422,8 @@ managed binaries, and mark the ones that are pinned.`,
 		false,
 		"list all managed binaries",
 	)
+
+	cmd.Flags().BoolVar(&asJSON, "json", false, "prints the result as JSON")
 
 	return cmd
 }
@@ -486,7 +500,7 @@ func newMigrateCmd(
 
 // newOutdatedCmd creates a outdated command to list outdated binaries.
 func newOutdatedCmd(gobin *gobin.Gobin) *cobra.Command {
-	var checkMajor bool
+	var checkMajor, asJSON bool
 
 	cmd := &cobra.Command{
 		Use:   "outdated",
@@ -500,7 +514,7 @@ is pinned, it will check the latest version available for the pinned version. `,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			parallelism, _ := cmd.Flags().GetInt("parallelism")
 
-			return gobin.ListOutdatedBinaries(cmd.Context(), checkMajor, parallelism)
+			return gobin.ListOutdatedBinaries(cmd.Context(), checkMajor, asJSON, parallelism)
 		},
 	}
 
@@ -511,6 +525,8 @@ is pinned, it will check the latest version available for the pinned version. `,
 		false,
 		"checks for major versions",
 	)
+
+	cmd.Flags().BoolVar(&asJSON, "json", false, "prints the result as JSON")
 
 	return cmd
 }

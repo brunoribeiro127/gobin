@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -103,6 +104,7 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 	localBuild.GoVersion = allIssues.GoVersion
 
 	cases := map[string]struct {
+		asJSON                  bool
 		mockListBinariesErr     error
 		callListBrokenLinks     bool
 		mockListBrokenLinks     []string
@@ -130,11 +132,11 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 ✗ broken
     broken link     /target does not exist                   gobin uninstall broken
 ✗ tool1  v1.0.0
-    duplicated      found more than once in PATH, the first one is used:
+    duplicated      found more than once in PATH, the first one is used
                     /home/user/go/bin/tool1
                     /usr/local/bin/tool1
     not managed     gobin cannot switch its versions         gobin migrate tool1
-    pseudo-version  built from a commit, not from a release
+    pseudo version  built from a commit, not from a release
     go version      built with go1.24.5, not go1.23.11       gobin rebuild tool1
     platform        built for darwin/arm64, not linux/amd64  gobin rebuild tool1
     retracted       mock rationale                           gobin upgrade tool1
@@ -150,6 +152,74 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
                     GO-2025-3770
 
 5 binaries checked, 4 with issues
+`,
+		},
+		"success-json": {
+			asJSON:              true,
+			callListBrokenLinks: true,
+			mockDiagnostics: map[string]model.BinaryDiagnostic{
+				"tool1": {
+					Name:             "tool1",
+					Version:          "v1.0.0",
+					NotInPath:        true,
+					DuplicatesInPath: allIssues.DuplicatesInPath,
+					Vulnerabilities:  allIssues.Vulnerabilities[:1],
+				},
+				"tool2": {Name: "tool2"},
+			},
+			expectedStdOut: `[
+  {
+    "name": "tool1",
+    "version": "v1.0.0",
+    "issues": [
+      {
+        "type": "not-in-path",
+        "details": "its directory is not in PATH"
+      },
+      {
+        "type": "duplicated",
+        "details": "found more than once in PATH, the first one is used",
+        "paths": [
+          "/home/user/go/bin/tool1",
+          "/usr/local/bin/tool1"
+        ]
+      },
+      {
+        "type": "vulnerable",
+        "details": "1 known vulnerability",
+        "command": "gobin upgrade tool1",
+        "vulnerabilities": [
+          {
+            "id": "GO-2025-3770",
+            "url": "https://pkg.go.dev/vuln/GO-2025-3770"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "tool2",
+    "issues": []
+  }
+]
+`,
+		},
+		"error-json-failed-check": {
+			asJSON:              true,
+			callListBrokenLinks: true,
+			mockDiagnostics: map[string]model.BinaryDiagnostic{
+				"tool1": {Name: "tool1", FailedChecks: []error{errUnexpected}},
+			},
+			expectedErr: "some checks could not be done",
+			expectedStdOut: `[
+  {
+    "name": "tool1",
+    "issues": [],
+    "failedChecks": [
+      "unexpected error"
+    ]
+  }
+]
 `,
 		},
 		"error-diagnose-binary": {
@@ -230,7 +300,7 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 
 			var stdOut bytes.Buffer
 			gobin := gobin.NewGobin(binaryManager, fs, nil, writer(&stdOut, tc.writeErr), false, false, workspace)
-			assertError(t, tc.expectedErr, gobin.DiagnoseBinaries(t.Context(), 2))
+			assertError(t, tc.expectedErr, gobin.DiagnoseBinaries(t.Context(), tc.asJSON, 2))
 			assert.Equal(t, tc.expectedStdOut, stdOut.String())
 		})
 	}
@@ -356,10 +426,12 @@ func TestGobin_ListBinaries(t *testing.T) {
 	managed.IsManaged = true
 	unpinned := newBinaryInfo("tool", "example.com/org/tool", "v1.1.0")
 	pinned := newBinaryInfo("tool", "example.com/org/tool/v2", "v2.1.0")
-	pinned.IsPinned = true
+	pinned.IsPinned, pinned.IsManaged = true, true
+	pinned.FullPath, pinned.InstallPath = "/internal/tool@v2.1.0", "/internal/tool@v2.1.0"
 
 	cases := map[string]struct {
 		managed                  bool
+		asJSON                   bool
 		useColors                bool
 		mockGetAllBinaryInfos    []model.BinaryInfo
 		mockGetAllBinaryInfosErr error
@@ -389,6 +461,34 @@ func TestGobin_ListBinaries(t *testing.T) {
 		},
 		"success-none-installed": {expectedStdOut: "No binaries installed\n"},
 		"success-none-managed":   {managed: true, expectedStdOut: "No managed binaries\n"},
+		"success-json-managed": {
+			managed:               true,
+			asJSON:                true,
+			mockGetAllBinaryInfos: []model.BinaryInfo{pinned},
+			expectedStdOut: `[
+  {
+    "name": "tool",
+    "path": "/internal/tool@v2.1.0",
+    "installPath": "/internal/tool@v2.1.0",
+    "managed": true,
+    "pinned": true,
+    "package": "",
+    "module": {
+      "path": "example.com/org/tool/v2",
+      "version": "v2.1.0"
+    },
+    "goVersion": "",
+    "os": "",
+    "arch": ""
+  }
+]
+`,
+		},
+		"success-json-none": {
+			asJSON:                true,
+			mockGetAllBinaryInfos: []model.BinaryInfo{},
+			expectedStdOut:        "[]\n",
+		},
 		"error-get-all-binary-infos": {
 			mockGetAllBinaryInfosErr: errUnexpected,
 			expectedErr:              "unexpected error",
@@ -412,7 +512,7 @@ func TestGobin_ListBinaries(t *testing.T) {
 			gobin := gobin.NewGobin(
 				binaryManager, nil, nil, writer(&stdOut, tc.writeErr), false, tc.useColors, nil,
 			)
-			assertError(t, tc.expectedErr, gobin.ListBinaries(tc.managed))
+			assertError(t, tc.expectedErr, gobin.ListBinaries(tc.managed, tc.asJSON))
 			assert.Equal(t, tc.expectedStdOut, stdOut.String())
 		})
 	}
@@ -437,6 +537,7 @@ func TestGobin_ListOutdatedBinaries(t *testing.T) {
 	other := newBinaryInfo("tool3", "example.com/org/tool3", "v1.0.0")
 
 	cases := map[string]struct {
+		asJSON                   bool
 		mockGetAllBinaryInfosErr error
 		mockUpgradeInfos         []model.BinaryUpgradeInfo
 		callOther                bool
@@ -457,6 +558,40 @@ func TestGobin_ListOutdatedBinaries(t *testing.T) {
 			callOther:      true,
 			mockOtherErr:   toolchain.ErrBinaryBuiltWithoutGoModules,
 			expectedStdOut: "\033[32m✓\033[0m All binaries are up to date\n",
+		},
+		"error-json-with-outdated": {
+			asJSON:           true,
+			mockUpgradeInfos: []model.BinaryUpgradeInfo{outdated},
+			callOther:        true,
+			mockOtherErr:     errUnexpected,
+			expectedErr:      `error checking binary "tool3": unexpected error`,
+			expectedStdOut: `[
+  {
+    "name": "tool1",
+    "path": "/go/bin/tool1",
+    "installPath": "",
+    "managed": false,
+    "pinned": false,
+    "package": "",
+    "module": {
+      "path": "example.com/org/tool1",
+      "version": "v0.1.0"
+    },
+    "goVersion": "",
+    "os": "",
+    "arch": "",
+    "latestModule": {
+      "path": "example.com/org/tool1",
+      "version": "v0.2.0"
+    }
+  }
+]
+`,
+		},
+		"success-json-up-to-date": {
+			asJSON:           true,
+			mockUpgradeInfos: []model.BinaryUpgradeInfo{upToDate},
+			expectedStdOut:   "[]\n",
 		},
 		"error-with-outdated": {
 			mockUpgradeInfos: []model.BinaryUpgradeInfo{outdated},
@@ -507,7 +642,7 @@ func TestGobin_ListOutdatedBinaries(t *testing.T) {
 
 			var stdOut bytes.Buffer
 			gobin := gobin.NewGobin(binaryManager, nil, nil, writer(&stdOut, tc.writeErr), false, true, nil)
-			assertError(t, tc.expectedErr, gobin.ListOutdatedBinaries(t.Context(), true, 2))
+			assertError(t, tc.expectedErr, gobin.ListOutdatedBinaries(t.Context(), true, tc.asJSON, 2))
 			assert.Equal(t, tc.expectedStdOut, stdOut.String())
 		})
 	}
@@ -616,7 +751,8 @@ func TestGobin_PrintBinaryInfo(t *testing.T) {
 
 	managed := newBinaryInfo("tool", "example.com/org/tool", "v0.1.0")
 	managed.FullPath = path
-	managed.IsManaged = true
+	managed.IsManaged, managed.IsPinned = true, true
+	managed.PinnedVersion = model.NewLatestVersion()
 	managed.InstallPath = "/internal/tool@v0.1.0"
 	managed.PackagePath = "example.com/org/tool/cmd/tool"
 	managed.ModuleSum = "h1:sum="
@@ -626,11 +762,13 @@ func TestGobin_PrintBinaryInfo(t *testing.T) {
 
 	unmanaged := managed
 	unmanaged.InstallPath = path
-	unmanaged.IsManaged = false
+	unmanaged.IsManaged, unmanaged.IsPinned = false, false
+	unmanaged.PinnedVersion = ""
 	unmanaged.ModuleSum = ""
 	unmanaged.CommitRevision, unmanaged.CommitTime = "dac745d", "2025-07-29T19:14:54Z"
 
 	cases := map[string]struct {
+		asJSON               bool
 		mockGetBinaryInfo    model.BinaryInfo
 		mockGetBinaryInfoErr error
 		callGetFileSize      bool
@@ -675,6 +813,35 @@ Env Vars    CGO_ENABLED=1
             GOFLAGS=-trimpath
 `,
 		},
+		"success-json": {
+			asJSON:            true,
+			mockGetBinaryInfo: managed,
+			callGetFileSize:   true,
+			expectedStdOut: `{
+  "name": "tool",
+  "path": ` + strconv.Quote(path) + `,
+  "installPath": "/internal/tool@v0.1.0",
+  "managed": true,
+  "pinned": true,
+  "pinnedVersion": "latest",
+  "size": 8123456,
+  "package": "example.com/org/tool/cmd/tool",
+  "module": {
+    "path": "example.com/org/tool",
+    "version": "v0.1.0"
+  },
+  "moduleSum": "h1:sum=",
+  "goVersion": "go1.24.5",
+  "os": "darwin",
+  "arch": "arm64",
+  "feature": "v8.0",
+  "envVars": [
+    "CGO_ENABLED=1",
+    "GOFLAGS=-trimpath"
+  ]
+}
+`,
+		},
 		"error-get-file-size": {
 			mockGetBinaryInfo:  managed,
 			callGetFileSize:    true,
@@ -703,7 +870,7 @@ Env Vars    CGO_ENABLED=1
 
 			var stdOut bytes.Buffer
 			gobin := gobin.NewGobin(binaryManager, fs, nil, &stdOut, false, false, workspace)
-			assertError(t, tc.expectedErr, gobin.PrintBinaryInfo(model.NewBinaryFromString("tool")))
+			assertError(t, tc.expectedErr, gobin.PrintBinaryInfo(model.NewBinaryFromString("tool"), tc.asJSON))
 			assert.Equal(t, tc.expectedStdOut, stdOut.String())
 		})
 	}

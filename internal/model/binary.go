@@ -29,9 +29,9 @@ func ValidateBinaryName(name string) error {
 
 // Binary represents a binary.
 type Binary struct {
-	Name      string
-	Version   Version
-	Extension string
+	Name      string  `json:"name"`
+	Version   Version `json:"-"`
+	Extension string  `json:"-"`
 }
 
 // NewBinary creates a new binary with the given name, version and extension.

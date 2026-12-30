@@ -67,13 +67,13 @@ task install
 | Command                | Description                                                  | Flags                                                                                                                                                              |
 |------------------------|--------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `completion [shell]`   | Generate shell completion scripts                            |                                                                                                                                                                    |
-| `doctor`               | Find issues in the installed binaries, and how to solve them |                                                                                                                                                                    |
-| `info [binary]`        | Show info about a binary                                     |                                                                                                                                                                    |
+| `doctor`               | Find issues in the installed binaries, and how to solve them | `--json` – print as JSON                                                                                                                                           |
+| `info [binary]`        | Show info about a binary                                     | `--json` – print as JSON                                                                                                                                           |
 | `install [packages]`   | Install and pin packages                                     | `-k`, `--kind` – pin kind: [latest (default), major, minor]<br>`--name` – binary name, instead of the default one                                                  |
-| `list`                 | List installed binaries                                      | `-m`, `--managed` – list all managed binaries                                                                                                                      |
+| `list`                 | List installed binaries                                      | `-m`, `--managed` – list all managed binaries<br>`--json` – print as JSON                                                                                          |
 | `man [directory]`      | Generate the man pages                                       |                                                                                                                                                                    |
 | `migrate [binaries]`   | Migrate binaries to be managed internally                    | `-a`, `--all` – migrate all binaries in the Go binary path<br>`-n`, `--dry-run` – show what would be migrated                                                      |
-| `outdated`             | List outdated binaries                                       | `-m`, `--major` – include major version updates                                                                                                                    |
+| `outdated`             | List outdated binaries                                       | `-m`, `--major` – include major version updates<br>`--json` – print as JSON                                                                                        |
 | `pin [binaries]`       | Pin binaries to the Go binary path                           | `-k`, `--kind` – pin kind: [latest (default), major, minor]                                                                                                        |
 | `prune [binaries]`     | Delete managed binaries that are not pinned                  | `-a`, `--all` – prune all binaries, after asking for confirmation<br>`-y`, `--yes` – do not ask for confirmation<br>`-n`, `--dry-run` – show what would be deleted |
 | `rebuild [binaries]`   | Rebuild specific binaries or all with --all                  | `-a`, `--all` – rebuild all binaries                                                                                                                               |
@@ -109,6 +109,12 @@ To see what `migrate`, `prune` or `upgrade` would do, without changing anything,
 In a terminal, commands that take longer also show the current step of each binary while they work, except with `--verbose`. Colors are only used in a terminal, and never if the `NO_COLOR` environment variable is set.
 
 Errors are printed at the end. The exit code is 1 if there is any error, or 130 if the command is stopped with Ctrl-C.
+
+For scripts, `list`, `outdated`, `info` and `doctor` can print JSON. For example, to get the names of the vulnerable binaries:
+
+```sh
+gobin doctor --json | jq -r '.[] | select(any(.issues[]; .type == "vulnerable")) | .name'
+```
 
 ### Man Pages
 

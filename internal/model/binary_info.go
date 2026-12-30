@@ -8,24 +8,27 @@ import (
 	"golang.org/x/mod/module"
 )
 
-// BinaryInfo represents the information for a binary.
+// BinaryInfo represents the information for a binary. Commands print it as JSON,
+// so scripts depend on the names of its fields.
 type BinaryInfo struct {
-	Binary         Binary
-	FullPath       string
-	InstallPath    string
-	PackagePath    string
-	Module         Module
-	ModuleSum      string
-	GoVersion      string
-	CommitRevision string
-	CommitTime     string
-	OS             string
-	Arch           string
-	Feature        string
-	EnvVars        []string
+	Binary
 
-	IsManaged bool
-	IsPinned  bool
+	FullPath       string   `json:"path"`
+	InstallPath    string   `json:"installPath"`
+	IsManaged      bool     `json:"managed"`
+	IsPinned       bool     `json:"pinned"`
+	PinnedVersion  Version  `json:"pinnedVersion,omitempty"`
+	Size           int64    `json:"size,omitempty"`
+	PackagePath    string   `json:"package"`
+	Module         Module   `json:"module"`
+	ModuleSum      string   `json:"moduleSum,omitempty"`
+	CommitRevision string   `json:"commit,omitempty"`
+	CommitTime     string   `json:"commitTime,omitempty"`
+	GoVersion      string   `json:"goVersion"`
+	OS             string   `json:"os"`
+	Arch           string   `json:"arch"`
+	Feature        string   `json:"feature,omitempty"`
+	EnvVars        []string `json:"envVars,omitempty"`
 }
 
 // GetPin returns the name that the binary was installed with, and the kind and
@@ -75,8 +78,8 @@ func (b BinaryInfo) IsSameTool(other BinaryInfo) bool {
 type BinaryUpgradeInfo struct {
 	BinaryInfo
 
-	LatestModule       Module
-	IsUpgradeAvailable bool
+	LatestModule       Module `json:"latestModule"`
+	IsUpgradeAvailable bool   `json:"-"`
 }
 
 // VersionChange returns the current and latest versions, to show to the user.

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -36,6 +37,9 @@ const (
 	// maxVulnerabilities is how many vulnerabilities doctor shows for a binary,
 	// unless the output is verbose.
 	maxVulnerabilities = 3
+
+	// notInPathIssue is the type of the issue for a binary that is not in PATH.
+	notInPathIssue = "not-in-path"
 )
 
 // Gobin is an application that manages Go binaries.
@@ -76,8 +80,8 @@ func NewGobin(
 // binary directory, and the commands that may solve them. It returns an error if
 // the binaries cannot be listed, or if any check fails. The command runs in
 // parallel, launching go routines to diagnose binaries up to the given
-// parallelism.
-func (g *Gobin) DiagnoseBinaries(ctx context.Context, parallelism int) error {
+// parallelism. If asJSON is true, it prints all binaries as JSON instead.
+func (g *Gobin) DiagnoseBinaries(ctx context.Context, asJSON bool, parallelism int) error {
 	bins, err := g.fs.ListBinaries(g.workspace.GetGoBinPath())
 	if err != nil {
 		return err
@@ -89,8 +93,8 @@ func (g *Gobin) DiagnoseBinaries(ctx context.Context, parallelism int) error {
 	}
 
 	var (
-		mutex sync.Mutex
-		diags = make([]model.BinaryDiagnostic, 0, len(bins)+len(brokenLinks))
+		mutex   sync.Mutex
+		reports = make([]model.DiagnosticReport, 0, len(bins)+len(brokenLinks))
 	)
 
 	for _, link := range brokenLinks {
@@ -99,7 +103,9 @@ func (g *Gobin) DiagnoseBinaries(ctx context.Context, parallelism int) error {
 			return linkErr
 		}
 
-		diags = append(diags, model.BinaryDiagnostic{Name: filepath.Base(link), BrokenLink: target})
+		reports = append(reports, newDiagnosticReport(
+			model.BinaryDiagnostic{Name: filepath.Base(link), BrokenLink: target},
+		))
 	}
 
 	diagErr := runWithProgress(ctx, g, parallelism, bins, filepath.Base, "", "",
@@ -115,7 +121,7 @@ func (g *Gobin) DiagnoseBinaries(ctx context.Context, parallelism int) error {
 
 			mutex.Lock()
 			defer mutex.Unlock()
-			diags = append(diags, diag)
+			reports = append(reports, newDiagnosticReport(diag))
 
 			return result{}, nil
 		},
@@ -125,12 +131,19 @@ func (g *Gobin) DiagnoseBinaries(ctx context.Context, parallelism int) error {
 		return diagErr
 	}
 
-	if err = g.printDiagnostics(ctx, diags); err != nil {
+	slices.SortFunc(reports, func(a, b model.DiagnosticReport) int { return strings.Compare(a.Name, b.Name) })
+
+	if asJSON {
+		err = g.printJSON(reports)
+	} else {
+		err = g.printDiagnostics(ctx, reports)
+	}
+	if err != nil {
 		return err
 	}
 
 	// The report has the reason of each failed check.
-	if slices.ContainsFunc(diags, func(d model.BinaryDiagnostic) bool { return len(d.FailedChecks) > 0 }) {
+	if slices.ContainsFunc(reports, func(r model.DiagnosticReport) bool { return len(r.FailedChecks) > 0 }) {
 		return errors.Join(diagErr, errors.New("some checks could not be done"))
 	}
 
@@ -176,11 +189,22 @@ func (g *Gobin) InstallPackages(
 // ListBinaries prints a table with the binaries in the Go binary directory, or
 // with the managed binaries if managed is true. It marks the ones that are not
 // managed, or the managed ones that are pinned. It returns an error if the
-// binaries cannot be listed.
-func (g *Gobin) ListBinaries(managed bool) error {
+// binaries cannot be listed. If asJSON is true, it prints them as JSON instead.
+func (g *Gobin) ListBinaries(managed, asJSON bool) error {
 	binInfos, err := g.binaryManager.GetAllBinaryInfos(managed)
 	if err != nil {
 		return err
+	}
+
+	slices.SortFunc(binInfos, func(a, b model.BinaryInfo) int {
+		return cmp.Or(
+			strings.Compare(a.Binary.Name, b.Binary.Name),
+			b.Module.Version.Compare(a.Module.Version),
+		)
+	})
+
+	if asJSON {
+		return g.printJSON(binInfos)
 	}
 
 	if len(binInfos) == 0 {
@@ -192,13 +216,6 @@ func (g *Gobin) ListBinaries(managed bool) error {
 		_, err = fmt.Fprintln(g.stdOut, message)
 		return err
 	}
-
-	slices.SortFunc(binInfos, func(a, b model.BinaryInfo) int {
-		return cmp.Or(
-			strings.Compare(a.Binary.Name, b.Binary.Name),
-			b.Module.Version.Compare(a.Module.Version),
-		)
-	})
 
 	rows := [][]string{{"NAME", "VERSION", "MODULE", ""}}
 	for _, info := range binInfos {
@@ -218,10 +235,12 @@ func (g *Gobin) ListBinaries(managed bool) error {
 // ListOutdatedBinaries prints a table with the outdated binaries in the Go binary
 // directory, and how to upgrade them. It returns an error if the binaries cannot
 // be listed or checked. The command runs in parallel, launching go routines to
-// check the binaries up to the given parallelism.
+// check the binaries up to the given parallelism. If asJSON is true, it prints the
+// binaries as JSON instead.
 func (g *Gobin) ListOutdatedBinaries(
 	ctx context.Context,
 	checkMajor bool,
+	asJSON bool,
 	parallelism int,
 ) error {
 	binInfos, err := g.binaryManager.GetAllBinaryInfos(false)
@@ -260,6 +279,14 @@ func (g *Gobin) ListOutdatedBinaries(
 		return checkErr
 	}
 
+	slices.SortFunc(outdated, func(a, b model.BinaryUpgradeInfo) int {
+		return strings.Compare(a.Binary.Name, b.Binary.Name)
+	})
+
+	if asJSON {
+		return errors.Join(checkErr, g.printJSON(outdated))
+	}
+
 	if len(outdated) == 0 {
 		if checkErr == nil {
 			_, err = fmt.Fprintln(g.stdOut, g.colorize("✓", "green")+" All binaries are up to date")
@@ -267,10 +294,6 @@ func (g *Gobin) ListOutdatedBinaries(
 
 		return errors.Join(checkErr, err)
 	}
-
-	slices.SortFunc(outdated, func(a, b model.BinaryUpgradeInfo) int {
-		return strings.Compare(a.Binary.Name, b.Binary.Name)
-	})
 
 	rows := [][]string{{"NAME", "CURRENT", "LATEST", "MODULE"}}
 	for _, info := range outdated {
@@ -337,8 +360,8 @@ func (g *Gobin) PinBinaries(ctx context.Context, kind model.Kind, bins ...model.
 }
 
 // PrintBinaryInfo prints the information of a binary. It returns an error if the
-// binary cannot be found.
-func (g *Gobin) PrintBinaryInfo(bin model.Binary) error {
+// binary cannot be found. If asJSON is true, it prints the information as JSON.
+func (g *Gobin) PrintBinaryInfo(bin model.Binary, asJSON bool) error {
 	info, err := g.binaryManager.GetBinaryInfo(
 		filepath.Join(g.workspace.GetGoBinPath(), bin.String()),
 	)
@@ -346,15 +369,18 @@ func (g *Gobin) PrintBinaryInfo(bin model.Binary) error {
 		return binaryError("getting info for", bin.String(), err)
 	}
 
-	size, err := g.fs.GetFileSize(info.FullPath)
+	info.Size, err = g.fs.GetFileSize(info.FullPath)
 	if err != nil {
 		return binaryError("getting info for", bin.String(), err)
 	}
 
-	location, pinned := "not managed", "no"
+	if asJSON {
+		return g.printJSON(info)
+	}
+
+	location := "not managed"
 	if info.IsManaged {
-		_, _, version := info.GetPin()
-		location, pinned = info.InstallPath, version.String()
+		location = info.InstallPath
 	}
 
 	rows := [][]string{
@@ -362,8 +388,8 @@ func (g *Gobin) PrintBinaryInfo(bin model.Binary) error {
 		{""},
 		{"Path", info.FullPath},
 		{"Location", location},
-		{"Pinned", pinned},
-		{"Size", formatSize(size)},
+		{"Pinned", cmp.Or(info.PinnedVersion.String(), "no")},
+		{"Size", formatSize(info.Size)},
 		{"Package", info.PackagePath},
 		{"Module", info.Module.String()},
 		{"Module Sum", cmp.Or(info.ModuleSum, "none")},
@@ -786,29 +812,31 @@ func checkLinkConflicts(packages []model.Package, kind model.Kind) error {
 
 // printDiagnostics prints the report of the doctor command. The Go binary
 // directory missing in PATH affects all binaries, so it is reported only once.
-func (g *Gobin) printDiagnostics(ctx context.Context, diags []model.BinaryDiagnostic) error {
-	slices.SortFunc(diags, func(a, b model.BinaryDiagnostic) int { return strings.Compare(a.Name, b.Name) })
-
+func (g *Gobin) printDiagnostics(ctx context.Context, reports []model.DiagnosticReport) error {
 	var rows [][]string
 	var notInPath bool
 	var withIssues, incomplete int
 
-	for _, diag := range diags {
-		notInPath = notInPath || diag.NotInPath
-		diag.NotInPath = false
+	for _, report := range reports {
+		issues := slices.DeleteFunc(
+			slices.Clone(report.Issues),
+			func(i model.Issue) bool { return i.Type == notInPathIssue },
+		)
+		notInPath = notInPath || len(issues) < len(report.Issues)
+		report.Issues = issues
 
 		symbol := g.colorize("?", "grey")
-		if diag.HasIssues() {
+		if len(report.Issues) > 0 {
 			withIssues++
 			symbol = g.colorize("✗", "red")
 		}
-		if len(diag.FailedChecks) > 0 {
+		if len(report.FailedChecks) > 0 {
 			incomplete++
 		}
 
-		if diag.HasIssues() || len(diag.FailedChecks) > 0 {
-			rows = append(rows, []string{strings.TrimSpace(symbol + " " + diag.Name + columnGap + diag.Version)})
-			rows = append(rows, g.getDiagnosticRows(ctx, diag)...)
+		if len(report.Issues) > 0 || len(report.FailedChecks) > 0 {
+			rows = append(rows, []string{strings.TrimSpace(symbol + " " + report.Name + columnGap + report.Version)})
+			rows = append(rows, g.getDiagnosticRows(ctx, report)...)
 		}
 	}
 
@@ -822,7 +850,7 @@ func (g *Gobin) printDiagnostics(ctx context.Context, diags []model.BinaryDiagno
 		rows = append(rows, []string{""})
 	}
 
-	summary := fmt.Sprintf("%d binaries checked, %d with issues", len(diags), withIssues)
+	summary := fmt.Sprintf("%d binaries checked, %d with issues", len(reports), withIssues)
 	if incomplete > 0 {
 		summary += fmt.Sprintf(", %d not fully checked", incomplete)
 	}
@@ -832,75 +860,97 @@ func (g *Gobin) printDiagnostics(ctx context.Context, diags []model.BinaryDiagno
 
 // getDiagnosticRows returns a row for each issue of a binary, with the details
 // and the command that may solve it, if any.
-func (g *Gobin) getDiagnosticRows(ctx context.Context, diag model.BinaryDiagnostic) [][]string {
+func (g *Gobin) getDiagnosticRows(ctx context.Context, report model.DiagnosticReport) [][]string {
+	var rows [][]string
+	for _, issue := range report.Issues {
+		row := []string{"    " + strings.ReplaceAll(issue.Type, "-", " "), issue.Details}
+		if issue.Command != "" {
+			row = append(row, g.colorize(issue.Command, "green"))
+		}
+		rows = append(rows, row)
+
+		for _, path := range issue.Paths {
+			rows = append(rows, []string{"", path})
+		}
+
+		for _, line := range getVulnerabilityLines(ctx, issue.Vulnerabilities) {
+			rows = append(rows, []string{"", line})
+		}
+	}
+
+	for _, failure := range report.FailedChecks {
+		rows = append(rows, []string{"    not checked", strings.ReplaceAll(failure, "\n", " ")})
+	}
+
+	return rows
+}
+
+// newDiagnosticReport creates the report for the diagnostic of a binary. Each
+// issue has the command that may solve it, if any.
+func newDiagnosticReport(diag model.BinaryDiagnostic) model.DiagnosticReport {
+	issues := []model.Issue{}
+	add := func(found bool, issueType, details, command string) {
+		if !found {
+			return
+		}
+
+		if command != "" {
+			command = "gobin " + command + " " + diag.Name
+		}
+		issues = append(issues, model.Issue{Type: issueType, Details: details, Command: command})
+	}
+
 	rebuild, upgrade := "rebuild", "upgrade"
 	if diag.IsOrphaned {
 		// Binaries built from local source code cannot be downloaded again.
 		rebuild, upgrade = "", ""
 	}
 
-	vulnerabilities := "1 known vulnerability"
-	if count := len(diag.Vulnerabilities); count > 1 {
-		vulnerabilities = fmt.Sprintf("%d known vulnerabilities", count)
+	add(diag.BrokenLink != "", "broken-link", diag.BrokenLink+" does not exist", "uninstall")
+	add(diag.NotInPath, notInPathIssue, "its directory is not in PATH", "")
+	if len(diag.DuplicatesInPath) > 0 {
+		issues = append(issues, model.Issue{
+			Type:    "duplicated",
+			Details: "found more than once in PATH, the first one is used",
+			Paths:   diag.DuplicatesInPath,
+		})
+	}
+	add(diag.IsNotManaged, "not-managed", "gobin cannot switch its versions", "migrate")
+	add(diag.IsPseudoVersion, "pseudo-version", "built from a commit, not from a release", "")
+	add(diag.NotBuiltWithGoModules, "no-modules", "built without Go modules (GO111MODULE=off)", "")
+	add(diag.IsOrphaned, "local-build", "unknown source, likely built locally", "")
+	add(diag.GoVersion.Actual != diag.GoVersion.Expected, "go-version",
+		"built with "+diag.GoVersion.Actual+", not "+diag.GoVersion.Expected, rebuild)
+	add(diag.Platform.Actual != diag.Platform.Expected, "platform",
+		"built for "+diag.Platform.Actual+", not "+diag.Platform.Expected, rebuild)
+	add(diag.Retracted != "", "retracted", diag.Retracted, upgrade)
+	add(diag.Deprecated != "", "deprecated", diag.Deprecated, "")
+
+	if count := len(diag.Vulnerabilities); count > 0 {
+		details := "1 known vulnerability"
+		if count > 1 {
+			details = fmt.Sprintf("%d known vulnerabilities", count)
+		}
+
+		add(true, "vulnerable", details, upgrade)
+		issues[len(issues)-1].Vulnerabilities = diag.Vulnerabilities
 	}
 
-	var rows [][]string
-	for _, issue := range []struct {
-		found   bool
-		name    string
-		details string
-		command string
-		more    []string
-	}{
-		{diag.BrokenLink != "", "broken link", diag.BrokenLink + " does not exist", "uninstall", nil},
-		{
-			len(diag.DuplicatesInPath) > 0, "duplicated", "found more than once in PATH, the first one is used:", "",
-			diag.DuplicatesInPath,
-		},
-		{diag.IsNotManaged, "not managed", "gobin cannot switch its versions", "migrate", nil},
-		{diag.IsPseudoVersion, "pseudo-version", "built from a commit, not from a release", "", nil},
-		{diag.NotBuiltWithGoModules, "no modules", "built without Go modules (GO111MODULE=off)", "", nil},
-		{diag.IsOrphaned, "local build", "unknown source, likely built locally", "", nil},
-		{
-			diag.GoVersion.Actual != diag.GoVersion.Expected, "go version",
-			"built with " + diag.GoVersion.Actual + ", not " + diag.GoVersion.Expected, rebuild, nil,
-		},
-		{
-			diag.Platform.Actual != diag.Platform.Expected, "platform",
-			"built for " + diag.Platform.Actual + ", not " + diag.Platform.Expected, rebuild, nil,
-		},
-		{diag.Retracted != "", "retracted", diag.Retracted, upgrade, nil},
-		{diag.Deprecated != "", "deprecated", diag.Deprecated, "", nil},
-		{
-			len(diag.Vulnerabilities) > 0, "vulnerable", vulnerabilities, upgrade,
-			getVulnerabilityLines(ctx, diag.Vulnerabilities),
-		},
-	} {
-		if !issue.found {
-			continue
-		}
-
-		row := []string{"    " + issue.name, issue.details}
-		if issue.command != "" {
-			row = append(row, g.colorize("gobin "+issue.command+" "+diag.Name, "green"))
-		}
-
-		rows = append(rows, row)
-		for _, line := range issue.more {
-			rows = append(rows, []string{"", line})
-		}
-	}
-
+	report := model.DiagnosticReport{Name: diag.Name, Version: diag.Version, Issues: issues}
 	for _, err := range diag.FailedChecks {
-		rows = append(rows, []string{"    not checked", strings.ReplaceAll(err.Error(), "\n", " ")})
+		report.FailedChecks = append(report.FailedChecks, err.Error())
 	}
 
-	return rows
+	return report
 }
 
 // getVulnerabilityLines returns the first vulnerabilities in a single line, or
 // each of them with its link if the output is verbose.
 func getVulnerabilityLines(ctx context.Context, vulns []model.Vulnerability) []string {
+	if len(vulns) == 0 {
+		return nil
+	}
+
 	var ids, lines []string
 	for _, vuln := range vulns {
 		ids = append(ids, vuln.ID)
@@ -919,6 +969,15 @@ func getVulnerabilityLines(ctx context.Context, vulns []model.Vulnerability) []s
 		"%s and %d more (see all with --verbose)",
 		strings.Join(ids[:maxVulnerabilities], ", "), len(ids)-maxVulnerabilities,
 	)}
+}
+
+// printJSON prints a value as JSON.
+func (g *Gobin) printJSON(value any) error {
+	encoder := json.NewEncoder(g.stdOut)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("", "  ")
+
+	return encoder.Encode(value)
 }
 
 // printRows prints rows with aligned columns. The last cell of a row can have

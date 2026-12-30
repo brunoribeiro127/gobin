@@ -288,6 +288,12 @@ func (m *GoBinaryManager) GetBinaryInfo(path string) (model.BinaryInfo, error) {
 		}
 	}
 
+	// A managed binary is pinned by a link to it.
+	if binInfo.IsManaged && installPath != path {
+		binInfo.IsPinned = true
+		_, _, binInfo.PinnedVersion = binInfo.GetPin()
+	}
+
 	return binInfo, nil
 }
 

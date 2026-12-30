@@ -27,18 +27,20 @@ type BinaryDiagnostic struct {
 	FailedChecks []error
 }
 
-// HasIssues returns whether the binary has any issues.
-func (d BinaryDiagnostic) HasIssues() bool {
-	return d.NotInPath ||
-		len(d.DuplicatesInPath) > 0 ||
-		d.IsNotManaged ||
-		d.IsPseudoVersion ||
-		d.NotBuiltWithGoModules ||
-		d.IsOrphaned ||
-		d.GoVersion.Actual != d.GoVersion.Expected ||
-		d.Platform.Actual != d.Platform.Expected ||
-		d.Retracted != "" ||
-		d.Deprecated != "" ||
-		len(d.Vulnerabilities) > 0 ||
-		d.BrokenLink != ""
+// DiagnosticReport is what the doctor command shows about a binary.
+type DiagnosticReport struct {
+	Name         string   `json:"name"`
+	Version      string   `json:"version,omitempty"`
+	Issues       []Issue  `json:"issues"`
+	FailedChecks []string `json:"failedChecks,omitempty"`
+}
+
+// Issue is a problem found in a binary. Scripts depend on the types, and on the
+// names of the JSON fields.
+type Issue struct {
+	Type            string          `json:"type"`
+	Details         string          `json:"details"`
+	Command         string          `json:"command,omitempty"`
+	Paths           []string        `json:"paths,omitempty"`
+	Vulnerabilities []Vulnerability `json:"vulnerabilities,omitempty"`
 }

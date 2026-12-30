@@ -4,6 +4,7 @@ package e2e_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -92,6 +93,7 @@ func TestGobin(t *testing.T) {
 		"colors are only used in a terminal":                testColors,
 		"man pages are generated":                           testManPages,
 		"dry run changes nothing":                           testDryRun,
+		"json output is valid":                              testJSON,
 		"commands reject missing or invalid args":           testInvalidArgs,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -946,4 +948,22 @@ func testDryRun(t *testing.T, e *environment) {
 
 	assert.Equal(t, links, e.links(t))
 	assert.Equal(t, managed, e.managed(t))
+}
+
+func testJSON(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0")
+
+	for _, tc := range []struct {
+		args     []string
+		expected string
+	}{
+		{[]string{"list"}, `"pinnedVersion": "latest"`},
+		{[]string{"info", exe("tool")}, `"size"`},
+		{[]string{"outdated"}, `"latestModule": {`},
+		{[]string{"doctor"}, `"id": "` + vulnerabilityID + `"`},
+	} {
+		output := e.mustRun(t, append(tc.args, "--json")...).stdout
+		assert.True(t, json.Valid([]byte(output)), "%s: %s", tc.args, output)
+		assert.Contains(t, output, tc.expected, tc.args)
+	}
 }

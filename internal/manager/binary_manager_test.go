@@ -51,10 +51,9 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 	vulns := []model.Vulnerability{{ID: "GO-2025-3770", URL: "https://pkg.go.dev/vuln/GO-2025-3770"}}
 
 	cases := map[string]struct {
-		prepare           func(f *fixture)
-		expected          model.BinaryDiagnostic
-		expectedHasIssues bool
-		expectedErr       error
+		prepare     func(f *fixture)
+		expected    model.BinaryDiagnostic
+		expectedErr error
 	}{
 		"success-no-issues": {
 			prepare: func(f *fixture) {
@@ -92,7 +91,6 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 				Deprecated:       "deprecated",
 				Vulnerabilities:  vulns,
 			},
-			expectedHasIssues: true,
 		},
 		"success-local-build": {
 			prepare: func(f *fixture) {
@@ -107,12 +105,10 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 				GoVersion:    versions{"go1.27.0", "go1.27.0"},
 				Platform:     versions{"linux/amd64", "linux/amd64"},
 			},
-			expectedHasIssues: true,
 		},
 		"success-built-without-go-modules": {
-			prepare:           func(f *fixture) { f.writeFile(f.linkPath("proj"), "MZ") },
-			expected:          model.BinaryDiagnostic{Name: exe("proj"), NotBuiltWithGoModules: true},
-			expectedHasIssues: true,
+			prepare:  func(f *fixture) { f.writeFile(f.linkPath("proj"), "MZ") },
+			expected: model.BinaryDiagnostic{Name: exe("proj"), NotBuiltWithGoModules: true},
 		},
 		"success-failed-checks": {
 			prepare: func(f *fixture) {
@@ -131,7 +127,6 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 					fmt.Errorf("could not check vulnerabilities: %w", errToolchain),
 				},
 			},
-			expectedHasIssues: true,
 		},
 		"error-not-found": {
 			prepare:     func(*fixture) {},
@@ -150,7 +145,6 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 			diagnostic, err := f.manager.DiagnoseBinary(t.Context(), f.linkPath("proj"))
 			require.ErrorIs(t, err, tc.expectedErr)
 			assert.Equal(t, tc.expected, diagnostic)
-			assert.Equal(t, tc.expectedHasIssues, diagnostic.HasIssues())
 		})
 	}
 }
@@ -168,8 +162,8 @@ func TestGoBinaryManager_GetAllBinaryInfos(t *testing.T) {
 	}{
 		"success-go-bin-path": {
 			expected: map[string]binaryState{
-				"proj":    {isManaged: true},
-				"proj-v1": {isManaged: true},
+				"proj":    {isManaged: true, isPinned: true},
+				"proj-v1": {isManaged: true, isPinned: true},
 				"tool":    {},
 			},
 			expectedErr: require.NoError,
@@ -242,6 +236,7 @@ func TestGoBinaryManager_GetBinaryInfo(t *testing.T) {
 		prepare     func(f *fixture)
 		installPath func(f *fixture) string
 		isManaged   bool
+		pinned      model.Version
 		expectedErr error
 	}{
 		"success-unmanaged": {
@@ -252,6 +247,7 @@ func TestGoBinaryManager_GetBinaryInfo(t *testing.T) {
 			prepare:     func(f *fixture) { f.install(projPackage+"@v1.0.0", "", model.KindLatest) },
 			installPath: func(f *fixture) string { return f.managedPath("proj@v1.0.0") },
 			isManaged:   true,
+			pinned:      model.NewLatestVersion(),
 		},
 		"error-not-found": {
 			prepare:     func(*fixture) {},
@@ -288,6 +284,8 @@ func TestGoBinaryManager_GetBinaryInfo(t *testing.T) {
 				Feature:        "v8.0",
 				EnvVars:        []string{"CGO_ENABLED=1"},
 				IsManaged:      tc.isManaged,
+				IsPinned:       tc.isManaged,
+				PinnedVersion:  tc.pinned,
 			}, info)
 		})
 	}

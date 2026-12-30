@@ -12,8 +12,8 @@ const gopkgInPrefix = "gopkg.in/"
 
 // Module represents a module.
 type Module struct {
-	Path    string
-	Version Version
+	Path    string  `json:"path"`
+	Version Version `json:"version"`
 }
 
 // NewModule creates a new module from a module path and version.
