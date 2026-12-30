@@ -102,6 +102,21 @@ func run(ctx context.Context) int {
 		workspace,
 	)
 
+	if err = newRootCmd(gobin, fs, workspace, goEnvErr).ExecuteContext(ctx); err != nil {
+		return 1
+	}
+
+	return 0
+}
+
+// newRootCmd creates the gobin command with all its subcommands. If the Go
+// settings could not be read, goEnvErr makes the commands that need them fail.
+func newRootCmd(
+	gobin *gobin.Gobin,
+	fs system.FileSystem,
+	workspace system.Workspace,
+	goEnvErr error,
+) *cobra.Command {
 	var verbose bool
 	var parallelism int
 
@@ -163,11 +178,7 @@ func run(ctx context.Context) int {
 
 	cmd.AddCommand(newVersionCmd(gobin))
 
-	if err = cmd.ExecuteContext(ctx); err != nil {
-		return 1
-	}
-
-	return 0
+	return cmd
 }
 
 // disableCommands makes the commands fail with an error about the Go settings.
@@ -225,31 +236,20 @@ func newInfoCmd(
 	workspace system.Workspace,
 ) *cobra.Command {
 	return &cobra.Command{
-		Use:   "info [binary]",
-		Short: "Print information about a binary",
-		Args:  cobra.ExactArgs(1),
-		ValidArgsFunction: func(
-			_ *cobra.Command, _ []string, toComplete string,
-		) ([]string, cobra.ShellCompDirective) {
-			bins, err := getBinariesAutoComplete(fs, workspace.GetGoBinPath(), toComplete)
-			if err != nil {
-				return nil, cobra.ShellCompDirectiveError
-			}
-
-			return bins, cobra.ShellCompDirectiveDefault
-		},
-		SilenceErrors: true,
+		Use:               "info [binary]",
+		Short:             "Print information about a binary",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
+		SilenceErrors:     true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 
-			bin := model.NewBinaryFromString(args[0])
-			if !bin.IsValid() {
-				err := fmt.Errorf("invalid binary argument: %s", args[0])
-				fmt.Fprintln(os.Stderr, err.Error())
+			bins, err := parseBinaries(args)
+			if err != nil {
 				return err
 			}
 
-			return gobin.PrintBinaryInfo(bin)
+			return gobin.PrintBinaryInfo(bins[0])
 		},
 	}
 }
@@ -370,8 +370,6 @@ Examples:
 
 // newMigrateCmd creates a migrate command to migrate binaries to be managed
 // internally.
-//
-//nolint:dupl // ignore duplicate code lint check
 func newMigrateCmd(
 	gobin *gobin.Gobin,
 	fs system.FileSystem,
@@ -388,50 +386,22 @@ Examples:
   gobin migrate dlv                        # Migrate specific binary
   gobin migrate dlv golangci-lint mockery  # Migrate multiple binaries  
   gobin migrate --all                 	   # Migrate all binaries`,
-		Args: cobra.ArbitraryArgs,
-		ValidArgsFunction: func(
-			_ *cobra.Command, _ []string, toComplete string,
-		) ([]string, cobra.ShellCompDirective) {
-			bins, err := getBinariesAutoComplete(fs, workspace.GetGoBinPath(), toComplete)
-			if err != nil {
-				return nil, cobra.ShellCompDirectiveError
-			}
-
-			return bins, cobra.ShellCompDirectiveDefault
-		},
-		SilenceErrors: true,
+		Args:              cobra.ArbitraryArgs,
+		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
+		SilenceErrors:     true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 
-			bins := make([]model.Binary, len(args))
-			for i, arg := range args {
-				bin := model.NewBinaryFromString(arg)
-				if !bin.IsValid() {
-					err := fmt.Errorf("invalid binary argument: %s", arg)
-					fmt.Fprintln(os.Stderr, err.Error())
-					return err
-				}
-
-				bins[i] = bin
+			bins, err := parseBinaries(args)
+			if err != nil {
+				return err
 			}
 
-			switch {
-			case migrateAll && len(args) > 0:
-				err := errors.New("cannot use --all with specific binaries")
-				fmt.Fprintln(os.Stderr, err.Error())
+			if err = checkAllFlag(migrateAll, args, "migrate"); err != nil {
 				return err
-
-			case migrateAll:
-				return gobin.MigrateBinaries()
-
-			case len(args) == 0:
-				err := errors.New("no binaries specified (use --all to migrate all)")
-				fmt.Fprintln(os.Stderr, err.Error())
-				return err
-
-			default:
-				return gobin.MigrateBinaries(bins...)
 			}
+
+			return gobin.MigrateBinaries(bins...)
 		},
 	}
 
@@ -503,31 +473,15 @@ Examples:
   gobin pin dlv mockery@3.5                  # Pin multiple binaries to latest version (dlv, mockery)
   gobin pin dlv@v1 --kind major              # Pin latest v1 minor version (dlv-v1)
   gobin pin dlv@v1.25 --kind minor           # Pin latest v1.25 patch version (dlv-v1.25)`,
-		Args: cobra.MinimumNArgs(1),
-		ValidArgsFunction: func(
-			_ *cobra.Command, _ []string, toComplete string,
-		) ([]string, cobra.ShellCompDirective) {
-			bins, err := getBinariesAutoComplete(fs, workspace.GetInternalBinPath(), toComplete)
-			if err != nil {
-				return nil, cobra.ShellCompDirectiveError
-			}
-
-			return bins, cobra.ShellCompDirectiveDefault
-		},
-		SilenceErrors: true,
+		Args:              cobra.MinimumNArgs(1),
+		ValidArgsFunction: completeBinaries(fs, workspace.GetInternalBinPath()),
+		SilenceErrors:     true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 
-			bins := make([]model.Binary, len(args))
-			for i, arg := range args {
-				bin := model.NewBinaryFromString(arg)
-				if !bin.IsValid() {
-					err := fmt.Errorf("invalid binary argument: %s", arg)
-					fmt.Fprintln(os.Stderr, err.Error())
-					return err
-				}
-
-				bins[i] = bin
+			bins, err := parseBinaries(args)
+			if err != nil {
+				return err
 			}
 
 			return gobin.PinBinaries(kind, bins...)
@@ -545,8 +499,6 @@ Examples:
 }
 
 // newPruneCmd creates a prune command to prune binaries.
-//
-//nolint:dupl // ignore duplicate code lint check
 func newPruneCmd(
 	gobin *gobin.Gobin,
 	fs system.FileSystem,
@@ -566,50 +518,22 @@ Examples:
   gobin prune dlv@v1.25.1                # Prune specific binary with patch version
   gobin prune dlv golangci-lint mockery  # Prune multiple binaries
   gobin prune --all                 	 # Prune all binaries`,
-		Args: cobra.ArbitraryArgs,
-		ValidArgsFunction: func(
-			_ *cobra.Command, _ []string, toComplete string,
-		) ([]string, cobra.ShellCompDirective) {
-			bins, err := getBinariesAutoComplete(fs, workspace.GetInternalBinPath(), toComplete)
-			if err != nil {
-				return nil, cobra.ShellCompDirectiveError
-			}
-
-			return bins, cobra.ShellCompDirectiveDefault
-		},
-		SilenceErrors: true,
+		Args:              cobra.ArbitraryArgs,
+		ValidArgsFunction: completeBinaries(fs, workspace.GetInternalBinPath()),
+		SilenceErrors:     true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 
-			bins := make([]model.Binary, len(args))
-			for i, arg := range args {
-				bin := model.NewBinaryFromString(arg)
-				if !bin.IsValid() {
-					err := fmt.Errorf("invalid binary argument: %s", arg)
-					fmt.Fprintln(os.Stderr, err.Error())
-					return err
-				}
-
-				bins[i] = bin
+			bins, err := parseBinaries(args)
+			if err != nil {
+				return err
 			}
 
-			switch {
-			case pruneAll && len(args) > 0:
-				err := errors.New("cannot use --all with specific binaries")
-				fmt.Fprintln(os.Stderr, err.Error())
+			if err = checkAllFlag(pruneAll, args, "prune"); err != nil {
 				return err
-
-			case pruneAll:
-				return gobin.PruneBinaries()
-
-			case len(args) == 0:
-				err := errors.New("no binaries specified (use --all to prune all)")
-				fmt.Fprintln(os.Stderr, err.Error())
-				return err
-
-			default:
-				return gobin.PruneBinaries(bins...)
 			}
+
+			return gobin.PruneBinaries(bins...)
 		},
 	}
 
@@ -643,35 +567,21 @@ Examples:
   gobin rebuild dlv-v1                     # Rebuild specific pinned binary
   gobin rebuild dlv golangci-lint mockery  # Rebuild multiple binaries
   gobin rebuild --all                      # Rebuild all binaries`,
-		Args: cobra.ArbitraryArgs,
-		ValidArgsFunction: func(
-			_ *cobra.Command, _ []string, toComplete string,
-		) ([]string, cobra.ShellCompDirective) {
-			bins, err := getBinariesAutoComplete(fs, workspace.GetGoBinPath(), toComplete)
-			if err != nil {
-				return nil, cobra.ShellCompDirectiveError
-			}
-
-			return bins, cobra.ShellCompDirectiveDefault
-		},
-		SilenceErrors: true,
+		Args:              cobra.ArbitraryArgs,
+		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
+		SilenceErrors:     true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 
 			parallelism, _ := cmd.Flags().GetInt("parallelism")
 
-			bins := make([]model.Binary, len(args))
-			for i, arg := range args {
-				bins[i] = model.NewBinaryFromString(arg)
-				if !bins[i].IsValid() {
-					err := fmt.Errorf("invalid binary argument: %s", arg)
-					fmt.Fprintln(os.Stderr, err.Error())
-					return err
-				}
+			bins, err := parseBinaries(args)
+			if err != nil {
+				return err
 			}
 
 			if rebuildAll == (len(args) > 0) {
-				err := errors.New("specify either binaries or --all")
+				err = errors.New("specify either binaries or --all")
 				fmt.Fprintln(os.Stderr, err.Error())
 				return err
 			}
@@ -705,29 +615,18 @@ Examples:
 
 The repository URL is determined from the module's origin information,
 falling back to constructing the URL from the module path if not available.`,
-		Args: cobra.ExactArgs(1),
-		ValidArgsFunction: func(
-			_ *cobra.Command, _ []string, toComplete string,
-		) ([]string, cobra.ShellCompDirective) {
-			bins, err := getBinariesAutoComplete(fs, workspace.GetGoBinPath(), toComplete)
-			if err != nil {
-				return nil, cobra.ShellCompDirectiveError
-			}
-
-			return bins, cobra.ShellCompDirectiveDefault
-		},
-		SilenceErrors: true,
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
+		SilenceErrors:     true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 
-			bin := model.NewBinaryFromString(args[0])
-			if !bin.IsValid() {
-				err := fmt.Errorf("invalid binary argument: %s", args[0])
-				fmt.Fprintln(os.Stderr, err.Error())
+			bins, err := parseBinaries(args)
+			if err != nil {
 				return err
 			}
 
-			return gobin.ShowBinaryRepository(cmd.Context(), bin, open)
+			return gobin.ShowBinaryRepository(cmd.Context(), bins[0], open)
 		},
 	}
 
@@ -749,33 +648,17 @@ func newUninstallCmd(
 	workspace system.Workspace,
 ) *cobra.Command {
 	return &cobra.Command{
-		Use:   "uninstall [binaries]",
-		Short: "Uninstall binaries",
-		Args:  cobra.MinimumNArgs(1),
-		ValidArgsFunction: func(
-			_ *cobra.Command, _ []string, toComplete string,
-		) ([]string, cobra.ShellCompDirective) {
-			bins, err := getBinariesAutoComplete(fs, workspace.GetGoBinPath(), toComplete)
-			if err != nil {
-				return nil, cobra.ShellCompDirectiveError
-			}
-
-			return bins, cobra.ShellCompDirectiveDefault
-		},
-		SilenceErrors: true,
+		Use:               "uninstall [binaries]",
+		Short:             "Uninstall binaries",
+		Args:              cobra.MinimumNArgs(1),
+		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
+		SilenceErrors:     true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 
-			bins := make([]model.Binary, len(args))
-			for i, arg := range args {
-				bin := model.NewBinaryFromString(arg)
-				if !bin.IsValid() {
-					err := fmt.Errorf("invalid binary argument: %s", arg)
-					fmt.Fprintln(os.Stderr, err.Error())
-					return err
-				}
-
-				bins[i] = bin
+			bins, err := parseBinaries(args)
+			if err != nil {
+				return err
 			}
 
 			return gobin.UninstallBinaries(bins...)
@@ -804,61 +687,24 @@ Examples:
   gobin upgrade dlv golangci-lint mockery  # Upgrade multiple binaries  
   gobin upgrade --all                 	   # Upgrade all outdated binaries
   gobin upgrade --all --major              # Include major version upgrades`,
-		Args: cobra.ArbitraryArgs,
-		ValidArgsFunction: func(
-			_ *cobra.Command, _ []string, toComplete string,
-		) ([]string, cobra.ShellCompDirective) {
-			bins, err := getBinariesAutoComplete(fs, workspace.GetGoBinPath(), toComplete)
-			if err != nil {
-				return nil, cobra.ShellCompDirectiveError
-			}
-
-			return bins, cobra.ShellCompDirectiveDefault
-		},
-		SilenceErrors: true,
+		Args:              cobra.ArbitraryArgs,
+		ValidArgsFunction: completeBinaries(fs, workspace.GetGoBinPath()),
+		SilenceErrors:     true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 
 			parallelism, _ := cmd.Flags().GetInt("parallelism")
 
-			bins := make([]model.Binary, len(args))
-			for i, arg := range args {
-				bin := model.NewBinaryFromString(arg)
-				if !bin.IsValid() {
-					err := fmt.Errorf("invalid binary argument: %s", arg)
-					fmt.Fprintln(os.Stderr, err.Error())
-					return err
-				}
-
-				bins[i] = bin
+			bins, err := parseBinaries(args)
+			if err != nil {
+				return err
 			}
 
-			switch {
-			case upgradeAll && len(args) > 0:
-				err := errors.New("cannot use --all with specific binaries")
-				fmt.Fprintln(os.Stderr, err.Error())
+			if err = checkAllFlag(upgradeAll, args, "upgrade"); err != nil {
 				return err
-
-			case upgradeAll:
-				return gobin.UpgradeBinaries(
-					cmd.Context(),
-					majorUpgrade,
-					parallelism,
-				)
-
-			case len(args) == 0:
-				err := errors.New("no binaries specified (use --all to upgrade all)")
-				fmt.Fprintln(os.Stderr, err.Error())
-				return err
-
-			default:
-				return gobin.UpgradeBinaries(
-					cmd.Context(),
-					majorUpgrade,
-					parallelism,
-					bins...,
-				)
 			}
+
+			return gobin.UpgradeBinaries(cmd.Context(), majorUpgrade, parallelism, bins...)
 		},
 	}
 
@@ -917,25 +763,54 @@ func newVersionCmd(gobin *gobin.Gobin) *cobra.Command {
 	return cmd
 }
 
-// getBinariesAutoComplete returns a list of binaries from the given path that
-// match the given prefix to complete.
-func getBinariesAutoComplete(
-	fs system.FileSystem,
-	path string,
-	toComplete string,
-) ([]string, error) {
-	bins, err := fs.ListBinaries(path)
-	if err != nil {
-		return nil, err
-	}
-
-	var matches []string
-	for _, bin := range bins {
-		b := filepath.Base(bin)
-		if strings.HasPrefix(b, toComplete) {
-			matches = append(matches, b)
+// parseBinaries parses binary arguments. It prints the first invalid one.
+func parseBinaries(args []string) ([]model.Binary, error) {
+	bins := make([]model.Binary, len(args))
+	for i, arg := range args {
+		bins[i] = model.NewBinaryFromString(arg)
+		if !bins[i].IsValid() {
+			err := fmt.Errorf("invalid binary argument: %s", arg)
+			fmt.Fprintln(os.Stderr, err.Error())
+			return nil, err
 		}
 	}
 
-	return matches, nil
+	return bins, nil
+}
+
+// checkAllFlag checks that a command gets either binaries or the --all flag. The
+// action is the name of the command, to use in the error.
+func checkAllFlag(all bool, args []string, action string) error {
+	var err error
+	if all && len(args) > 0 {
+		err = errors.New("cannot use --all with specific binaries")
+	} else if !all && len(args) == 0 {
+		err = fmt.Errorf("no binaries specified (use --all to %s all)", action)
+	}
+
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err.Error())
+	}
+
+	return err
+}
+
+// completeBinaries returns a function that completes arguments with the names of
+// the binaries in a directory.
+func completeBinaries(fs system.FileSystem, path string) cobra.CompletionFunc {
+	return func(_ *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		bins, err := fs.ListBinaries(path)
+		if err != nil {
+			return nil, cobra.ShellCompDirectiveError
+		}
+
+		var matches []string
+		for _, bin := range bins {
+			if name := filepath.Base(bin); strings.HasPrefix(name, toComplete) {
+				matches = append(matches, name)
+			}
+		}
+
+		return matches, cobra.ShellCompDirectiveDefault
+	}
 }
