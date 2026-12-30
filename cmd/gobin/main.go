@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/cobra/doc"
 
 	"github.com/brunoribeiro127/gobin/internal"
 	"github.com/brunoribeiro127/gobin/internal/gobin"
@@ -26,6 +27,9 @@ import (
 // exitCodeSignalOffset is the offset for signal exit codes when terminates via
 // signal.
 const exitCodeSignalOffset = 128
+
+// manDirPerm lets all users read the man pages.
+const manDirPerm = 0755
 
 func main() {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -195,7 +199,7 @@ func newRootCmd(
 		newRepoCmd(gobin, fs, workspace),
 	)
 
-	cmd.AddCommand(newVersionCmd(gobin))
+	cmd.AddCommand(newManCmd(fs), newVersionCmd(gobin))
 
 	return cmd
 }
@@ -399,6 +403,30 @@ the green color indicates that the binary is pinned.`,
 	)
 
 	return cmd
+}
+
+// newManCmd creates a man command to generate the man pages from the help.
+func newManCmd(fs system.FileSystem) *cobra.Command {
+	return &cobra.Command{
+		Use:   "man [directory]",
+		Short: "Generate the man pages",
+		Long: `Generate the man pages of gobin and its commands in a directory, which is created if needed.
+To read them with "man gobin", use a directory where man looks for pages.`,
+		Example: `  gobin man ~/go/share/man/man1  # Works if ~/go/bin is in PATH`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			return usageError(cmd, cobra.ExactArgs(1)(cmd, args))
+		},
+		ValidArgsFunction: func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+			return nil, cobra.ShellCompDirectiveFilterDirs
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := fs.CreateDir(args[0], manDirPerm); err != nil {
+				return err
+			}
+
+			return doc.GenManTree(cmd.Root(), &doc.GenManHeader{Source: "gobin", Manual: "gobin manual"}, args[0])
+		},
+	}
 }
 
 // newMigrateCmd creates a migrate command to migrate binaries to be managed

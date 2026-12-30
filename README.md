@@ -72,6 +72,7 @@ task install
 | `info [binary]`        | Show info about a binary                          |                                                                                                          |
 | `install [packages]`   | Install and pin packages                          | `-k`, `--kind` – pin kind: [latest (default), major, minor]<br>`--name` – binary name, instead of the default one |
 | `list`                 | List installed binaries                           | `-m`, `--managed` – list all managed binaries                                                            |
+| `man [directory]`      | Generate the man pages                            |                                                                                                          |
 | `migrate [binaries]`   | Migrate binaries to be managed internally         | `-a`, `--all` – migrate all binaries in the Go binary path                                               |
 | `outdated`             | List outdated binaries                            | `-m`, `--major` – include major version updates                                                          |
 | `pin [binaries]`       | Pin binaries to the Go binary path                | `-k`, `--kind` – pin kind: [latest (default), major, minor]                                              |
@@ -98,6 +99,16 @@ These flags can be used with any command:
 Colors are only used in a terminal. To turn them off there too, set the `NO_COLOR` environment variable.
 
 Errors are printed at the end, one per binary or package. The exit code is 1 if there is any error, or 130 if the command is stopped with Ctrl-C.
+
+### Man Pages
+
+To read the help with `man gobin` or `man gobin-install`, generate the pages in a directory where `man` looks for them. If `~/go/bin` is in your `PATH`:
+
+```sh
+gobin man ~/go/share/man/man1
+```
+
+Run it again after upgrading gobin.
 
 ## Binary Management
 

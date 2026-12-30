@@ -90,6 +90,7 @@ func TestGobin(t *testing.T) {
 		"help creates no files":                             testHelpCreatesNothing,
 		"completion never suggests files":                   testCompletion,
 		"colors are only used in a terminal":                testColors,
+		"man pages are generated":                           testManPages,
 		"commands reject missing or invalid args":           testInvalidArgs,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -897,4 +898,16 @@ func testColors(t *testing.T, e *environment) {
 	output, err := cmd.Output()
 	require.NoError(t, err)
 	assert.NotContains(t, string(output), "\x1b")
+}
+
+func testManPages(t *testing.T, e *environment) {
+	dir := filepath.Join(e.work, "man")
+	e.mustRun(t, "man", dir)
+
+	assert.Subset(t, fileNames(t, dir), []string{"gobin.1", "gobin-install.1", "gobin-doctor.1"})
+
+	page, err := os.ReadFile(filepath.Join(dir, "gobin-install.1"))
+	require.NoError(t, err)
+	assert.Contains(t, string(page), "--kind")
+	assert.Contains(t, string(page), ".SH EXAMPLE")
 }
