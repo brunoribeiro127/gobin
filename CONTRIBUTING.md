@@ -1,6 +1,69 @@
 # Contributing
 
-Run `task check` before pushing. It runs every check that CI requires.
+This guide is for people (and coding agents) working on gobin itself. The user
+documentation is in [`docs/`](docs/content/).
+
+## Setup
+
+1. Install [Go](https://go.dev/doc/install), with the version in `go.mod` or
+   newer.
+2. Install these tools:
+
+   | Tool | Used for |
+   |------|----------|
+   | [Task](https://taskfile.dev/installation/) | Running the tasks below |
+   | [typos](https://github.com/crate-ci/typos) | Checking the spelling |
+
+   With Homebrew: `brew install go-task typos-cli`. The other tools are in
+   `tools`, and Go downloads them when they are needed.
+3. Run `task check`. It must pass on a fresh clone.
+
+## Tasks
+
+| Task | What it does |
+|------|--------------|
+| `task check` | Every check that CI requires. Run it before pushing. |
+| `task fmt` | Format the code. |
+| `task test` | Run all tests. |
+| `task mocks` | Generate the mocks, after changing an interface. |
+| `task coverage` | Write the coverage reports. |
+| `task docs` | Generate the command reference and build the docs site. |
+| `task docs-serve` | Open the docs site on this computer. |
+| `task install` | Install gobin from this checkout. |
+| `task release -- <version>` | Release the current commit of `main` (see [Releases](#releases)). |
+
+## Commits and PRs
+
+- Use [Conventional Commits](https://www.conventionalcommits.org): `feat:`,
+  `fix:`, `docs:`, `test:`, `refactor:`, `chore:`, `ci:`. The release notes are
+  generated from them.
+- Sign the commits: `main` only accepts signed ones.
+- Every commit lands on `main` unchanged, so each one must stand on its own.
+- Changes to what users see include the docs.
+- Maintainers merge by fast-forwarding `main` once CI passes:
+  `git push origin <branch>:main`. The "Rebase and merge" button drops the
+  signatures.
+
+## Releases
+
+On an up-to-date `main`, run `task release -- <version>`, such as `1.2.3`. It
+pushes a signed tag, which starts the release workflow. The workflow runs all
+checks again, publishes the binaries and the docs, and updates the Homebrew tap.
+
+## Project layout
+
+| Path | Contents |
+|------|----------|
+| `cmd/gobin` | The commands and their flags. |
+| `internal/gobin` | What each command does, and its output. |
+| `internal/manager` | Installing, upgrading, pinning and removing binaries. |
+| `internal/toolchain` | The `go` command and `govulncheck`. |
+| `internal/state` | What gobin remembers between runs. |
+| `internal/system` | Files, commands, environment and Go settings. |
+| `internal/model` | Data shared by the other packages. |
+| `docs` | The docs site, built with [Hugo](https://gohugo.io). |
+| `test/e2e` | Tests that run the real binary, without network access. |
+| `tools` | Versions of the development tools. |
 
 ## Go guidelines
 
