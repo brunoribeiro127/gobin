@@ -1,0 +1,10 @@
+/* Like the search box above it. */
+#version-picker {
+  width: 100%;
+  margin-bottom: var(--space-8);
+  padding: var(--space-8);
+  border: var(--space-1) solid var(--gray-200);
+  border-radius: var(--border-radius);
+  background: var(--gray-100);
+  color: var(--body-font-color);
+}
