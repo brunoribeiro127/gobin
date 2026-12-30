@@ -1,6 +1,9 @@
 package manager
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 var (
 	// ErrBinaryAlreadyManaged is returned when a binary is already managed.
@@ -10,3 +13,34 @@ var (
 	// built from local source code.
 	ErrLocalBuild = errors.New("binary built from local source code")
 )
+
+// NameTakenError is returned when a binary name is already used by a binary from
+// another package.
+type NameTakenError struct {
+	// Name is the binary name.
+	Name string
+	// Package is the path of the other package. It is empty if the file is not a
+	// Go binary.
+	Package string
+}
+
+// Error returns the error message.
+func (e *NameTakenError) Error() string {
+	if e.Package == "" {
+		return fmt.Sprintf("name %q is already used by a file that is not a Go binary", e.Name)
+	}
+
+	return fmt.Sprintf("name %q is already used by %s", e.Name, e.Package)
+}
+
+// LinkConflictError is returned when two binaries installed together need the
+// same link.
+type LinkConflictError struct {
+	// Link is the name of the link.
+	Link string
+}
+
+// Error returns the error message.
+func (e *LinkConflictError) Error() string {
+	return fmt.Sprintf("more than one version would be linked as %q", e.Link)
+}

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"golang.org/x/mod/module"
 
@@ -56,6 +57,7 @@ type BinaryManager interface {
 	InstallPackage(
 		ctx context.Context,
 		pkg model.Package,
+		name string,
 		kind model.Kind,
 	) error
 	// MigrateBinary migrates a binary to be managed internally.
@@ -95,6 +97,10 @@ type GoBinaryManager struct {
 	toolchain toolchain.Toolchain
 	workspace system.Workspace
 	state     *state.Store
+
+	// installed holds the managed binary behind each link created by
+	// InstallPackage.
+	installed sync.Map
 }
 
 // NewGoBinaryManager creates a new GoBinaryManager.
@@ -332,28 +338,40 @@ func (m *GoBinaryManager) GetBinaryUpgradeInfo(
 	return binUpInfo, nil
 }
 
-// InstallPackage installs a package leveraging the toolchain. If kind is major
-// or minor, it pins the binary to the Go binary directory with the given kind.
-func (m *GoBinaryManager) InstallPackage(ctx context.Context, pkg model.Package, kind model.Kind) error {
-	return m.buildAndInstall(ctx, pkg, kind, false)
+// InstallPackage installs a package leveraging the toolchain. The binary gets
+// the given name, or the default name of the package if the name is empty. If
+// kind is major or minor, it pins the binary to the Go binary directory with the
+// given kind. It fails if the name is already used by another package.
+func (m *GoBinaryManager) InstallPackage(
+	ctx context.Context,
+	pkg model.Package,
+	name string,
+	kind model.Kind,
+) error {
+	return m.buildAndInstall(ctx, pkg, name, kind, false)
 }
 
-// buildAndInstall is like InstallPackage. If rebuild is true, it also builds the
-// dependencies again.
+// buildAndInstall is like InstallPackage, but the name can also be used by the
+// given replaced binaries. If rebuild is true, it also builds the dependencies again.
 func (m *GoBinaryManager) buildAndInstall(
 	ctx context.Context,
 	pkg model.Package,
+	name string,
 	kind model.Kind,
 	rebuild bool,
+	replaced ...model.BinaryInfo,
 ) error {
 	logger := slog.Default().With("pkg", pkg.String())
 
 	tempDir := m.workspace.GetInternalTempPath()
-	binName := pkg.GetBinaryName()
+	builtName := pkg.GetBinaryName()
+	if name == "" {
+		name = builtName
+	}
 
 	logger.InfoContext(ctx, "creating internal binary temp directory")
 
-	binTempDir, cleanup, err := m.fs.CreateTempDir(tempDir, binName+"-*")
+	binTempDir, cleanup, err := m.fs.CreateTempDir(tempDir, builtName+"-*")
 	if err != nil {
 		return err
 	}
@@ -367,9 +385,9 @@ func (m *GoBinaryManager) buildAndInstall(
 	if m.runtime.OS() == system.OSWindows {
 		extension = ".exe"
 	}
-	tempBinPath := filepath.Join(binTempDir, binName+extension)
+	tempBinPath := filepath.Join(binTempDir, builtName+extension)
 
-	buildInfo, err := m.toolchain.GetBuildInfo(tempBinPath)
+	info, err := m.GetBinaryInfo(tempBinPath)
 	if err != nil {
 		logger.ErrorContext(
 			ctx, "error while getting build info for internal binary",
@@ -378,42 +396,62 @@ func (m *GoBinaryManager) buildAndInstall(
 		return err
 	}
 
-	bin := model.NewBinary(binName, model.NewVersion(buildInfo.Main.Version), extension)
-	binPath := filepath.Join(m.workspace.GetInternalBinPath(), bin.String())
+	bin := model.NewBinary(name, info.Module.Version, extension)
 
+	return m.installBinary(ctx, tempBinPath, bin, kind, append(replaced, info)...)
+}
+
+// installBinary moves a built binary to the internal binary directory and links
+// it in the Go binary directory. It changes nothing if the name is already used
+// by a tool other than the given ones, or if the link was already created by
+// this command for another version.
+func (m *GoBinaryManager) installBinary(
+	ctx context.Context,
+	builtPath string,
+	bin model.Binary,
+	kind model.Kind,
+	tools ...model.BinaryInfo,
+) error {
 	unlock, err := m.state.Lock()
 	if err != nil {
 		return err
 	}
 	defer unlock()
 
+	binPath := filepath.Join(m.workspace.GetInternalBinPath(), bin.String())
+	linkPath := filepath.Join(m.workspace.GetGoBinPath(), bin.GetTargetBinName(kind))
+	logger := slog.Default().With("built_path", builtPath, "bin_path", binPath, "link_path", linkPath)
+
+	if installed, ok := m.installed.Load(linkPath); ok && installed != binPath {
+		return &LinkConflictError{Link: filepath.Base(linkPath)}
+	}
+
+	if err = m.checkManagedName(binPath, tools...); err != nil {
+		return err
+	}
+
+	if err = m.checkLinkName(linkPath, bin.Name, tools...); err != nil {
+		return err
+	}
+
 	if err = m.state.AddBinDir(m.workspace.GetGoBinPath()); err != nil {
 		return err
 	}
 
-	logger.InfoContext(
-		ctx, "moving binary from temp path to bin path",
-		"temp_path", tempBinPath, "bin_path", binPath,
-	)
+	logger.InfoContext(ctx, "moving binary to the internal binary directory")
 
-	if err = m.fs.Move(tempBinPath, binPath); err != nil {
-		logger.ErrorContext(
-			ctx, "error while moving binary from temp path to bin path",
-			"err", err, "src", tempBinPath, "dst", binPath,
-		)
+	if err = m.fs.Move(builtPath, binPath); err != nil {
+		logger.ErrorContext(ctx, "error while moving binary to the internal binary directory", "err", err)
 		return err
 	}
 
-	goBinPath := filepath.Join(m.workspace.GetGoBinPath(), bin.GetTargetBinName(kind))
+	logger.InfoContext(ctx, "replacing existing symlink for binary")
 
-	logger.InfoContext(
-		ctx, "replacing existing symlink for binary",
-		"go_bin_path", goBinPath,
-	)
-
-	if err = m.fs.ReplaceSymlink(binPath, goBinPath); err != nil {
+	if err = m.fs.ReplaceSymlink(binPath, linkPath); err != nil {
 		return err
 	}
+
+	m.installed.Store(linkPath, binPath)
 
 	return nil
 }
@@ -446,6 +484,10 @@ func (m *GoBinaryManager) MigrateBinary(path string) error {
 		"moving binary from go bin path to internal bin path",
 		"go_bin_path", path, "internal_bin_path", internalBinPath,
 	)
+
+	if err = m.checkManagedName(internalBinPath, info); err != nil {
+		return err
+	}
 
 	if err = m.state.AddBinDir(m.workspace.GetGoBinPath()); err != nil {
 		return err
@@ -495,6 +537,15 @@ func (m *GoBinaryManager) PinBinary(bin model.Binary, kind model.Kind) error {
 	logger.Info("found binary to pin", "path", matchPath)
 
 	targetPath := filepath.Join(m.workspace.GetGoBinPath(), matchBin.GetTargetBinName(kind))
+
+	info, err := m.GetBinaryInfo(matchPath)
+	if err != nil {
+		return err
+	}
+
+	if err = m.checkLinkName(targetPath, matchBin.Name, info); err != nil {
+		return err
+	}
 
 	logger.Info("replacing existing symlink for binary", "path", targetPath)
 
@@ -559,7 +610,7 @@ func (m *GoBinaryManager) PruneBinary(bin model.Binary) error {
 }
 
 // RebuildBinary builds the installed version of a binary and its dependencies
-// again, with the same pin kind. It returns [ErrLocalBuild] if the
+// again, with the same name and pin kind. It returns [ErrLocalBuild] if the
 // binary was built from local source code, which cannot be downloaded.
 func (m *GoBinaryManager) RebuildBinary(ctx context.Context, binFullPath string) error {
 	info, err := m.GetBinaryInfo(binFullPath)
@@ -571,9 +622,10 @@ func (m *GoBinaryManager) RebuildBinary(ctx context.Context, binFullPath string)
 		return ErrLocalBuild
 	}
 
+	name, kind := getInstalledNameAndKind(info)
 	pkg := model.NewPackageWithVersion(info.PackagePath, info.Module.Version)
 
-	return m.buildAndInstall(ctx, pkg, info.Binary.GetPinKind(), true)
+	return m.buildAndInstall(ctx, pkg, name, kind, true)
 }
 
 // UninstallBinary uninstalls a binary by removing the binary file. It removes
@@ -600,7 +652,7 @@ func (m *GoBinaryManager) UninstallBinary(bin model.Binary) error {
 }
 
 // UpgradeBinary upgrades a binary leveraging the toolchain. It installs a newer
-// version if there is one, with the same pin kind.
+// version if there is one, with the same name and pin kind.
 func (m *GoBinaryManager) UpgradeBinary(
 	ctx context.Context,
 	binFullPath string,
@@ -620,7 +672,10 @@ func (m *GoBinaryManager) UpgradeBinary(
 		return nil
 	}
 
-	return m.InstallPackage(ctx, binUpInfo.GetUpgradePackage(), binUpInfo.Binary.GetPinKind())
+	name, kind := getInstalledNameAndKind(info)
+
+	// The new version has another package path if the module moved.
+	return m.buildAndInstall(ctx, binUpInfo.GetUpgradePackage(), name, kind, false, info)
 }
 
 // isManaged checks if a binary is managed, which means that its real file is in
@@ -660,6 +715,87 @@ func (m *GoBinaryManager) getLinkedBinaries() (map[string]bool, error) {
 	}
 
 	return linked, nil
+}
+
+// checkManagedName checks that the name of a managed binary is free, or used by
+// one of the given tools. After a module moves, the same name has versions from
+// the old and the new path, so one matching version is enough. A binary from
+// another tool is never overwritten.
+func (m *GoBinaryManager) checkManagedName(path string, tools ...model.BinaryInfo) error {
+	binPaths, err := m.fs.ListBinaries(m.workspace.GetInternalBinPath())
+	if err != nil {
+		return err
+	}
+
+	name := model.NewBinaryFromString(filepath.Base(path)).Name
+
+	var isUsed bool
+	var takenErr error
+	for _, binPath := range binPaths {
+		if model.NewBinaryFromString(filepath.Base(binPath)).Name != name {
+			continue
+		}
+
+		info, infoErr := m.GetBinaryInfo(binPath)
+		if infoErr != nil {
+			continue
+		}
+
+		if slices.ContainsFunc(tools, info.IsSameTool) {
+			isUsed = true
+			continue
+		}
+
+		takenErr = &NameTakenError{Name: name, Package: info.PackagePath}
+		if binPath == path {
+			return takenErr
+		}
+	}
+
+	if isUsed {
+		return nil
+	}
+
+	return takenErr
+}
+
+// checkLinkName checks that a path in the Go binary directory is free, used by
+// one of the given tools, or a link to a managed binary with the given name.
+// Replacing such a link loses nothing, because the managed binary is kept.
+func (m *GoBinaryManager) checkLinkName(path, name string, tools ...model.BinaryInfo) error {
+	info, err := m.GetBinaryInfo(path)
+	if errors.Is(err, toolchain.ErrBinaryNotFound) {
+		return nil
+	} else if err != nil {
+		return &NameTakenError{Name: filepath.Base(path)}
+	}
+
+	if slices.ContainsFunc(tools, info.IsSameTool) ||
+		info.IsManaged && model.NewBinaryFromString(filepath.Base(info.InstallPath)).Name == name {
+		return nil
+	}
+
+	return &NameTakenError{Name: filepath.Base(path), Package: info.PackagePath}
+}
+
+// getInstalledNameAndKind returns the name and the pin kind that a binary was
+// installed with.
+func getInstalledNameAndKind(info model.BinaryInfo) (string, model.Kind) {
+	name := model.NewPackage(info.PackagePath).GetBinaryName()
+	if info.IsManaged {
+		name = model.NewBinaryFromString(filepath.Base(info.InstallPath)).Name
+	}
+
+	kind := info.Binary.GetPinKind()
+
+	switch {
+	case info.Binary.Name == name:
+		return name, model.KindLatest
+	case kind == model.KindLatest:
+		return info.Binary.Name, kind
+	default:
+		return name, kind
+	}
 }
 
 // diagnoseGoModFile diagnoses the Go module file for a given module and

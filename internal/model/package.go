@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"strings"
 
 	"golang.org/x/mod/semver"
@@ -48,6 +49,26 @@ func (p Package) GetBinaryName() string {
 	return binName
 }
 
+// GetLinkName returns the name of the link that installing the package creates
+// for the given binary name and pin kind. It returns false if the version query
+// is not specific enough to know it before the installation.
+func (p Package) GetLinkName(name string, kind Kind) (string, bool) {
+	query := p.Version.String()
+	isKnown := kind == KindLatest ||
+		!p.Version.IsLatest() && (kind == KindMajor || strings.Contains(query, "."))
+	if !isKnown {
+		return "", false
+	}
+
+	return NewBinary(name, p.Version, "").GetTargetBinName(kind), true
+}
+
+// IsSameTool checks if two packages are the same tool, possibly in different
+// major versions, which have different paths.
+func (p Package) IsSameTool(other Package) bool {
+	return trimMajorVersions(p.Path) == trimMajorVersions(other.Path)
+}
+
 // IsValid checks if the package is valid. A package is valid if it has a
 // non-empty path and a valid version.
 func (p Package) IsValid() bool {
@@ -57,4 +78,14 @@ func (p Package) IsValid() bool {
 // String returns the string representation of the package.
 func (p Package) String() string {
 	return p.Path + "@" + p.Version.String()
+}
+
+// trimMajorVersions removes the major version elements from a package path.
+func trimMajorVersions(path string) string {
+	parts := strings.Split(path, "/")
+	parts = slices.DeleteFunc(parts, func(part string) bool {
+		return semver.Major(part) == part && part != ""
+	})
+
+	return strings.Join(parts, "/")
 }

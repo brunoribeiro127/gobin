@@ -8,6 +8,34 @@ import (
 	"github.com/brunoribeiro127/gobin/internal/model"
 )
 
+func TestBinaryInfo_IsSameTool(t *testing.T) {
+	t.Parallel()
+
+	newInfo := func(pkg, mod string) model.BinaryInfo {
+		return model.BinaryInfo{PackagePath: pkg, Module: model.NewModule(mod, model.NewVersion("v1.0.0"))}
+	}
+	info := newInfo("example.com/tool/cmd/tool", "example.com/tool")
+
+	cases := map[string]struct {
+		other    model.BinaryInfo
+		expected bool
+	}{
+		"other-major":   {other: newInfo("example.com/tool/v2/cmd/tool", "example.com/tool/v2"), expected: true},
+		"moved-package": {other: newInfo("example.com/tool/tool", "example.com/tool"), expected: true},
+		"moved-module":  {other: newInfo("example.com/tool/cmd/tool", "example.com/tool/cmd"), expected: true},
+		"other-binary":  {other: newInfo("example.com/tool/cmd/other", "example.com/tool")},
+		"other-module":  {other: newInfo("example.com/other/cmd/tool", "example.com/other")},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.expected, info.IsSameTool(tc.other))
+		})
+	}
+}
+
 func TestBinaryUpgradeInfo_GetUpgradePackage(t *testing.T) {
 	t.Parallel()
 

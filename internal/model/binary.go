@@ -1,9 +1,28 @@
 package model
 
 import (
+	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
+
+// binaryNameRegexp matches the names that can be given to a binary.
+var binaryNameRegexp = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._+-]*$`)
+
+// ValidateBinaryName checks if a name can be given to a binary. Names that end
+// in a version, such as "tool-v1", are reserved for pinned binaries.
+func ValidateBinaryName(name string) error {
+	if !binaryNameRegexp.MatchString(name) || strings.HasSuffix(name, ".exe") {
+		return fmt.Errorf("invalid name %q: use only letters, numbers, and the characters . _ + -", name)
+	}
+
+	if NewBinaryFromString(name).GetPinKind() != KindLatest {
+		return fmt.Errorf("invalid name %q: names ending in a version are reserved for pinned binaries", name)
+	}
+
+	return nil
+}
 
 // Binary represents a binary.
 type Binary struct {

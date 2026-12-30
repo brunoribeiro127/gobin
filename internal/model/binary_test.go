@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/brunoribeiro127/gobin/internal/model"
 )
@@ -337,5 +338,19 @@ func TestBinary_String(t *testing.T) {
 			result := tc.bin.String()
 			assert.Equal(t, tc.expected, result)
 		})
+	}
+}
+
+func TestValidateBinaryName(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"tool", "my-tool", "my_tool", "tool2", "tool.sh", "v2tool", "g++"} {
+		require.NoError(t, model.ValidateBinaryName(name), name)
+	}
+
+	for _, name := range []string{
+		"", " ", "a b", "a/b", `a\b`, ".", "..", ".tool", "-tool", "tool@v1", "tool.exe", "tool-v1", "tool-v1.2", "v1",
+	} {
+		assert.Error(t, model.ValidateBinaryName(name), name)
 	}
 }

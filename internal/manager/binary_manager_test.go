@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,6 +29,8 @@ import (
 const (
 	projModule  = "example.com/org/proj"
 	projPackage = projModule + "/cmd/proj"
+	// clashPackage has the same binary name as projPackage.
+	clashPackage = "example.com/clash/cmd/proj"
 	// movedPackage is from a module that is now example.com/after.
 	movedPackage = "example.com/before/cmd/moved"
 )
@@ -194,8 +198,8 @@ func TestGoBinaryManager_GetAllBinaryInfos(t *testing.T) {
 			t.Parallel()
 
 			f := newFixture(t)
-			f.install(projPackage+"@v1.0.0", model.KindMajor)
-			f.install(projPackage+"@v1.1.0", model.KindLatest)
+			f.install(projPackage+"@v1.0.0", "", model.KindMajor)
+			f.install(projPackage+"@v1.1.0", "", model.KindLatest)
 			f.addManaged("proj@v1.2.0")
 			f.addUnmanaged("tool", "example.com/tool", "v1.0.0")
 			f.writeFile(f.linkPath("not-go"), "MZ")
@@ -240,7 +244,7 @@ func TestGoBinaryManager_GetBinaryInfo(t *testing.T) {
 			installPath: func(f *fixture) string { return f.linkPath("proj") },
 		},
 		"success-managed": {
-			prepare:     func(f *fixture) { f.install(projPackage+"@v1.0.0", model.KindLatest) },
+			prepare:     func(f *fixture) { f.install(projPackage+"@v1.0.0", "", model.KindLatest) },
 			installPath: func(f *fixture) string { return f.managedPath("proj@v1.0.0") },
 			isManaged:   true,
 		},
@@ -422,6 +426,7 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 	cases := map[string]struct {
 		prepare         func(f *fixture)
 		pkg             string
+		name            string
 		kind            model.Kind
 		expectedErr     require.ErrorAssertionFunc
 		expectedLinks   map[string]string
@@ -462,6 +467,14 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 			expectedLinks:   map[string]string{"proj": "proj@v2.0.0"},
 			expectedManaged: []string{"proj@v2.0.0"},
 		},
+		"success-custom-name": {
+			pkg:             projPackage,
+			name:            "custom",
+			kind:            model.KindMajor,
+			expectedErr:     require.NoError,
+			expectedLinks:   map[string]string{"custom-v1": "custom@v1.2.0"},
+			expectedManaged: []string{"custom@v1.2.0"},
+		},
 		"success-replace-unmanaged-with-new-major": {
 			prepare:         func(f *fixture) { f.addUnmanaged("proj", projPackage, "v0.1.0") },
 			pkg:             projModule + "/v2/cmd/proj",
@@ -477,6 +490,41 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 			expectedErr:   isError(errToolchain),
 			expectedLinks: map[string]string{},
 		},
+		"error-name-taken-by-managed-binary": {
+			prepare:         func(f *fixture) { f.install(clashPackage+"@v1.0.0", "", model.KindMajor) },
+			pkg:             projPackage,
+			kind:            model.KindLatest,
+			expectedErr:     isNameTaken("proj", clashPackage),
+			expectedLinks:   map[string]string{"proj-v1": "proj@v1.0.0"},
+			expectedManaged: []string{"proj@v1.0.0"},
+		},
+		"error-name-taken-by-unmanaged-binary": {
+			prepare:       func(f *fixture) { f.addUnmanaged("proj", clashPackage, "v1.0.0") },
+			pkg:           projPackage,
+			kind:          model.KindLatest,
+			expectedErr:   isNameTaken(exe("proj"), clashPackage),
+			expectedLinks: map[string]string{"proj": ""},
+		},
+		"error-name-taken-by-file": {
+			prepare:       func(f *fixture) { f.writeFile(f.linkPath("proj"), "script") },
+			pkg:           projPackage,
+			kind:          model.KindLatest,
+			expectedErr:   isNameTaken(exe("proj"), ""),
+			expectedLinks: map[string]string{"proj": ""},
+		},
+		"error-link-used-by-same-command": {
+			prepare: func(f *fixture) {
+				pkg := model.NewPackage(projPackage + "@v1.0.0")
+				require.NoError(f.t, f.manager.InstallPackage(f.t.Context(), pkg, "", model.KindLatest))
+			},
+			pkg:  projPackage,
+			kind: model.KindLatest,
+			expectedErr: func(t require.TestingT, err error, _ ...any) {
+				require.Equal(t, &manager.LinkConflictError{Link: exe("proj")}, err)
+			},
+			expectedLinks:   map[string]string{"proj": "proj@v1.0.0"},
+			expectedManaged: []string{"proj@v1.0.0"},
+		},
 		"error-unreadable-state": {
 			prepare:       (*fixture).breakState,
 			pkg:           projPackage,
@@ -486,7 +534,7 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 		},
 		"error-move": {
 			prepare: func(f *fixture) {
-				f.install(projPackage+"@v1.0.0", model.KindLatest)
+				f.install(projPackage+"@v1.0.0", "", model.KindLatest)
 				f.fs.failPath = f.managedPath("proj@v1.2.0")
 			},
 			pkg:             projPackage,
@@ -497,7 +545,7 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 		},
 		"error-link": {
 			prepare: func(f *fixture) {
-				f.install(projPackage+"@v1.0.0", model.KindLatest)
+				f.install(projPackage+"@v1.0.0", "", model.KindLatest)
 				f.fs.failPath = f.linkPath("proj")
 			},
 			pkg:             projPackage,
@@ -517,7 +565,7 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 				tc.prepare(f)
 			}
 
-			err := f.manager.InstallPackage(t.Context(), model.NewPackage(tc.pkg), tc.kind)
+			err := f.manager.InstallPackage(t.Context(), model.NewPackage(tc.pkg), tc.name, tc.kind)
 			tc.expectedErr(t, err)
 
 			f.assertLinks(tc.expectedLinks)
@@ -531,13 +579,39 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 	}
 }
 
+// Two processes must not install different packages with the same name.
+func TestGoBinaryManager_InstallPackage_Concurrent(t *testing.T) {
+	t.Parallel()
+
+	for range 20 {
+		f := newFixture(t)
+		errs := make([]error, 2)
+
+		var group sync.WaitGroup
+		for i, pkg := range []string{projPackage, clashPackage + "@v1.0.0"} {
+			process := f.newProcess()
+			group.Go(func() {
+				errs[i] = process.InstallPackage(t.Context(), model.NewPackage(pkg), "", model.KindLatest)
+			})
+		}
+		group.Wait()
+
+		failed := slices.DeleteFunc(errs, func(err error) bool { return err == nil })
+		require.Len(t, failed, 1)
+
+		var nameErr *manager.NameTakenError
+		require.ErrorAs(t, failed[0], &nameErr)
+		assert.Len(t, f.fileNames(f.workspace.GetInternalBinPath()), 1)
+	}
+}
+
 // Every command that changes files must take the lock, so it fails without it.
 func TestGoBinaryManager_Lock(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]func(f *fixture) error{
 		"install": func(f *fixture) error {
-			return f.manager.InstallPackage(f.t.Context(), model.NewPackage(projPackage), model.KindLatest)
+			return f.manager.InstallPackage(f.t.Context(), model.NewPackage(projPackage), "", model.KindLatest)
 		},
 		"migrate":   func(f *fixture) error { return f.manager.MigrateBinary(f.linkPath("tool")) },
 		"pin":       func(f *fixture) error { return f.manager.PinBinary(binary("proj"), model.KindMajor) },
@@ -552,7 +626,7 @@ func TestGoBinaryManager_Lock(t *testing.T) {
 			t.Parallel()
 
 			f := newFixture(t)
-			f.install(projPackage+"@v1.0.0", model.KindLatest)
+			f.install(projPackage+"@v1.0.0", "", model.KindLatest)
 			f.addManaged("proj@v1.1.0")
 			f.addUnmanaged("tool", "example.com/tool", "v1.0.0")
 
@@ -585,7 +659,7 @@ func TestGoBinaryManager_MigrateBinary(t *testing.T) {
 			expectedManaged: []string{"proj@v1.0.0"},
 		},
 		"error-already-managed": {
-			prepare:         func(f *fixture) { f.install(projPackage+"@v1.0.0", model.KindLatest) },
+			prepare:         func(f *fixture) { f.install(projPackage+"@v1.0.0", "", model.KindLatest) },
 			expectedErr:     isError(manager.ErrBinaryAlreadyManaged),
 			expectedLinks:   map[string]string{"proj": "proj@v1.0.0"},
 			expectedManaged: []string{"proj@v1.0.0"},
@@ -594,6 +668,15 @@ func TestGoBinaryManager_MigrateBinary(t *testing.T) {
 			prepare:       func(*fixture) {},
 			expectedErr:   isError(toolchain.ErrBinaryNotFound),
 			expectedLinks: map[string]string{},
+		},
+		"error-name-taken": {
+			prepare: func(f *fixture) {
+				f.install(clashPackage+"@v1.0.0", "", model.KindMajor)
+				f.addUnmanaged("proj", projPackage, "v1.0.0")
+			},
+			expectedErr:     isNameTaken("proj", clashPackage),
+			expectedLinks:   map[string]string{"proj": "", "proj-v1": "proj@v1.0.0"},
+			expectedManaged: []string{"proj@v1.0.0"},
 		},
 		"error-unreadable-state": {
 			prepare: func(f *fixture) {
@@ -668,7 +751,7 @@ func TestGoBinaryManager_PinBinary(t *testing.T) {
 		},
 		"success-version-before-module-moved": {
 			prepare: func(f *fixture) {
-				f.install(movedPackage+"@v1.0.0", model.KindLatest)
+				f.install(movedPackage+"@v1.0.0", "", model.KindLatest)
 				require.NoError(f.t, f.newManager().UpgradeBinary(f.t.Context(), f.linkPath("moved"), false))
 			},
 			bin:           "moved@v1.0.0",
@@ -681,6 +764,13 @@ func TestGoBinaryManager_PinBinary(t *testing.T) {
 			kind:          model.KindLatest,
 			expectedErr:   isError(toolchain.ErrBinaryNotFound),
 			expectedLinks: map[string]string{},
+		},
+		"error-name-taken": {
+			prepare:       func(f *fixture) { f.addUnmanaged("proj", clashPackage, "v1.0.0") },
+			bin:           "proj",
+			kind:          model.KindLatest,
+			expectedErr:   isNameTaken(exe("proj"), clashPackage),
+			expectedLinks: map[string]string{"proj": ""},
 		},
 		"error-unreadable-state": {
 			prepare:       (*fixture).breakState,
@@ -768,7 +858,7 @@ func TestGoBinaryManager_PruneBinary(t *testing.T) {
 			t.Parallel()
 
 			f := newFixture(t)
-			f.install(projPackage+"@v1.0.0", model.KindLatest)
+			f.install(projPackage+"@v1.0.0", "", model.KindLatest)
 			f.addManaged("proj@v1.1.0", "proj@v1.2.0", "proj@v2.0.0", "other@v1.0.0")
 			if tc.prepare != nil {
 				tc.prepare(f)
@@ -793,16 +883,22 @@ func TestGoBinaryManager_RebuildBinary(t *testing.T) {
 		expectedLinks    map[string]string
 	}{
 		"success-newer-version-available": {
-			prepare:          func(f *fixture) { f.install(projPackage+"@v1.0.0", model.KindLatest) },
+			prepare:          func(f *fixture) { f.install(projPackage+"@v1.0.0", "", model.KindLatest) },
 			link:             "proj",
 			expectedInstalls: []string{projPackage + "@v1.0.0"},
 			expectedLinks:    map[string]string{"proj": "proj@v1.0.0"},
 		},
 		"success-newer-than-latest": {
-			prepare:          func(f *fixture) { f.install(projPackage+"@v1.3.0-rc.1", model.KindLatest) },
+			prepare:          func(f *fixture) { f.install(projPackage+"@v1.3.0-rc.1", "", model.KindLatest) },
 			link:             "proj",
 			expectedInstalls: []string{projPackage + "@v1.3.0-rc.1"},
 			expectedLinks:    map[string]string{"proj": "proj@v1.3.0-rc.1"},
+		},
+		"success-custom-name-and-kind": {
+			prepare:          func(f *fixture) { f.install(projPackage+"@v1.0.0", "custom", model.KindMajor) },
+			link:             "custom-v1",
+			expectedInstalls: []string{projPackage + "@v1.0.0"},
+			expectedLinks:    map[string]string{"custom-v1": "custom@v1.0.0"},
 		},
 		"success-unmanaged": {
 			prepare:          func(f *fixture) { f.addUnmanaged("proj", projPackage, "v1.0.0") },
@@ -878,7 +974,7 @@ func TestGoBinaryManager_UninstallBinary(t *testing.T) {
 			t.Parallel()
 
 			f := newFixture(t)
-			f.install(projPackage+"@v1.0.0", model.KindLatest)
+			f.install(projPackage+"@v1.0.0", "", model.KindLatest)
 			f.addUnmanaged("tool", "example.com/tool", "v1.0.0")
 			if tc.prepare != nil {
 				tc.prepare(f)
@@ -895,8 +991,8 @@ func TestGoBinaryManager_UninstallBinary(t *testing.T) {
 func TestGoBinaryManager_UpgradeBinary(t *testing.T) {
 	t.Parallel()
 
-	installed := func(version string, kind model.Kind) func(f *fixture) {
-		return func(f *fixture) { f.install(projPackage+"@"+version, kind) }
+	installed := func(version, name string, kind model.Kind) func(f *fixture) {
+		return func(f *fixture) { f.install(projPackage+"@"+version, name, kind) }
 	}
 	unmanaged := func(name string) func(f *fixture) {
 		return func(f *fixture) { f.addUnmanaged(name, projPackage, "v1.0.0") }
@@ -914,20 +1010,20 @@ func TestGoBinaryManager_UpgradeBinary(t *testing.T) {
 		expectedLinks    map[string]string
 	}{
 		"success-up-to-date": {
-			prepare:       installed("v1.2.0", model.KindLatest),
+			prepare:       installed("v1.2.0", "", model.KindLatest),
 			link:          "proj",
 			expectedErr:   require.NoError,
 			expectedLinks: map[string]string{"proj": "proj@v1.2.0"},
 		},
 		"success-minor": {
-			prepare:          installed("v1.0.0", model.KindLatest),
+			prepare:          installed("v1.0.0", "", model.KindLatest),
 			link:             "proj",
 			expectedErr:      require.NoError,
 			expectedInstalls: []string{projPackage + "@v1.2.0"},
 			expectedLinks:    map[string]string{"proj": "proj@v1.2.0"},
 		},
 		"success-major": {
-			prepare:          installed("v1.0.0", model.KindLatest),
+			prepare:          installed("v1.0.0", "", model.KindLatest),
 			link:             "proj",
 			major:            true,
 			expectedErr:      require.NoError,
@@ -935,7 +1031,7 @@ func TestGoBinaryManager_UpgradeBinary(t *testing.T) {
 			expectedLinks:    map[string]string{"proj": "proj@v2.0.0"},
 		},
 		"success-pinned-major": {
-			prepare:          installed("v1.0.0", model.KindMajor),
+			prepare:          installed("v1.0.0", "", model.KindMajor),
 			link:             "proj-v1",
 			major:            true,
 			expectedErr:      require.NoError,
@@ -943,15 +1039,22 @@ func TestGoBinaryManager_UpgradeBinary(t *testing.T) {
 			expectedLinks:    map[string]string{"proj-v1": "proj@v1.2.0"},
 		},
 		"success-pinned-minor": {
-			prepare:          installed("v1.0.0", model.KindMinor),
+			prepare:          installed("v1.0.0", "", model.KindMinor),
 			link:             "proj-v1.0",
 			major:            true,
 			expectedErr:      require.NoError,
 			expectedInstalls: []string{projPackage + "@v1.0.5"},
 			expectedLinks:    map[string]string{"proj-v1.0": "proj@v1.0.5"},
 		},
+		"success-custom-name": {
+			prepare:          installed("v1.0.0", "custom", model.KindMajor),
+			link:             "custom-v1",
+			expectedErr:      require.NoError,
+			expectedInstalls: []string{projPackage + "@v1.2.0"},
+			expectedLinks:    map[string]string{"custom-v1": "custom@v1.2.0"},
+		},
 		"success-moved-module": {
-			prepare:          func(f *fixture) { f.install(movedPackage+"@v1.0.0", model.KindLatest) },
+			prepare:          func(f *fixture) { f.install(movedPackage+"@v1.0.0", "", model.KindLatest) },
 			link:             "moved",
 			expectedErr:      require.NoError,
 			expectedInstalls: []string{"example.com/after/cmd/moved@v1.1.0"},
@@ -963,6 +1066,13 @@ func TestGoBinaryManager_UpgradeBinary(t *testing.T) {
 			expectedErr:      require.NoError,
 			expectedInstalls: []string{projPackage + "@v1.2.0"},
 			expectedLinks:    map[string]string{"proj": "proj@v1.2.0"},
+		},
+		"success-unmanaged-renamed": {
+			prepare:          unmanaged("renamed"),
+			link:             "renamed",
+			expectedErr:      require.NoError,
+			expectedInstalls: []string{projPackage + "@v1.2.0"},
+			expectedLinks:    map[string]string{"renamed": "renamed@v1.2.0"},
 		},
 		"success-unmanaged-pinned-major": {
 			prepare:          unmanaged("proj-v1"),
@@ -1191,11 +1301,20 @@ func (f *fixture) newManager() *manager.GoBinaryManager {
 	return manager.NewGoBinaryManager(f.fs, fakeRuntime{system.NewRuntime()}, f.toolchain, f.workspace, f.state)
 }
 
+// newProcess returns a manager that can run at the same time as others.
+func (f *fixture) newProcess() *manager.GoBinaryManager {
+	other := *f
+	fake := *f.toolchain
+	other.toolchain = &fake
+
+	return other.newManager()
+}
+
 // install installs a package, as an earlier command.
-func (f *fixture) install(pkg string, kind model.Kind) {
+func (f *fixture) install(pkg, name string, kind model.Kind) {
 	f.t.Helper()
 
-	err := f.newManager().InstallPackage(f.t.Context(), model.NewPackage(pkg), kind)
+	err := f.newManager().InstallPackage(f.t.Context(), model.NewPackage(pkg), name, kind)
 	require.NoError(f.t, err)
 	f.toolchain.installs = nil
 }
@@ -1283,6 +1402,13 @@ func (f *fixture) fileNames(dir string) []string {
 func isError(target error) require.ErrorAssertionFunc {
 	return func(t require.TestingT, err error, args ...any) {
 		require.ErrorIs(t, err, target, args...)
+	}
+}
+
+// isNameTaken checks that a name is used by the given package.
+func isNameTaken(name, pkg string) require.ErrorAssertionFunc {
+	return func(t require.TestingT, err error, args ...any) {
+		require.Equal(t, &manager.NameTakenError{Name: name, Package: pkg}, err, args...)
 	}
 }
 

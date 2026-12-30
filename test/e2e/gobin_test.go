@@ -22,12 +22,21 @@ func TestGobin(t *testing.T) {
 		"install with pin kinds":                            testInstallKinds,
 		"install multiple packages":                         testInstallMultiple,
 		"install unknown package fails":                     testInstallUnknown,
+		"install rejects versions sharing a link":           testInstallSameLink,
+		"install allows versions with different links":      testInstallDifferentLinks,
 		"install creates the go bin directory":              testInstallCreatesGoBin,
+		"install rejects a name used by another module":     testInstallNameTaken,
+		"install rejects a name used by another file":       testInstallNameTakenByFile,
+		"install rejects two modules with the same name":    testInstallSameNameTogether,
+		"install with a custom name":                        testInstallCustomName,
+		"install rejects invalid custom names":              testInstallInvalidName,
+		"install rejects a name used in the same module":    testInstallNameTakenSameModule,
 		"list installed and managed binaries":               testList,
 		"info shows module and location":                    testInfo,
 		"pin switches between versions":                     testPin,
 		"pin unknown binary fails":                          testPinUnknown,
 		"pin reports every failure":                         testPinPartialFailure,
+		"pin keeps a binary from another module":            testPinNameTaken,
 		"outdated lists new versions":                       testOutdated,
 		"outdated respects pinned versions":                 testOutdatedPinned,
 		"upgrade to latest minor version":                   testUpgrade,
@@ -36,6 +45,7 @@ func TestGobin(t *testing.T) {
 		"upgrade all binaries":                              testUpgradeAll,
 		"upgrade follows a module to its new path":          testUpgradeMovedModule,
 		"migrate unmanaged binary":                          testMigrate,
+		"migrate rejects a name used by another module":     testMigrateNameTaken,
 		"migrate accepts a binary from a similar directory": testMigrateSimilarDirectory,
 		"uninstall keeps managed binary":                    testUninstall,
 		"uninstall unknown binary fails":                    testUninstallUnknown,
@@ -115,11 +125,117 @@ func testInstallUnknown(t *testing.T, e *environment) {
 	assert.Empty(t, e.managed(t))
 }
 
+func testInstallSameLink(t *testing.T, e *environment) {
+	res := e.run(t, "install", toolPackage+"@v1.0.0", toolPackage+"@v1.1.0")
+
+	assert.NotZero(t, res.exitCode)
+	assert.Contains(t, res.stderr, "--kind")
+	assert.Empty(t, e.links(t))
+
+	// The versions behind these queries are only known after building them.
+	res = e.run(t, "install", toolPackage+"@latest", toolPackage+"@v1.0", "--kind", "major")
+	assert.NotZero(t, res.exitCode)
+	assert.Contains(t, res.stderr, "--kind")
+}
+
+func testInstallDifferentLinks(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0", toolPackage+"@v1.1", "--kind", "minor")
+
+	assert.Equal(t, map[string]string{
+		"tool-v1.0": "tool@v1.0.1",
+		"tool-v1.1": "tool@v1.1.0",
+	}, e.links(t))
+}
+
 func testInstallCreatesGoBin(t *testing.T, e *environment) {
 	other := e.withGoBin(filepath.Join(t.TempDir(), "go", "bin"))
 	other.mustRun(t, "install", toolPackage)
 
 	assert.Equal(t, "v1.1.0", other.toolVersion(t))
+}
+
+func testInstallNameTaken(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0")
+
+	res := e.run(t, "install", clashPackage)
+
+	assert.NotZero(t, res.exitCode)
+	assert.Contains(t, res.stderr, "example.com/tool")
+	assert.Contains(t, res.stderr, "gobin install "+clashPackage+"@latest --name")
+	assert.Equal(t, map[string]string{"tool": "tool@v1.0.0"}, e.links(t))
+	assert.Contains(t, e.mustRun(t, "info", exe("tool")).stdout, "example.com/tool@v1.0.0")
+
+	// A new major version is another module, but not another tool.
+	e.mustRun(t, "install", "example.com/tool/v2/cmd/tool")
+	assert.Equal(t, map[string]string{"tool": "tool@v2.0.0"}, e.links(t))
+}
+
+func testInstallNameTakenByFile(t *testing.T, e *environment) {
+	path := filepath.Join(e.goBin, exe("tool"))
+	writeFile(t, path, "my script")
+
+	res := e.run(t, "install", toolPackage)
+
+	assert.NotZero(t, res.exitCode)
+	assert.Contains(t, res.stderr, "--name")
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "my script", string(content))
+}
+
+func testInstallSameNameTogether(t *testing.T, e *environment) {
+	res := e.run(t, "install", toolPackage, clashPackage)
+
+	assert.NotZero(t, res.exitCode)
+	assert.Contains(t, res.stderr, "--name")
+	assert.Empty(t, e.links(t))
+}
+
+func testInstallCustomName(t *testing.T, e *environment) {
+	e.mustRun(t, "install", clashPackage)
+	e.mustRun(t, "install", toolPackage+"@v1.0.0", "--name", "mytool")
+	e.mustRun(t, "install", toolPackage+"@v1.0.0", "--name", "mytool", "--kind", "minor")
+
+	assert.Equal(t, map[string]string{
+		"tool":        "tool@v1.0.0",
+		"mytool":      "mytool@v1.0.0",
+		"mytool-v1.0": "mytool@v1.0.0",
+	}, e.links(t))
+
+	e.mustRun(t, "upgrade", "--all")
+	upgraded := map[string]string{
+		"tool":        "tool@v1.0.0",
+		"mytool":      "mytool@v1.1.0",
+		"mytool-v1.0": "mytool@v1.0.1",
+	}
+	assert.Equal(t, upgraded, e.links(t))
+
+	e.mustRun(t, "pin", exe("mytool@v1.0.0"))
+	upgraded["mytool"] = "mytool@v1.0.0"
+	assert.Equal(t, upgraded, e.links(t))
+}
+
+func testInstallInvalidName(t *testing.T, e *environment) {
+	for _, name := range []string{"", "a/b", `a\b`, "..", "-a", "a@v1", "a-v1", "a b"} {
+		res := e.run(t, "install", toolPackage, "--name", name)
+		assert.NotZero(t, res.exitCode, name)
+		assert.Contains(t, res.stderr, "invalid name", name)
+	}
+
+	res := e.run(t, "install", toolPackage, otherPackage, "--name", "mytool")
+	assert.NotZero(t, res.exitCode)
+	assert.Contains(t, res.stderr, "--name")
+	assert.Empty(t, e.links(t))
+}
+
+func testInstallNameTakenSameModule(t *testing.T, e *environment) {
+	e.mustRun(t, "install", "example.com/multi/cmd/one", "--name", "mytool")
+
+	res := e.run(t, "install", "example.com/multi/cmd/two", "--name", "mytool")
+
+	assert.NotZero(t, res.exitCode)
+	assert.Contains(t, res.stderr, "example.com/multi/cmd/one")
+	assert.Contains(t, e.mustRun(t, "info", exe("mytool")).stdout, "example.com/multi/cmd/one")
 }
 
 func testList(t *testing.T, e *environment) {
@@ -178,6 +294,19 @@ func testPinPartialFailure(t *testing.T, e *environment) {
 
 	assert.NotZero(t, res.exitCode)
 	assert.Contains(t, res.stderr, "not found")
+}
+
+func testPinNameTaken(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage)
+	e.mustRun(t, "uninstall", exe("tool"))
+	res := e.exec(t, "go", "install", clashPackage+"@v1.0.0")
+	require.Zero(t, res.exitCode, res.stderr)
+
+	res = e.run(t, "pin", exe("tool"))
+
+	assert.NotZero(t, res.exitCode)
+	assert.Contains(t, res.stderr, "example.com/clash")
+	assert.Equal(t, map[string]string{"tool": ""}, e.links(t))
 }
 
 func testOutdated(t *testing.T, e *environment) {
@@ -264,6 +393,19 @@ func testMigrate(t *testing.T, e *environment) {
 	again := e.run(t, "migrate", exe("tool"))
 	assert.NotZero(t, again.exitCode)
 	assert.Contains(t, again.stderr, "already managed")
+}
+
+func testMigrateNameTaken(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0")
+	e.mustRun(t, "uninstall", exe("tool"))
+	res := e.exec(t, "go", "install", clashPackage+"@v1.0.0")
+	require.Zero(t, res.exitCode, res.stderr)
+
+	res = e.run(t, "migrate", exe("tool"))
+
+	assert.NotZero(t, res.exitCode)
+	assert.Contains(t, res.stderr, "example.com/tool")
+	assert.Equal(t, map[string]string{"tool": ""}, e.links(t))
 }
 
 func testMigrateSimilarDirectory(t *testing.T, e *environment) {

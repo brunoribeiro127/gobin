@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -371,16 +372,24 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 func TestGobin_InstallPackages(t *testing.T) {
 	t.Parallel()
 
+	const tool = "example.com/org/tool"
+
 	cases := map[string]struct {
-		parallelism int
-		kind        model.Kind
-		packages    []model.Package
-		expectedErr error
+		parallelism      int
+		binName          string
+		kind             model.Kind
+		packages         []model.Package
+		expectedInstalls []model.Package
+		expectedErr      error
+		expectedStdErr   string
 	}{
 		"success-single-package": {
 			parallelism: 1,
 			kind:        model.KindLatest,
 			packages: []model.Package{
+				model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@latest"),
+			},
+			expectedInstalls: []model.Package{
 				model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@latest"),
 			},
 		},
@@ -391,13 +400,149 @@ func TestGobin_InstallPackages(t *testing.T) {
 				model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@latest"),
 				model.NewPackage("example.com/mockorg/mockproj2/cmd/mockproj2@v1.1.0"),
 			},
+			expectedInstalls: []model.Package{
+				model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@latest"),
+				model.NewPackage("example.com/mockorg/mockproj2/cmd/mockproj2@v1.1.0"),
+			},
+		},
+		"success-same-package-twice": {
+			parallelism: 1,
+			kind:        model.KindLatest,
+			packages: []model.Package{
+				model.NewPackage(tool),
+				model.NewPackage(tool),
+			},
+			expectedInstalls: []model.Package{
+				model.NewPackage(tool),
+			},
+		},
+		"success-versions-with-different-links": {
+			parallelism: 1,
+			kind:        model.KindMinor,
+			packages: []model.Package{
+				model.NewPackage(tool + "@v1.0"),
+				model.NewPackage(tool + "@v1.1"),
+			},
+			expectedInstalls: []model.Package{
+				model.NewPackage(tool + "@v1.0"),
+				model.NewPackage(tool + "@v1.1"),
+			},
+		},
+		"success-versions-not-known-yet": {
+			parallelism: 1,
+			kind:        model.KindMinor,
+			packages: []model.Package{
+				model.NewPackage(tool),
+				model.NewPackage(tool + "@v1"),
+				model.NewPackage(tool + "@v1.1"),
+			},
+			expectedInstalls: []model.Package{
+				model.NewPackage(tool),
+				model.NewPackage(tool + "@v1"),
+				model.NewPackage(tool + "@v1.1"),
+			},
+		},
+		"error-versions-with-same-link": {
+			parallelism: 1,
+			kind:        model.KindLatest,
+			packages: []model.Package{
+				model.NewPackage(tool + "@v1.0.0"),
+				model.NewPackage(tool + "@v1.1.0"),
+			},
+			expectedErr: errors.New(
+				"example.com/org/tool@v1.0.0 and example.com/org/tool@v1.1.0 would both be linked as \"tool\"\n" +
+					"   To install several versions, give each its own link: --kind major or --kind minor",
+			),
+			expectedStdErr: "❌ " + "example.com/org/tool@v1.0.0 and example.com/org/tool@v1.1.0 would both be linked as \"tool\"\n" +
+				"   To install several versions, give each its own link: --kind major or --kind minor" + "\n",
+		},
+		"error-majors-with-same-link": {
+			parallelism: 1,
+			kind:        model.KindLatest,
+			packages: []model.Package{
+				model.NewPackage(tool),
+				model.NewPackage(tool + "/v2"),
+			},
+			expectedErr: errors.New(
+				"example.com/org/tool/v2@latest and example.com/org/tool@latest would both be linked as \"tool\"\n" +
+					"   To install several versions, give each its own link: --kind major or --kind minor",
+			),
+			expectedStdErr: "❌ " + "example.com/org/tool/v2@latest and example.com/org/tool@latest would both be linked as \"tool\"\n" +
+				"   To install several versions, give each its own link: --kind major or --kind minor" + "\n",
+		},
+		"error-minors-with-same-major": {
+			parallelism: 1,
+			kind:        model.KindMajor,
+			packages: []model.Package{
+				model.NewPackage(tool + "@v1.0"),
+				model.NewPackage(tool + "@v1.1"),
+			},
+			expectedErr: errors.New(
+				"example.com/org/tool@v1.0 and example.com/org/tool@v1.1 would both be linked as \"tool-v1\"\n" +
+					"   To install several versions, give each its own link: --kind major or --kind minor",
+			),
+			expectedStdErr: "❌ " + "example.com/org/tool@v1.0 and example.com/org/tool@v1.1 would both be linked as \"tool-v1\"\n" +
+				"   To install several versions, give each its own link: --kind major or --kind minor" + "\n",
+		},
+		"error-packages-with-same-name": {
+			parallelism: 1,
+			kind:        model.KindLatest,
+			packages: []model.Package{
+				model.NewPackage(tool),
+				model.NewPackage("example.com/another/tool"),
+			},
+			expectedErr: errors.New(
+				"example.com/another/tool@latest and example.com/org/tool@latest would both be linked as \"tool\"\n" +
+					"   Install one of them separately with another name: --name <name>",
+			),
+			expectedStdErr: "❌ " + "example.com/another/tool@latest and example.com/org/tool@latest would both be linked as \"tool\"\n" +
+				"   Install one of them separately with another name: --name <name>" + "\n",
 		},
 		"error-install-package": {
 			parallelism: 1,
 			packages: []model.Package{
 				model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@latest"),
 			},
-			expectedErr: errors.New("exit status 1: unexpected error"),
+			expectedInstalls: []model.Package{
+				model.NewPackage("example.com/mockorg/mockproj/cmd/mockproj@latest"),
+			},
+			expectedErr: errors.New("unexpected error"),
+			expectedStdErr: "❌ error installing package \"example.com/mockorg/mockproj/cmd/mockproj@latest\": " +
+				"unexpected error\n",
+		},
+		"error-go-command": {
+			parallelism:      1,
+			packages:         []model.Package{model.NewPackage("example.com/mockproj")},
+			expectedInstalls: []model.Package{model.NewPackage("example.com/mockproj")},
+			expectedErr:      &exec.ExitError{},
+		},
+		"error-name-taken": {
+			parallelism:      1,
+			packages:         []model.Package{model.NewPackage("example.com/mockproj")},
+			expectedInstalls: []model.Package{model.NewPackage("example.com/mockproj")},
+			expectedErr:      &manager.NameTakenError{Name: "mockproj", Package: "example.com/other/mockproj"},
+			expectedStdErr: "❌ error installing package \"example.com/mockproj@latest\": " +
+				"name \"mockproj\" is already used by example.com/other/mockproj\n" +
+				"   To use another name: gobin install example.com/mockproj@latest --name <name>\n" +
+				"   To replace it: gobin uninstall mockproj, then gobin prune mockproj\n",
+		},
+		"error-name-taken-by-file": {
+			parallelism:      1,
+			packages:         []model.Package{model.NewPackage("example.com/mockproj")},
+			expectedInstalls: []model.Package{model.NewPackage("example.com/mockproj")},
+			expectedErr:      &manager.NameTakenError{Name: "mockproj"},
+			expectedStdErr: "❌ error installing package \"example.com/mockproj@latest\": " +
+				"name \"mockproj\" is already used by a file that is not a Go binary\n" +
+				"   To use another name: gobin install example.com/mockproj@latest --name <name>\n",
+		},
+		"error-link-conflict": {
+			parallelism:      1,
+			packages:         []model.Package{model.NewPackage("example.com/mockproj")},
+			expectedInstalls: []model.Package{model.NewPackage("example.com/mockproj")},
+			expectedErr:      &manager.LinkConflictError{Link: "mockproj-v1"},
+			expectedStdErr: "❌ error installing package \"example.com/mockproj@latest\": " +
+				"more than one version would be linked as \"mockproj-v1\"\n" +
+				"   To install several versions, give each its own link: --kind major or --kind minor\n",
 		},
 	}
 
@@ -407,15 +552,19 @@ func TestGobin_InstallPackages(t *testing.T) {
 
 			binaryManager := managermocks.NewBinaryManager(t)
 
-			for _, pkg := range tc.packages {
-				binaryManager.EXPECT().InstallPackage(t.Context(), pkg, tc.kind).
+			for _, pkg := range tc.expectedInstalls {
+				binaryManager.EXPECT().InstallPackage(t.Context(), pkg, tc.binName, tc.kind).
 					Return(tc.expectedErr).
 					Once()
 			}
 
-			gobin := gobin.NewGobin(binaryManager, nil, nil, nil, nil, nil)
-			err := gobin.InstallPackages(t.Context(), tc.parallelism, tc.kind, tc.packages...)
+			var stdErr bytes.Buffer
+			gobin := gobin.NewGobin(binaryManager, nil, nil, &stdErr, nil, nil)
+			err := gobin.InstallPackages(
+				t.Context(), tc.parallelism, tc.binName, tc.kind, tc.packages...,
+			)
 			assert.Equal(t, tc.expectedErr, err)
+			assert.Equal(t, tc.expectedStdErr, stdErr.String())
 		})
 	}
 }

@@ -137,3 +137,57 @@ func TestPackage_String(t *testing.T) {
 		})
 	}
 }
+
+func TestPackage_GetLinkName(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		version  string
+		kind     model.Kind
+		expected string
+		known    bool
+	}{
+		"latest-kind-latest": {"latest", model.KindLatest, "tool", true},
+		"latest-kind-major":  {"latest", model.KindMajor, "", false},
+		"latest-kind-minor":  {"latest", model.KindMinor, "", false},
+		"major-kind-major":   {"v1", model.KindMajor, "tool-v1", true},
+		"major-kind-minor":   {"v1", model.KindMinor, "", false},
+		"minor-kind-major":   {"v1.2", model.KindMajor, "tool-v1", true},
+		"minor-kind-minor":   {"v1.2", model.KindMinor, "tool-v1.2", true},
+		"patch-kind-minor":   {"v1.2.3", model.KindMinor, "tool-v1.2", true},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			link, known := model.NewPackage("example.com/tool@"+tc.version).GetLinkName("tool", tc.kind)
+			assert.Equal(t, tc.expected, link)
+			assert.Equal(t, tc.known, known)
+		})
+	}
+}
+
+func TestPackage_IsSameTool(t *testing.T) {
+	t.Parallel()
+
+	pkg := model.NewPackage("example.com/tool/cmd/tool")
+
+	cases := map[string]struct {
+		other    string
+		expected bool
+	}{
+		"same-package":    {other: "example.com/tool/cmd/tool", expected: true},
+		"other-major":     {other: "example.com/tool/v2/cmd/tool@v2.1.0", expected: true},
+		"other-module":    {other: "example.com/other/cmd/tool"},
+		"other-directory": {other: "example.com/tool/cmd/other"},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.expected, pkg.IsSameTool(model.NewPackage(tc.other)))
+		})
+	}
+}

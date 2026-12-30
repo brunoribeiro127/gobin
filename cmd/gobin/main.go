@@ -234,6 +234,7 @@ func newInfoCmd(
 // newInstallCmd creates a install command to install packages.
 func newInstallCmd(gobin *gobin.Gobin) *cobra.Command {
 	kind := model.KindLatest
+	var name string
 
 	cmd := &cobra.Command{
 		Use:   "install [packages]",
@@ -250,6 +251,7 @@ Examples:
   gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1 --kind major # Install and pin latest version (dlv)
   gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1 --kind major # Install and pin major version (dlv-v1)
   gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1 --kind minor # Install and pin minor version (dlv-v1.25)
+  gobin install github.com/go-delve/delve/cmd/dlv --name debugger      # Install with another name (debugger)
 
 The package version is optional, defaults to "latest".
 The GOFLAGS environment variable can be used to define build flags.`,
@@ -259,6 +261,13 @@ The GOFLAGS environment variable can be used to define build flags.`,
 			cmd.SilenceUsage = true
 
 			parallelism, _ := cmd.Flags().GetInt("parallelism")
+
+			if cmd.Flags().Changed("name") {
+				if err := validateName(name, args); err != nil {
+					fmt.Fprintln(os.Stderr, err.Error())
+					return err
+				}
+			}
 
 			packages := make([]model.Package, len(args))
 			for i, arg := range args {
@@ -272,7 +281,7 @@ The GOFLAGS environment variable can be used to define build flags.`,
 				packages[i] = pkg
 			}
 
-			return gobin.InstallPackages(cmd.Context(), parallelism, kind, packages...)
+			return gobin.InstallPackages(cmd.Context(), parallelism, name, kind, packages...)
 		},
 	}
 
@@ -283,7 +292,23 @@ The GOFLAGS environment variable can be used to define build flags.`,
 		"pin kind [latest (default), major, minor]",
 	)
 
+	cmd.Flags().StringVar(
+		&name,
+		"name",
+		"",
+		"binary name, instead of the default one (only for a single package)",
+	)
+
 	return cmd
+}
+
+// validateName checks the binary name to install the given packages with.
+func validateName(name string, packages []string) error {
+	if len(packages) > 1 {
+		return errors.New("--name can only be used with a single package")
+	}
+
+	return model.ValidateBinaryName(name)
 }
 
 // newListCmd creates a list command to list installed binaries.

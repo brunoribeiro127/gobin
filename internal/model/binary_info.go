@@ -2,6 +2,8 @@ package model
 
 import (
 	"strings"
+
+	"golang.org/x/mod/module"
 )
 
 // BinaryInfo represents the information for a binary.
@@ -28,6 +30,21 @@ type BinaryInfo struct {
 // no way to build it again from its module version.
 func (b BinaryInfo) IsLocalBuild() bool {
 	return b.ModuleSum == ""
+}
+
+// IsSameTool checks if two binaries are the same tool, in any major version. A
+// package that moved to another path of its module, or to another module without
+// changing its path, is still the same tool.
+func (b BinaryInfo) IsSameTool(other BinaryInfo) bool {
+	pkg, otherPkg := NewPackage(b.PackagePath), NewPackage(other.PackagePath)
+	if pkg.IsSameTool(otherPkg) {
+		return true
+	}
+
+	prefix, _, _ := module.SplitPathVersion(b.Module.Path)
+	otherPrefix, _, _ := module.SplitPathVersion(other.Module.Path)
+
+	return prefix == otherPrefix && pkg.GetBinaryName() == otherPkg.GetBinaryName()
 }
 
 // BinaryUpgradeInfo represents the upgrade information for a binary.

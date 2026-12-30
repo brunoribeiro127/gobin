@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -23,6 +24,9 @@ import (
 )
 
 const (
+	// linkConflictRemedy tells how to install several versions of a binary.
+	linkConflictRemedy = "To install several versions, give each its own link: --kind major or --kind minor"
+
 	// doctorTemplate is the template for the doctor command.
 	doctorTemplate = `{{- range .DiagsWithIssues -}}
 🛠️  {{ .Name }}
@@ -187,21 +191,36 @@ func (g *Gobin) DiagnoseBinaries(ctx context.Context, parallelism int) error {
 	return waitErr
 }
 
-// InstallPackages installs the given packages. It returns an error if any of
-// the packages cannot be installed. The command runs in parallel, launching go
+// InstallPackages installs the given packages. If name is not empty, the binary
+// gets that name instead of the default one, which only works for a single
+// package. It returns an error if any of the packages cannot be installed, or if
+// two of them need the same link. The command runs in parallel, launching go
 // routines to install the packages up to the given parallelism.
 func (g *Gobin) InstallPackages(
 	ctx context.Context,
 	parallelism int,
+	name string,
 	kind model.Kind,
 	packages ...model.Package,
 ) error {
+	packages = slices.Clone(packages)
+	slices.SortFunc(packages, func(a, b model.Package) int { return strings.Compare(a.String(), b.String()) })
+	packages = slices.Compact(packages)
+
+	if err := checkLinkConflicts(packages, kind); err != nil {
+		fmt.Fprintf(g.stdErr, "❌ %s\n", err)
+		return err
+	}
+
 	grp := new(errgroup.Group)
 	grp.SetLimit(parallelism)
 
 	for _, pkg := range packages {
 		grp.Go(func() error {
-			return g.binaryManager.InstallPackage(ctx, pkg, kind)
+			err := g.binaryManager.InstallPackage(ctx, pkg, name, kind)
+			g.printInstallError(pkg, err)
+
+			return err
 		})
 	}
 
@@ -562,6 +581,56 @@ func (g *Gobin) getBinaryPaths(bins []model.Binary) ([]string, error) {
 	}
 
 	return binPaths, nil
+}
+
+// printInstallError prints why a package was not installed, and how to solve it
+// if possible. It ignores failures of the go command, which prints its own errors.
+func (g *Gobin) printInstallError(pkg model.Package, err error) {
+	if _, isExitErr := errors.AsType[*exec.ExitError](err); err == nil || isExitErr {
+		return
+	}
+
+	var remedyMsg string
+	if nameErr, ok := errors.AsType[*manager.NameTakenError](err); ok {
+		remedyMsg = fmt.Sprintf("\n   To use another name: gobin install %s --name <name>", pkg)
+		if nameErr.Package != "" {
+			remedyMsg += fmt.Sprintf("\n   To replace it: gobin uninstall %[1]s, then gobin prune %[1]s", nameErr.Name)
+		}
+	}
+
+	if _, ok := errors.AsType[*manager.LinkConflictError](err); ok {
+		remedyMsg = "\n   " + linkConflictRemedy
+	}
+
+	fmt.Fprintf(g.stdErr, "❌ error installing package %q: %s%s\n", pkg, err, remedyMsg)
+}
+
+// checkLinkConflicts checks if two packages need the same link, as far as that
+// is known before the installation.
+func checkLinkConflicts(packages []model.Package, kind model.Kind) error {
+	links := map[string]model.Package{}
+
+	for _, pkg := range packages {
+		link, known := pkg.GetLinkName(pkg.GetBinaryName(), kind)
+		if !known {
+			continue
+		}
+
+		other, found := links[link]
+		if !found {
+			links[link] = pkg
+			continue
+		}
+
+		remedy := linkConflictRemedy
+		if !pkg.IsSameTool(other) {
+			remedy = "Install one of them separately with another name: --name <name>"
+		}
+
+		return fmt.Errorf("%s and %s would both be linked as %q\n   %s", other, pkg, link, remedy)
+	}
+
+	return nil
 }
 
 // printBinaryDiagnostics prints the binary diagnostics to the standard output

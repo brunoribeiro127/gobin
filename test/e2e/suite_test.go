@@ -26,6 +26,9 @@ const (
 	toolPackage = "example.com/tool/cmd/tool"
 	// otherPackage is a package with a single version.
 	otherPackage = "example.com/other"
+	// clashPackage is a package from another module with the same binary name as
+	// toolPackage.
+	clashPackage = "example.com/clash/cmd/tool"
 	// movedPackage is a package from a module that moves to example.com/after in
 	// v1.1.0.
 	movedPackage = "example.com/before/cmd/moved"
@@ -61,6 +64,8 @@ func newSuite(t *testing.T) *suite {
 	}
 	publish(t, proxyDir, "example.com/tool/v2", "v2.0.0", "cmd/tool")
 	publish(t, proxyDir, "example.com/other", "v1.0.0", ".")
+	publish(t, proxyDir, "example.com/clash", "v1.0.0", "cmd/tool")
+	publish(t, proxyDir, "example.com/multi", "v1.0.0", "cmd/one", "cmd/two")
 	publish(t, proxyDir, "example.com/old", "v1.0.0", ".")
 	publishWithGoMod(t, proxyDir, "example.com/old", "v1.1.0", `// Deprecated: use example.com/tool instead.
 module example.com/old

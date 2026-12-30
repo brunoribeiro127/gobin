@@ -70,7 +70,7 @@ task install
 | `completion [shell]`   | Generate shell completion scripts                 |                                                                                                          |
 | `doctor`               | Diagnose issues for binaries                      |                                                                                                          |
 | `info [binary]`        | Show info about a binary                          |                                                                                                          |
-| `install [packages]`   | Install and pin packages                          | `-k`, `--kind` – pin kind: [latest (default), major, minor] |
+| `install [packages]`   | Install and pin packages                          | `-k`, `--kind` – pin kind: [latest (default), major, minor]<br>`--name` – binary name, instead of the default one |
 | `list`                 | List installed binaries                           | `-m`, `--managed` – list all managed binaries                                                            |
 | `migrate [binaries]`   | Migrate binaries to be managed internally         | `-a`, `--all` – migrate all binaries in the Go binary path                                               |
 | `outdated`             | List outdated binaries                            | `-m`, `--major` – include major version updates                                                          |
@@ -108,6 +108,8 @@ The Go binary installation path is determined by the following:
 - if not, use the default path `$HOME/go/bin`
 
 The directories where links are created are recorded in `state.json`, next to the internal binary directory. The `prune` command keeps binaries linked from any of them. Directories used only by versions before v0.4.0 are not recorded until gobin creates a link in them again.
+
+A binary name belongs to a single package. To install another package with the same binary name, use `gobin install <package> --name <name>`. The `upgrade` and `pin` commands keep that name.
 
 The `rebuild` command builds the installed version of a binary again, for example after updating Go. It never changes the version, and skips binaries built from local source code. To get a newer version, use `upgrade`.
 
