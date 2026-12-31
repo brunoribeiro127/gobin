@@ -148,7 +148,7 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
                     /usr/local/bin/tool1
     not managed     gobin cannot switch its versions         gobin migrate tool1
     pseudo version  built from a commit, not from a release
-    go version      built with go1.24.5, not go1.23.11       gobin rebuild tool1
+    go version      built with go1.24.5, not go1.23.11
     platform        built for darwin/arm64, not linux/amd64  gobin rebuild tool1
     retracted       mock rationale                           gobin upgrade tool1
     deprecated      mock deprecated

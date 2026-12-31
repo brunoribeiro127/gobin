@@ -1137,9 +1137,13 @@ func newDiagnosticReport(diag model.BinaryDiagnostic) model.DiagnosticReport {
 		issues = append(issues, model.Issue{Type: issueType, Details: details, Command: command})
 	}
 
-	var rebuild, upgrade string
+	var rebuild, rebuildOldGo, upgrade string
 	if diag.IsRebuildable {
 		rebuild = "rebuild"
+		// With a newer version of Go, the module may need it, so nothing would change.
+		if version.Compare(diag.GoVersion.Actual, diag.GoVersion.Expected) < 0 {
+			rebuildOldGo = rebuild
+		}
 	}
 	if diag.HasUpgrade {
 		upgrade = "upgrade"
@@ -1159,7 +1163,7 @@ func newDiagnosticReport(diag model.BinaryDiagnostic) model.DiagnosticReport {
 	add(diag.NotBuiltWithGoModules, "no-modules", "built without Go modules (GO111MODULE=off)", "")
 	add(diag.IsOrphaned, "local-build", "likely built from local source code", "")
 	add(diag.GoVersion.Actual != diag.GoVersion.Expected, "go-version",
-		"built with "+diag.GoVersion.Actual+", not "+diag.GoVersion.Expected, rebuild)
+		"built with "+diag.GoVersion.Actual+", not "+diag.GoVersion.Expected, rebuildOldGo)
 	add(diag.Platform.Actual != diag.Platform.Expected, "platform",
 		"built for "+diag.Platform.Actual+", not "+diag.Platform.Expected, rebuild)
 	add(diag.Retracted != "", "retracted", diag.Retracted, upgrade)
@@ -1174,8 +1178,8 @@ func newDiagnosticReport(diag model.BinaryDiagnostic) model.DiagnosticReport {
 		// An upgrade also builds with the current Go version.
 		command := upgrade
 		inStdlib := slices.ContainsFunc(diag.Vulnerabilities, func(v model.Vulnerability) bool { return v.InStdlib })
-		if command == "" && inStdlib && version.Compare(diag.GoVersion.Actual, diag.GoVersion.Expected) < 0 {
-			command = rebuild
+		if command == "" && inStdlib {
+			command = rebuildOldGo
 		}
 
 		add(true, "vulnerable", details, command)
