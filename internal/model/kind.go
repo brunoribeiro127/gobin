@@ -18,15 +18,6 @@ const (
 	KindMinor Kind = "minor"
 )
 
-// allowedKinds returns the list of allowed kinds.
-func allowedKinds() []Kind {
-	return []Kind{
-		KindLatest,
-		KindMajor,
-		KindMinor,
-	}
-}
-
 // IsValid checks if the kind is valid.
 func (k *Kind) IsValid() bool {
 	return slices.Contains(allowedKinds(), *k)
@@ -55,4 +46,13 @@ func (k *Kind) UnmarshalText(text []byte) error {
 // Type returns the type of the kind.
 func (k *Kind) Type() string {
 	return "kind"
+}
+
+// allowedKinds returns the list of allowed kinds.
+func allowedKinds() []Kind {
+	return []Kind{
+		KindLatest,
+		KindMajor,
+		KindMinor,
+	}
 }

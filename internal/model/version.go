@@ -11,17 +11,6 @@ import (
 // latestVersion is the version query for the latest version.
 const latestVersion = "latest"
 
-// splitNameVersion splits a "name@version" string into the name and the version.
-// It returns false if the string does not contain exactly one "@".
-func splitNameVersion(s string) (string, string, bool) {
-	name, version, found := strings.Cut(s, "@")
-	if !found || strings.Contains(version, "@") {
-		return "", "", false
-	}
-
-	return name, version, true
-}
-
 // Version represents a version.
 type Version string
 
@@ -105,4 +94,15 @@ func (v Version) NextMajorVersion() Version {
 // String returns the string representation of the version.
 func (v Version) String() string {
 	return string(v)
+}
+
+// splitNameVersion splits a "name@version" string into the name and the version.
+// It returns false if the string does not contain exactly one "@".
+func splitNameVersion(s string) (string, string, bool) {
+	name, version, found := strings.Cut(s, "@")
+	if !found || strings.Contains(version, "@") {
+		return "", "", false
+	}
+
+	return name, version, true
 }

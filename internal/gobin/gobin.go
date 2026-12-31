@@ -800,6 +800,131 @@ func (g *Gobin) binaryPaths(bins []model.Binary) ([]string, error) {
 	return binPaths, nil
 }
 
+// printDiagnostics prints the report of the doctor command. The Go binary
+// directory missing in PATH affects all binaries, so it is reported only once.
+func (g *Gobin) printDiagnostics(ctx context.Context, reports []model.DiagnosticReport) error {
+	var rows [][]string
+	var notInPath bool
+	var withIssues, incomplete int
+
+	for _, report := range reports {
+		issues := slices.DeleteFunc(
+			slices.Clone(report.Issues),
+			func(i model.Issue) bool { return i.Type == notInPathIssue },
+		)
+		notInPath = notInPath || len(issues) < len(report.Issues)
+		report.Issues = issues
+
+		symbol := g.colorize("?", "grey")
+		if len(report.Issues) > 0 {
+			withIssues++
+			symbol = g.colorize("✗", "red")
+		}
+		if len(report.FailedChecks) > 0 {
+			incomplete++
+		}
+
+		if len(report.Issues) > 0 || len(report.FailedChecks) > 0 {
+			rows = append(rows, []string{strings.TrimSpace(symbol + " " + report.Name + columnGap + report.Version)})
+			rows = append(rows, g.diagnosticRows(ctx, report)...)
+		}
+	}
+
+	if notInPath {
+		rows = slices.Insert(rows, 0, []string{
+			g.colorize("✗", "red") + " " + g.workspace.GoBinPath() + " is not in PATH",
+		})
+	}
+
+	if len(rows) > 0 {
+		rows = append(rows, []string{""})
+	}
+
+	summary := fmt.Sprintf("%d binaries checked, %d with issues", len(reports), withIssues)
+	if incomplete > 0 {
+		summary += fmt.Sprintf(", %d not fully checked", incomplete)
+	}
+
+	return g.printRows(append(rows, []string{summary}))
+}
+
+// diagnosticRows returns a row for each issue of a binary, with the details
+// and the command that may solve it, if any.
+func (g *Gobin) diagnosticRows(ctx context.Context, report model.DiagnosticReport) [][]string {
+	var rows [][]string
+	for _, issue := range report.Issues {
+		row := []string{"    " + strings.ReplaceAll(issue.Type, "-", " "), issue.Details}
+		if issue.Command != "" {
+			row = append(row, g.colorize(issue.Command, "green"))
+		}
+		rows = append(rows, row)
+
+		for _, path := range issue.Paths {
+			rows = append(rows, []string{"", path})
+		}
+
+		for _, line := range vulnerabilityLines(ctx, issue.Vulnerabilities) {
+			rows = append(rows, []string{"", line})
+		}
+	}
+
+	for _, failure := range report.FailedChecks {
+		rows = append(rows, []string{"    not checked", strings.ReplaceAll(failure, "\n", " ")})
+	}
+
+	return rows
+}
+
+// printJSON prints a value as JSON.
+func (g *Gobin) printJSON(value any) error {
+	encoder := json.NewEncoder(g.stdOut)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("", "  ")
+
+	return encoder.Encode(value)
+}
+
+// printRows prints rows with aligned columns. The last cell of a row can have
+// any length, as it does not change the width of its column.
+func (g *Gobin) printRows(rows [][]string) error {
+	widths := map[int]int{}
+	for _, row := range rows {
+		for i, cell := range row[:len(row)-1] {
+			if width := ansi.StringWidth(cell); width <= maxColumnWidth {
+				widths[i] = max(widths[i], width)
+			}
+		}
+	}
+
+	var output strings.Builder
+	for _, row := range rows {
+		var line strings.Builder
+		for i, cell := range row {
+			padding := max(0, widths[i]-ansi.StringWidth(cell))
+			line.WriteString(cell + strings.Repeat(" ", padding) + columnGap)
+		}
+		output.WriteString(strings.TrimRight(line.String(), " ") + "\n")
+	}
+
+	_, err := io.WriteString(g.stdOut, output.String())
+	return err
+}
+
+// colorize colorizes a given string with a given color, if colors are used.
+func (g *Gobin) colorize(s, color string) string {
+	if !g.useColors {
+		return s
+	}
+
+	colors := map[string]string{
+		"red":   "\033[31m",
+		"green": "\033[32m",
+		"grey":  "\033[90m",
+		"reset": "\033[0m",
+	}
+	return colors[color] + s + colors["reset"]
+}
+
 // forEach calls a function for each item, with up to the given number of calls in
 // parallel. It returns the errors of all calls, in the order of the items.
 func forEach[T any](parallelism int, items []T, call func(T) error) error {
@@ -961,81 +1086,6 @@ func parseExportedJSON(content []byte) ([]model.ExportedBinary, error) {
 	return binaries, nil
 }
 
-// printDiagnostics prints the report of the doctor command. The Go binary
-// directory missing in PATH affects all binaries, so it is reported only once.
-func (g *Gobin) printDiagnostics(ctx context.Context, reports []model.DiagnosticReport) error {
-	var rows [][]string
-	var notInPath bool
-	var withIssues, incomplete int
-
-	for _, report := range reports {
-		issues := slices.DeleteFunc(
-			slices.Clone(report.Issues),
-			func(i model.Issue) bool { return i.Type == notInPathIssue },
-		)
-		notInPath = notInPath || len(issues) < len(report.Issues)
-		report.Issues = issues
-
-		symbol := g.colorize("?", "grey")
-		if len(report.Issues) > 0 {
-			withIssues++
-			symbol = g.colorize("✗", "red")
-		}
-		if len(report.FailedChecks) > 0 {
-			incomplete++
-		}
-
-		if len(report.Issues) > 0 || len(report.FailedChecks) > 0 {
-			rows = append(rows, []string{strings.TrimSpace(symbol + " " + report.Name + columnGap + report.Version)})
-			rows = append(rows, g.diagnosticRows(ctx, report)...)
-		}
-	}
-
-	if notInPath {
-		rows = slices.Insert(rows, 0, []string{
-			g.colorize("✗", "red") + " " + g.workspace.GoBinPath() + " is not in PATH",
-		})
-	}
-
-	if len(rows) > 0 {
-		rows = append(rows, []string{""})
-	}
-
-	summary := fmt.Sprintf("%d binaries checked, %d with issues", len(reports), withIssues)
-	if incomplete > 0 {
-		summary += fmt.Sprintf(", %d not fully checked", incomplete)
-	}
-
-	return g.printRows(append(rows, []string{summary}))
-}
-
-// diagnosticRows returns a row for each issue of a binary, with the details
-// and the command that may solve it, if any.
-func (g *Gobin) diagnosticRows(ctx context.Context, report model.DiagnosticReport) [][]string {
-	var rows [][]string
-	for _, issue := range report.Issues {
-		row := []string{"    " + strings.ReplaceAll(issue.Type, "-", " "), issue.Details}
-		if issue.Command != "" {
-			row = append(row, g.colorize(issue.Command, "green"))
-		}
-		rows = append(rows, row)
-
-		for _, path := range issue.Paths {
-			rows = append(rows, []string{"", path})
-		}
-
-		for _, line := range vulnerabilityLines(ctx, issue.Vulnerabilities) {
-			rows = append(rows, []string{"", line})
-		}
-	}
-
-	for _, failure := range report.FailedChecks {
-		rows = append(rows, []string{"    not checked", strings.ReplaceAll(failure, "\n", " ")})
-	}
-
-	return rows
-}
-
 // newDiagnosticReport creates the report for the diagnostic of a binary. Each
 // issue has the command that may solve it, if any.
 func newDiagnosticReport(diag model.BinaryDiagnostic) model.DiagnosticReport {
@@ -1130,56 +1180,6 @@ func vulnerabilityLines(ctx context.Context, vulns []model.Vulnerability) []stri
 		"%s and %d more (see all with --verbose)",
 		strings.Join(ids[:maxVulnerabilities], ", "), len(ids)-maxVulnerabilities,
 	)}
-}
-
-// printJSON prints a value as JSON.
-func (g *Gobin) printJSON(value any) error {
-	encoder := json.NewEncoder(g.stdOut)
-	encoder.SetEscapeHTML(false)
-	encoder.SetIndent("", "  ")
-
-	return encoder.Encode(value)
-}
-
-// printRows prints rows with aligned columns. The last cell of a row can have
-// any length, as it does not change the width of its column.
-func (g *Gobin) printRows(rows [][]string) error {
-	widths := map[int]int{}
-	for _, row := range rows {
-		for i, cell := range row[:len(row)-1] {
-			if width := ansi.StringWidth(cell); width <= maxColumnWidth {
-				widths[i] = max(widths[i], width)
-			}
-		}
-	}
-
-	var output strings.Builder
-	for _, row := range rows {
-		var line strings.Builder
-		for i, cell := range row {
-			padding := max(0, widths[i]-ansi.StringWidth(cell))
-			line.WriteString(cell + strings.Repeat(" ", padding) + columnGap)
-		}
-		output.WriteString(strings.TrimRight(line.String(), " ") + "\n")
-	}
-
-	_, err := io.WriteString(g.stdOut, output.String())
-	return err
-}
-
-// colorize colorizes a given string with a given color, if colors are used.
-func (g *Gobin) colorize(s, color string) string {
-	if !g.useColors {
-		return s
-	}
-
-	colors := map[string]string{
-		"red":   "\033[31m",
-		"green": "\033[32m",
-		"grey":  "\033[90m",
-		"reset": "\033[0m",
-	}
-	return colors[color] + s + colors["reset"]
 }
 
 // formatSize formats a number of bytes to show to the user.

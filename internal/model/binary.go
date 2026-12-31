@@ -15,20 +15,6 @@ var binaryNameRegexp = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._+-]*$`)
 // pinSuffixRegexp matches the end of the names of pinned binaries.
 var pinSuffixRegexp = regexp.MustCompile(`-v[0-9]+(\.[0-9]+)?$`)
 
-// ValidateBinaryName checks if a name can be given to a binary. Names that end
-// in a version, such as "tool-v1", are reserved for pinned binaries.
-func ValidateBinaryName(name string) error {
-	if !binaryNameRegexp.MatchString(name) || strings.HasSuffix(name, ".exe") {
-		return fmt.Errorf("invalid name %q: use only letters, numbers, and the characters . _ + -", name)
-	}
-
-	if pinSuffixRegexp.MatchString(name) {
-		return fmt.Errorf("invalid name %q: names ending in a version are reserved for pinned binaries", name)
-	}
-
-	return nil
-}
-
 // Binary represents a binary.
 type Binary struct {
 	Name      string  `json:"name"`
@@ -115,4 +101,18 @@ func (b Binary) String() string {
 	}
 
 	return b.Name + "@" + b.Version.String() + b.Extension
+}
+
+// ValidateBinaryName checks if a name can be given to a binary. Names that end
+// in a version, such as "tool-v1", are reserved for pinned binaries.
+func ValidateBinaryName(name string) error {
+	if !binaryNameRegexp.MatchString(name) || strings.HasSuffix(name, ".exe") {
+		return fmt.Errorf("invalid name %q: use only letters, numbers, and the characters . _ + -", name)
+	}
+
+	if pinSuffixRegexp.MatchString(name) {
+		return fmt.Errorf("invalid name %q: names ending in a version are reserved for pinned binaries", name)
+	}
+
+	return nil
 }

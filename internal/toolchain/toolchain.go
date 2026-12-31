@@ -196,24 +196,6 @@ func (t *GoToolchain) ModuleInfo(
 	}, nil
 }
 
-// listModule runs the go list command for a module, with the given flags, and
-// returns its JSON response.
-func (t *GoToolchain) listModule(ctx context.Context, module model.Module, flags ...string) ([]byte, error) {
-	args := append([]string{"list", "-m", "-json"}, flags...)
-
-	output, err := t.exec.Output(ctx, "go", append(args, module.String())...).Output()
-	if err == nil {
-		return output, nil
-	}
-
-	if isModuleNotFound(err.Error()) {
-		slog.Default().WarnContext(ctx, "module not found", "module", module.String(), "err", err)
-		return nil, ErrModuleNotFound
-	}
-
-	return nil, err
-}
-
 // Install installs a package and its dependencies for the specified version in
 // the target path. It uses the go install command to install the package and
 // its dependencies. If the rebuild flag is true, it uses the -a option to force
@@ -321,6 +303,24 @@ func (t *GoToolchain) VulnCheck(
 	}
 
 	return vulns, nil
+}
+
+// listModule runs the go list command for a module, with the given flags, and
+// returns its JSON response.
+func (t *GoToolchain) listModule(ctx context.Context, module model.Module, flags ...string) ([]byte, error) {
+	args := append([]string{"list", "-m", "-json"}, flags...)
+
+	output, err := t.exec.Output(ctx, "go", append(args, module.String())...).Output()
+	if err == nil {
+		return output, nil
+	}
+
+	if isModuleNotFound(err.Error()) {
+		slog.Default().WarnContext(ctx, "module not found", "module", module.String(), "err", err)
+		return nil, ErrModuleNotFound
+	}
+
+	return nil, err
 }
 
 // isModuleNotFound checks if the output contains a message indicating that a

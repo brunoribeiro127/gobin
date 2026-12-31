@@ -217,19 +217,6 @@ func (m *GoBinaryManager) DiagnoseBinary(
 	return diagnostic, ctx.Err()
 }
 
-// hasUpgrade checks if the upgrade command would install a newer version of a
-// binary.
-func (m *GoBinaryManager) hasUpgrade(ctx context.Context, path string) (bool, error) {
-	info, err := m.BinaryInfo(path)
-	if err != nil {
-		return false, err
-	}
-
-	upgrade, err := m.BinaryUpgradeInfo(ctx, info, false)
-
-	return upgrade.IsUpgradeAvailable, err
-}
-
 // AllBinaryInfos returns all binary infos in the Go binary directory or managed
 // binaries only if managed is true. It returns a list of binary infos, or an
 // error if the binary directory cannot be determined or listed. It logs and skips
@@ -466,115 +453,6 @@ func (m *GoBinaryManager) InstallPackage(
 	return m.buildAndInstall(ctx, pkg, name, kind, false, onProgress)
 }
 
-// buildAndInstall is like InstallPackage, but the name can also be used by the
-// given replaced binaries. If rebuild is true, it also builds the dependencies again.
-func (m *GoBinaryManager) buildAndInstall(
-	ctx context.Context,
-	pkg model.Package,
-	name string,
-	kind model.Kind,
-	rebuild bool,
-	onProgress func(status string),
-	replaced ...model.BinaryInfo,
-) (model.Binary, error) {
-	logger := slog.Default().With("pkg", pkg.String())
-
-	tempDir := m.workspace.InternalTempPath()
-
-	logger.InfoContext(ctx, "creating internal binary temp directory")
-
-	binTempDir, cleanup, err := m.fs.CreateTempDir(tempDir, pkg.BinaryName()+"-*")
-	if err != nil {
-		return model.Binary{}, err
-	}
-	defer func() {
-		if cleanupErr := cleanup(); cleanupErr != nil {
-			logger.WarnContext(ctx, "error removing temp directory", "err", cleanupErr)
-		}
-	}()
-
-	if err = m.toolchain.Install(ctx, binTempDir, pkg, rebuild, onProgress); err != nil {
-		return model.Binary{}, err
-	}
-
-	builtPaths, err := m.fs.ListBinaries(binTempDir)
-	if err != nil {
-		return model.Binary{}, err
-	} else if len(builtPaths) != 1 {
-		return model.Binary{}, ErrNotSinglePackage
-	}
-
-	tempBinPath := builtPaths[0]
-
-	info, err := m.BinaryInfo(tempBinPath)
-	if err != nil {
-		return model.Binary{}, err
-	}
-
-	bin := model.NewBinary(info.Binary.Name, info.Module.Version, info.Binary.Extension)
-	if name != "" {
-		bin.Name = name
-	}
-
-	onProgress("installing")
-
-	return bin, m.installBinary(ctx, tempBinPath, bin, kind, append(replaced, info)...)
-}
-
-// installBinary moves a built binary to the internal binary directory and links
-// it in the Go binary directory. It changes nothing if the name is already used
-// by a tool other than the given ones, or if the link was already created by
-// this command for another version.
-func (m *GoBinaryManager) installBinary(
-	ctx context.Context,
-	builtPath string,
-	bin model.Binary,
-	kind model.Kind,
-	tools ...model.BinaryInfo,
-) error {
-	unlock, err := m.state.Lock()
-	if err != nil {
-		return err
-	}
-	defer unlock()
-
-	binPath := filepath.Join(m.workspace.InternalBinPath(), bin.String())
-	linkPath := filepath.Join(m.workspace.GoBinPath(), bin.TargetBinName(kind))
-	logger := slog.Default().With("built_path", builtPath, "bin_path", binPath, "link_path", linkPath)
-
-	if installed, ok := m.installed.Load(linkPath); ok && installed != binPath {
-		return &LinkConflictError{Link: filepath.Base(linkPath)}
-	}
-
-	if err = m.checkManagedName(binPath, tools...); err != nil {
-		return err
-	}
-
-	if err = m.checkLinkName(linkPath, bin.Name, tools...); err != nil {
-		return err
-	}
-
-	if err = m.state.AddBinDir(m.workspace.GoBinPath()); err != nil {
-		return err
-	}
-
-	logger.InfoContext(ctx, "moving binary to the internal binary directory")
-
-	if err = m.fs.Move(builtPath, binPath); err != nil {
-		return err
-	}
-
-	logger.InfoContext(ctx, "replacing existing symlink for binary")
-
-	if err = m.fs.ReplaceSymlink(binPath, linkPath); err != nil {
-		return err
-	}
-
-	m.installed.Store(linkPath, binPath)
-
-	return nil
-}
-
 // MigrateBinary migrates a binary to be managed internally. It gets the binary
 // info, moves the binary from the go bin path to the internal bin path, and
 // creates a symlink to the go bin path. It returns the managed binary. If dryRun
@@ -785,6 +663,128 @@ func (m *GoBinaryManager) UpgradeBinary(
 	}, info)
 
 	return upgradeInfo, err
+}
+
+// hasUpgrade checks if the upgrade command would install a newer version of a
+// binary.
+func (m *GoBinaryManager) hasUpgrade(ctx context.Context, path string) (bool, error) {
+	info, err := m.BinaryInfo(path)
+	if err != nil {
+		return false, err
+	}
+
+	upgrade, err := m.BinaryUpgradeInfo(ctx, info, false)
+
+	return upgrade.IsUpgradeAvailable, err
+}
+
+// buildAndInstall is like InstallPackage, but the name can also be used by the
+// given replaced binaries. If rebuild is true, it also builds the dependencies again.
+func (m *GoBinaryManager) buildAndInstall(
+	ctx context.Context,
+	pkg model.Package,
+	name string,
+	kind model.Kind,
+	rebuild bool,
+	onProgress func(status string),
+	replaced ...model.BinaryInfo,
+) (model.Binary, error) {
+	logger := slog.Default().With("pkg", pkg.String())
+
+	tempDir := m.workspace.InternalTempPath()
+
+	logger.InfoContext(ctx, "creating internal binary temp directory")
+
+	binTempDir, cleanup, err := m.fs.CreateTempDir(tempDir, pkg.BinaryName()+"-*")
+	if err != nil {
+		return model.Binary{}, err
+	}
+	defer func() {
+		if cleanupErr := cleanup(); cleanupErr != nil {
+			logger.WarnContext(ctx, "error removing temp directory", "err", cleanupErr)
+		}
+	}()
+
+	if err = m.toolchain.Install(ctx, binTempDir, pkg, rebuild, onProgress); err != nil {
+		return model.Binary{}, err
+	}
+
+	builtPaths, err := m.fs.ListBinaries(binTempDir)
+	if err != nil {
+		return model.Binary{}, err
+	} else if len(builtPaths) != 1 {
+		return model.Binary{}, ErrNotSinglePackage
+	}
+
+	tempBinPath := builtPaths[0]
+
+	info, err := m.BinaryInfo(tempBinPath)
+	if err != nil {
+		return model.Binary{}, err
+	}
+
+	bin := model.NewBinary(info.Binary.Name, info.Module.Version, info.Binary.Extension)
+	if name != "" {
+		bin.Name = name
+	}
+
+	onProgress("installing")
+
+	return bin, m.installBinary(ctx, tempBinPath, bin, kind, append(replaced, info)...)
+}
+
+// installBinary moves a built binary to the internal binary directory and links
+// it in the Go binary directory. It changes nothing if the name is already used
+// by a tool other than the given ones, or if the link was already created by
+// this command for another version.
+func (m *GoBinaryManager) installBinary(
+	ctx context.Context,
+	builtPath string,
+	bin model.Binary,
+	kind model.Kind,
+	tools ...model.BinaryInfo,
+) error {
+	unlock, err := m.state.Lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	binPath := filepath.Join(m.workspace.InternalBinPath(), bin.String())
+	linkPath := filepath.Join(m.workspace.GoBinPath(), bin.TargetBinName(kind))
+	logger := slog.Default().With("built_path", builtPath, "bin_path", binPath, "link_path", linkPath)
+
+	if installed, ok := m.installed.Load(linkPath); ok && installed != binPath {
+		return &LinkConflictError{Link: filepath.Base(linkPath)}
+	}
+
+	if err = m.checkManagedName(binPath, tools...); err != nil {
+		return err
+	}
+
+	if err = m.checkLinkName(linkPath, bin.Name, tools...); err != nil {
+		return err
+	}
+
+	if err = m.state.AddBinDir(m.workspace.GoBinPath()); err != nil {
+		return err
+	}
+
+	logger.InfoContext(ctx, "moving binary to the internal binary directory")
+
+	if err = m.fs.Move(builtPath, binPath); err != nil {
+		return err
+	}
+
+	logger.InfoContext(ctx, "replacing existing symlink for binary")
+
+	if err = m.fs.ReplaceSymlink(binPath, linkPath); err != nil {
+		return err
+	}
+
+	m.installed.Store(linkPath, binPath)
+
+	return nil
 }
 
 // isManaged checks if a binary is managed, which means that its real file is in

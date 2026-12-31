@@ -282,7 +282,7 @@ linters:
     funcorder:
       # Checks if the exported methods of a structure are placed before the non-exported ones.
       # Default: true
-      struct-method: false
+      struct-method: true
 
     funlen:
       # Checks the number of lines in a function.

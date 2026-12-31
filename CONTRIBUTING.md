@@ -83,6 +83,13 @@ checks again, publishes the binaries and the docs, and updates the Homebrew tap.
 - Package names say what the package does. No `util`, `common` or `helpers`.
 - Every package and exported name has a comment.
 
+**Order in a file**, from the
+[Uber Go Style Guide](https://github.com/uber-go/guide/blob/master/style.md#function-grouping-and-ordering)
+- A type comes first, then its constructor, its exported methods, and its
+  unexported methods. The linter checks the order of the methods.
+- Functions that are not methods or constructors go at the end of the file.
+- Functions that call each other stay close, with the caller first.
+
 **Errors**
 - Handle an error once: return it or log it, not both. Log it when it is skipped,
   or replaced by a simpler one, so that `--verbose` shows the cause.

@@ -81,6 +81,11 @@ func (e *execRun) Run(onOutput func(line string)) error {
 	return err
 }
 
+// InjectEnv injects environment variables into the command.
+func (e *execRun) InjectEnv(env ...string) {
+	e.cmd.Env = append(e.cmd.Env, env...)
+}
+
 // lineWriter is a writer that calls a function with each complete line.
 type lineWriter struct {
 	onLine  func(line string)
@@ -99,11 +104,6 @@ func (w *lineWriter) Write(data []byte) (int, error) {
 		w.onLine(strings.TrimSuffix(string(line), "\r"))
 		w.partial = rest
 	}
-}
-
-// InjectEnv injects environment variables into the command.
-func (e *execRun) InjectEnv(env ...string) {
-	e.cmd.Env = append(e.cmd.Env, env...)
 }
 
 // execOutput is the default implementation of ExecOutput that
