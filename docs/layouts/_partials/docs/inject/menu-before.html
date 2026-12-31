@@ -5,7 +5,8 @@ to a versions.json that lists them. Without that file, the picker is hidden. */ 
   (async () => {
     const book = new URL({{ site.Home.RelPermalink }}, location);
     const top = new URL("..", book);
-    const response = await fetch(new URL("versions.json", top)).catch(() => null);
+    // The browser may have the list from before the last release.
+    const response = await fetch(new URL("versions.json", top), { cache: "no-cache" }).catch(() => null);
     if (!response?.ok) return;
 
     const picker = document.getElementById("version-picker");
@@ -22,5 +23,7 @@ to a versions.json that lists them. Without that file, the picker is hidden. */ 
       const found = await fetch(page, { method: "HEAD" }).then((r) => r.ok, () => false);
       location.href = found ? page : home;
     });
+    // The back button restores the page with the version that was chosen in it.
+    addEventListener("pageshow", () => { picker.value = current; });
   })();
 </script>
