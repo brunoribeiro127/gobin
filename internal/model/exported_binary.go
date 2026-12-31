@@ -17,11 +17,12 @@ type ExportedBinary struct {
 	// Name is the name of the binary, or empty to use the default one.
 	Name string `json:"name,omitempty"`
 	Kind Kind   `json:"kind"`
+	Tags Tags   `json:"tags,omitempty"`
 }
 
 // NewExportedBinary creates the entry that installs the given binary.
 func NewExportedBinary(info BinaryInfo) ExportedBinary {
-	bin := ExportedBinary{Package: NewPackageWithVersion(info.PackagePath, info.Module.Version)}
+	bin := ExportedBinary{Package: NewPackageWithVersion(info.PackagePath, info.Module.Version), Tags: info.Tags}
 	bin.Name, bin.Kind, _ = info.Pin()
 	if bin.Name == bin.Package.BinaryName() {
 		bin.Name = ""
@@ -30,8 +31,8 @@ func NewExportedBinary(info BinaryInfo) ExportedBinary {
 	return bin
 }
 
-// ParseExportedBinary parses a package, which can be followed by the --name and
-// --kind flags of the install command.
+// ParseExportedBinary parses a package, which can be followed by the --name, --kind
+// and --tags flags of the install command.
 func ParseExportedBinary(line string) (ExportedBinary, error) {
 	fields := strings.Fields(line)
 	if len(fields) == 0 {
@@ -43,6 +44,7 @@ func ParseExportedBinary(line string) (ExportedBinary, error) {
 	flags.SetOutput(io.Discard)
 	flags.Var(&bin.Kind, "kind", "")
 	flags.StringVar(&bin.Name, "name", "", "")
+	flags.Var(&bin.Tags, "tags", "")
 
 	if err := flags.Parse(fields[1:]); err != nil {
 		return ExportedBinary{}, err
@@ -57,16 +59,18 @@ func ParseExportedBinary(line string) (ExportedBinary, error) {
 	return bin, nil
 }
 
-// Validate checks the package and the name of the binary.
+// Validate checks the package, the name and the build tags of the binary.
 func (b ExportedBinary) Validate() error {
 	if strings.HasPrefix(b.Path, "-") || !b.Package.IsValid() {
 		return fmt.Errorf("invalid package: %s", b.Package)
 	}
 	if b.Name != "" {
-		return ValidateBinaryName(b.Name)
+		if err := ValidateBinaryName(b.Name); err != nil {
+			return err
+		}
 	}
 
-	return nil
+	return b.Tags.Validate()
 }
 
 // LinkName returns the name of the link to the binary. If it is not known before
@@ -88,6 +92,9 @@ func (b ExportedBinary) String() string {
 	}
 	if b.Kind != KindLatest {
 		line += " --kind " + b.Kind.String()
+	}
+	if len(b.Tags) > 0 {
+		line += " --tags " + b.Tags.String()
 	}
 
 	return line

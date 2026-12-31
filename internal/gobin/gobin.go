@@ -189,10 +189,10 @@ func (g *Gobin) ExportBinaries(ctx context.Context, asJSON bool, warnings io.Wri
 }
 
 // ImportBinaries installs the binaries of an exported file, except the ones that
-// are already installed in the same version. It installs nothing if the file is not
-// valid. It returns an error if any of the binaries cannot be installed. The
-// command runs in parallel, launching go routines to install binaries up to the
-// given parallelism.
+// are already installed with the same version and build tags. It installs nothing if
+// the file is not valid. It returns an error if any of the binaries cannot be
+// installed. The command runs in parallel, launching go routines to install binaries
+// up to the given parallelism.
 func (g *Gobin) ImportBinaries(ctx context.Context, parallelism int, file io.Reader) error {
 	binaries, err := parseExportedFile(file)
 	if err != nil {
@@ -204,9 +204,9 @@ func (g *Gobin) ImportBinaries(ctx context.Context, parallelism int, file io.Rea
 		return err
 	}
 
-	installed := map[string]model.Package{}
+	installed := map[string]model.ExportedBinary{}
 	for _, info := range infos {
-		installed[info.Binary.Name] = model.NewPackageWithVersion(info.PackagePath, info.Module.Version)
+		installed[info.Binary.Name] = model.NewExportedBinary(info)
 	}
 
 	getName := func(bin model.ExportedBinary) string {
@@ -216,11 +216,18 @@ func (g *Gobin) ImportBinaries(ctx context.Context, parallelism int, file io.Rea
 
 	return runWithProgress(ctx, g, parallelism, binaries, getName, "installed", "already installed",
 		func(bin model.ExportedBinary, onProgress func(string)) (result, error) {
-			if installed[getName(bin)] == bin.Package {
+			if old := installed[getName(bin)]; old.Package == bin.Package && slices.Equal(old.Tags, bin.Tags) {
 				return result{unchanged: true}, nil
 			}
 
-			newBin, installErr := g.binaryManager.InstallPackage(ctx, bin.Package, bin.Name, bin.Kind, nil, onProgress)
+			newBin, installErr := g.binaryManager.InstallPackage(
+				ctx,
+				bin.Package,
+				bin.Name,
+				bin.Kind,
+				bin.Tags,
+				onProgress,
+			)
 			return result{text: newBin.Version.String()}, installError(bin.Package, installErr)
 		},
 	)

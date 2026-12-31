@@ -287,12 +287,12 @@ func testInstallCustomName(t *testing.T, e *environment) {
 
 func testExportImport(t *testing.T, e *environment) {
 	e.mustRun(t, "install", toolPackage+"@v1.0.0", otherPackage)
-	e.mustRun(t, "install", toolPackage+"@v1.0.0", "--name", "mytool", "--kind", "minor")
+	e.mustRun(t, "install", toolPackage+"@v1.0.0", "--name", "mytool", "--kind", "minor", "--tags", "sqlite,json")
 	installLocal(t, e, "example.com/org/script")
 
 	exported := e.mustRun(t, "export")
 	assert.Contains(t, exported.stderr, "- script  built from local source code, skipped\n")
-	assert.Contains(t, exported.stdout, toolPackage+"@v1.0.0 --name mytool --kind minor\n")
+	assert.Contains(t, exported.stdout, toolPackage+"@v1.0.0 --name mytool --kind minor --tags sqlite,json\n")
 
 	other := e.suite.newEnvironment(t)
 	file := filepath.Join(other.work, "binaries.txt")

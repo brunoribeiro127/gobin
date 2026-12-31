@@ -118,11 +118,11 @@ $ gobin import binaries.txt
 2 installed
 ```
 
-It skips the ones that are already installed, and replaces the ones in another
-version. It never removes other binaries.
+It skips the ones that are already installed, and replaces the ones with another
+version or build tags. It never removes other binaries.
 
-The file has a package in each line, with the `--name` and `--kind` flags of
-`gobin install` if needed, so you can also write it by hand:
+The file has a package in each line, with the `--name`, `--kind` and `--tags` flags
+of `gobin install` if needed, so you can also write it by hand:
 
 ```text
 # Formatters

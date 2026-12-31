@@ -346,6 +346,7 @@ func TestGobin_ExportBinaries(t *testing.T) {
 
 	released := newBinaryInfo("tool", "example.com/org/tool", "v1.0.0")
 	released.PackagePath, released.ModuleSum = "example.com/org/tool", "h1:sum"
+	released.Tags = model.Tags{"sqlite", "json"}
 	commit := newBinaryInfo("commit", "example.com/commit", "v1.0.1-0.20261230174559-af6aedc722f0")
 	commit.PackagePath = "example.com/commit"
 
@@ -362,7 +363,7 @@ func TestGobin_ExportBinaries(t *testing.T) {
 	}{
 		"success": {
 			expectedStdOut: "example.com/commit@v1.0.1-0.20261230174559-af6aedc722f0\n" +
-				"example.com/org/tool@v1.0.0\n",
+				"example.com/org/tool@v1.0.0 --tags sqlite,json\n",
 			expectedWarnings: warnings,
 		},
 		"success-json": {
@@ -376,7 +377,11 @@ func TestGobin_ExportBinaries(t *testing.T) {
   {
     "package": "example.com/org/tool",
     "version": "v1.0.0",
-    "kind": "latest"
+    "kind": "latest",
+    "tags": [
+      "sqlite",
+      "json"
+    ]
   }
 ]
 `,
@@ -444,6 +449,16 @@ func TestGobin_ImportBinaries(t *testing.T) {
 			expectedInstall: &model.ExportedBinary{Package: model.NewPackage(pkg + "@v1.1.0"), Kind: model.KindLatest},
 			expectedStdOut:  "✓ tool  v1.1.0\n1 installed\n",
 		},
+		"success-replace-tags": {
+			file:      pkg + "@v1.0.0 --tags json",
+			callInfos: true,
+			expectedInstall: &model.ExportedBinary{
+				Package: model.NewPackage(pkg + "@v1.0.0"),
+				Kind:    model.KindLatest,
+				Tags:    model.Tags{"json"},
+			},
+			expectedStdOut: "✓ tool  v1.0.0\n1 installed\n",
+		},
 		"success-link-not-known-yet": {
 			file:      pkg + "@v1.0.0\n" + pkg + " --kind major\n",
 			callInfos: true,
@@ -497,6 +512,10 @@ func TestGobin_ImportBinaries(t *testing.T) {
 			file:        `[{"package": "` + pkg + `", "kind": "patch"}]`,
 			expectedErr: `invalid JSON: invalid kind "patch", allowed values are: [latest major minor]`,
 		},
+		"error-json-invalid-tag": {
+			file:        `[{"package": "` + pkg + `", "tags": ["a b"]}]`,
+			expectedErr: `item 1: invalid build tag "a b", only letters, numbers, _ and . are allowed`,
+		},
 		"error-json-missing-package": {
 			file:        `[{"package": "` + pkg + `"}, {"name": "other"}]`,
 			expectedErr: "item 2: invalid package: @latest",
@@ -518,7 +537,7 @@ func TestGobin_ImportBinaries(t *testing.T) {
 			}
 			if bin := tc.expectedInstall; bin != nil {
 				binaryManager.EXPECT().
-					InstallPackage(t.Context(), bin.Package, bin.Name, bin.Kind, model.Tags(nil), mock.AnythingOfType("func(string)")).
+					InstallPackage(t.Context(), bin.Package, bin.Name, bin.Kind, bin.Tags, mock.AnythingOfType("func(string)")).
 					Return(model.NewBinary("tool", bin.Package.Version, ""), tc.mockInstallErr).
 					Once()
 			}

@@ -309,7 +309,7 @@ func newExportCmd(gobin *gobin.Gobin) *cobra.Command {
 		Use:   "export",
 		Short: "Print the installed binaries, to import them later",
 		Long: `Print the package and version of each binary in the Go binary path, with its name and pin kind if they are not the
-default ones. The import command installs them again, for example on another computer.
+default ones, and its build tags. The import command installs them again, for example on another computer.
 Binaries built from local source code are only included if all their code was committed and pushed.`,
 		Example: `  gobin export > binaries.txt          # Save the installed binaries to a file
   gobin export --json > binaries.json  # Save them as JSON`,
@@ -331,10 +331,11 @@ func newImportCmd(gobin *gobin.Gobin) *cobra.Command {
 		Use:   "import [file]",
 		Short: "Install the binaries of an exported file",
 		Long: `Install the binaries of a file created with the export command, in the same versions. Binaries that are already
-installed in that version are skipped, and the ones in another version are replaced. Other binaries are kept.
+installed in that version are skipped, and the ones with another version or build tags are replaced. Other binaries are
+kept.
 
-Each line has a package, as in the install command, and can have its --name and --kind flags. The text after a # is
-ignored. The file can also be the JSON of the export command.`,
+Each line has a package, as in the install command, and can have its --name, --kind and --tags flags. The text after a #
+is ignored. The file can also be the JSON of the export command.`,
 		Example: `  gobin import binaries.txt  # Install the binaries of a file`,
 		Args:    cobra.ExactArgs(1),
 		ValidArgsFunction: func(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {

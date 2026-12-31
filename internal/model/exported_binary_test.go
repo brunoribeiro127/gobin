@@ -17,13 +17,20 @@ func TestNewExportedBinary(t *testing.T) {
 	cases := map[string]struct {
 		name        string
 		installPath string
+		tags        model.Tags
 		expected    string
 	}{
-		"default":     {"tool", "/internal/tool@v1.2.3", pkg + "@v1.2.3"},
-		"major":       {"tool-v1", "/internal/tool@v1.2.3", pkg + "@v1.2.3 --kind major"},
-		"custom-name": {"mytool", "/internal/mytool@v1.2.3", pkg + "@v1.2.3 --name mytool"},
+		"default":     {"tool", "/internal/tool@v1.2.3", nil, pkg + "@v1.2.3"},
+		"major":       {"tool-v1", "/internal/tool@v1.2.3", nil, pkg + "@v1.2.3 --kind major"},
+		"custom-name": {"mytool", "/internal/mytool@v1.2.3", nil, pkg + "@v1.2.3 --name mytool"},
+		"build-tags": {
+			"tool",
+			"/internal/tool@v1.2.3",
+			model.Tags{"sqlite", "json"},
+			pkg + "@v1.2.3 --tags sqlite,json",
+		},
 		"custom-name-minor": {
-			"mytool-v1.2", "/internal/mytool@v1.2.3", pkg + "@v1.2.3 --name mytool --kind minor",
+			"mytool-v1.2", "/internal/mytool@v1.2.3", nil, pkg + "@v1.2.3 --name mytool --kind minor",
 		},
 	}
 
@@ -36,6 +43,7 @@ func TestNewExportedBinary(t *testing.T) {
 				InstallPath: tc.installPath,
 				IsManaged:   true,
 				PackagePath: pkg,
+				Tags:        tc.tags,
 				Module:      model.NewModule(pkg, model.NewVersion("v1.2.3")),
 			})
 			assert.Equal(t, tc.expected, bin.String())
@@ -57,9 +65,14 @@ func TestParseExportedBinary(t *testing.T) {
 			line:     "example.com/tool@v1.2.3",
 			expected: model.ExportedBinary{Package: pkg, Kind: model.KindLatest},
 		},
-		"success-name-and-kind": {
-			line:     "example.com/tool@v1.2.3 --name mytool --kind minor",
-			expected: model.ExportedBinary{Package: pkg, Name: "mytool", Kind: model.KindMinor},
+		"success-all-flags": {
+			line: "example.com/tool@v1.2.3 --name mytool --kind minor --tags sqlite,json",
+			expected: model.ExportedBinary{
+				Package: pkg,
+				Name:    "mytool",
+				Kind:    model.KindMinor,
+				Tags:    model.Tags{"sqlite", "json"},
+			},
 		},
 		"error-empty":           {line: "", expectedErr: "missing package"},
 		"error-flag-first":      {line: "--kind major", expectedErr: "invalid package: --kind"},
@@ -72,6 +85,7 @@ func TestParseExportedBinary(t *testing.T) {
 		},
 		"error-invalid-kind": {line: "example.com/tool --kind patch", expectedErr: `invalid kind "patch"`},
 		"error-invalid-name": {line: "example.com/tool --name a/b", expectedErr: "invalid name"},
+		"error-invalid-tag":  {line: "example.com/tool --tags a;b", expectedErr: `invalid build tag "a;b"`},
 	}
 
 	for name, tc := range cases {
