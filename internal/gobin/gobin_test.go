@@ -461,6 +461,16 @@ func TestGobin_ImportBinaries(t *testing.T) {
 			expectedErr:     `error installing package "example.com/org/tool@v1.1.0": unexpected error`,
 			expectedStdOut:  "0 installed, 1 failed\n",
 		},
+		"success-utf-16": {
+			file:           "\xff\xfe" + strings.Join(strings.Split(pkg+"@v1.0.0\r\n", ""), "\x00") + "\x00",
+			callInfos:      true,
+			expectedStdOut: "0 installed, 1 already installed\n",
+		},
+		"success-utf-8-with-mark": {
+			file:           "\xef\xbb\xbf" + pkg + "@v1.0.0\r\n",
+			callInfos:      true,
+			expectedStdOut: "0 installed, 1 already installed\n",
+		},
 		"error-invalid-line": {
 			file:        pkg + "\n" + pkg + " --kind patch\n",
 			expectedErr: `line 2: invalid value "patch" for flag -kind: invalid kind "patch", allowed values are: [latest major minor]`,

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode/utf16"
 
 	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/sync/errgroup"
@@ -1017,6 +1019,8 @@ func parseExportedFile(file io.Reader) ([]model.ExportedBinary, error) {
 		return nil, err
 	}
 
+	content = decodeText(content)
+
 	parse := parseExportedLines
 	if bytes.HasPrefix(bytes.TrimSpace(content), []byte("[")) {
 		parse = parseExportedJSON
@@ -1041,6 +1045,25 @@ func parseExportedFile(file io.Reader) ([]model.ExportedBinary, error) {
 	}
 
 	return binaries, nil
+}
+
+// decodeText returns a text file as UTF-8, without the byte order mark that some
+// programs add. Windows PowerShell 5.1 saves the output of a command as UTF-16.
+func decodeText(content []byte) []byte {
+	content = bytes.TrimPrefix(content, []byte("\xef\xbb\xbf"))
+
+	text, ok := bytes.CutPrefix(content, []byte("\xff\xfe"))
+	if !ok {
+		return content
+	}
+
+	const unitSize = 2
+	units := make([]uint16, len(text)/unitSize)
+	for i := range units {
+		units[i] = binary.LittleEndian.Uint16(text[unitSize*i:])
+	}
+
+	return []byte(string(utf16.Decode(units)))
 }
 
 // parseExportedLines parses a binary in each line, ignoring comments.

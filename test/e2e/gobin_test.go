@@ -41,6 +41,7 @@ func TestGobin(t *testing.T) {
 		"install rejects invalid custom names":              testInstallInvalidName,
 		"install rejects a name used in the same module":    testInstallNameTakenSameModule,
 		"import installs what was exported":                 testExportImport,
+		"import reads a file saved by windows powershell":   testImportPowerShell,
 		"import installs the other tools if one fails":      testImportPartialFailure,
 		"list installed and managed binaries":               testList,
 		"info shows module and location":                    testInfo,
@@ -292,6 +293,27 @@ func testExportImport(t *testing.T, e *environment) {
 
 	writeFile(t, file, e.mustRun(t, "export", "--json").stdout)
 	assert.Equal(t, "0 installed, 3 already installed\n", other.mustRun(t, "import", file).stdout)
+}
+
+func testImportPowerShell(t *testing.T, e *environment) {
+	if runtime.GOOS != "windows" {
+		t.Skip("windows powershell only exists on windows")
+	}
+
+	e.mustRun(t, "install", toolPackage+"@v1.0.0")
+
+	for _, flags := range []string{"", "--json"} {
+		file := filepath.Join(e.work, "binaries.txt")
+		script := "& '" + e.suite.gobin + "' export " + flags + " > '" + file + "'"
+		res := e.exec(t, "powershell.exe", "-NoProfile", "-Command", script)
+		require.Zero(t, res.exitCode, res.stderr)
+
+		content, err := os.ReadFile(file)
+		require.NoError(t, err)
+		require.True(t, bytes.HasPrefix(content, []byte("\xff\xfe")), "%q", content)
+
+		assert.Equal(t, "0 installed, 1 already installed\n", e.mustRun(t, "import", file).stdout)
+	}
 }
 
 func testImportPartialFailure(t *testing.T, e *environment) {
