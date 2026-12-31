@@ -240,12 +240,12 @@ func TestGoBinaryManager_AllBinaryInfos(t *testing.T) {
 			},
 			expectedErr: require.NoError,
 		},
-		"error-missing-go-bin-path": {
+		"success-missing-go-bin-path": {
 			prepare: func(f *fixture) {
 				require.NoError(f.t, os.RemoveAll(f.workspace.GoBinPath()))
 			},
 			expected:    map[string]binaryState{},
-			expectedErr: isError(os.ErrNotExist),
+			expectedErr: require.NoError,
 		},
 		"error-unreadable-state": {
 			managed:     true,

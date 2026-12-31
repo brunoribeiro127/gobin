@@ -94,11 +94,13 @@ func (fs *fileSystem) IsInDir(path, dir string) (bool, error) {
 	return rel != "." && filepath.IsLocal(rel), nil
 }
 
-// ListBinaries lists the binaries in a directory. It returns an error if the
-// directory cannot be read.
+// ListBinaries lists the binaries in a directory. A missing directory has none,
+// but it returns an error if the directory cannot be read.
 func (fs *fileSystem) ListBinaries(path string) ([]string, error) {
 	entries, err := os.ReadDir(path)
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
 		return nil, err
 	}
 
@@ -113,11 +115,14 @@ func (fs *fileSystem) ListBinaries(path string) ([]string, error) {
 	return binaries, nil
 }
 
-// ListBrokenLinks lists the symlinks in a directory with a missing target. It
-// returns an error if the directory cannot be read.
+// ListBrokenLinks lists the symlinks in a directory with a missing target. A
+// missing directory has none, but it returns an error if the directory cannot be
+// read.
 func (fs *fileSystem) ListBrokenLinks(path string) ([]string, error) {
 	entries, err := os.ReadDir(path)
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
 		return nil, err
 	}
 

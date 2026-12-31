@@ -135,6 +135,13 @@ func TestFileSystem_ListBinaries(t *testing.T) {
 	} else {
 		assert.Equal(t, []string{filepath.Join(tempDir, "bin")}, binaries)
 	}
+
+	binaries, err = fs.ListBinaries(filepath.Join(tempDir, "missing"))
+	require.NoError(t, err)
+	assert.Empty(t, binaries)
+
+	_, err = fs.ListBinaries("invalid\x00path")
+	require.Error(t, err)
 }
 
 func TestFileSystem_LocateBinaryInPath(t *testing.T) {

@@ -219,6 +219,9 @@ func testInstallDifferentLinks(t *testing.T, e *environment) {
 
 func testInstallCreatesGoBin(t *testing.T, e *environment) {
 	other := e.withGoBin(filepath.Join(t.TempDir(), "go", "bin"))
+	assert.Equal(t, "No binaries installed\n", other.mustRun(t, "list").stdout)
+	assert.Equal(t, "0 binaries checked, 0 with issues\n", other.mustRun(t, "doctor").stdout)
+
 	other.mustRun(t, "install", toolPackage)
 
 	assert.Equal(t, "v1.1.0", other.toolVersion(t))
@@ -294,7 +297,8 @@ func testExportImport(t *testing.T, e *environment) {
 	assert.Contains(t, exported.stderr, "- script  built from local source code, skipped\n")
 	assert.Contains(t, exported.stdout, toolPackage+"@v1.0.0 --name mytool --kind minor --tags sqlite,json\n")
 
-	other := e.suite.newEnvironment(t)
+	// A new computer does not have the Go binary directory yet.
+	other := e.suite.newEnvironment(t).withGoBin(filepath.Join(t.TempDir(), "go", "bin"))
 	file := filepath.Join(other.work, "binaries.txt")
 	writeFile(t, file, exported.stdout)
 	assert.Contains(t, other.mustRun(t, "import", file).stdout, "3 installed\n")
