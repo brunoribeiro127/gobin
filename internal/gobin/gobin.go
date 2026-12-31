@@ -493,6 +493,10 @@ func (g *Gobin) PrintBinaryInfo(bin model.Binary, asJSON bool) error {
 		[]string{"Platform", info.OS + "/" + info.Arch + "/" + info.Feature},
 	)
 
+	if len(info.Tags) > 0 {
+		rows = append(rows, []string{"Build Tags", info.Tags.String()})
+	}
+
 	label := "Env Vars"
 	for _, envVar := range info.EnvVars {
 		rows = append(rows, []string{label, envVar})

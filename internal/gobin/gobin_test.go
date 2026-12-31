@@ -1019,6 +1019,7 @@ func TestGobin_PrintBinaryInfo(t *testing.T) {
 	managed.ModuleSum = "h1:sum="
 	managed.GoVersion = "go1.24.5"
 	managed.OS, managed.Arch, managed.Feature = "darwin", "arm64", "v8.0"
+	managed.Tags = model.Tags{"sqlite", "json"}
 	managed.EnvVars = []string{"CGO_ENABLED=1", "GOFLAGS=-trimpath"}
 
 	unmanaged := managed
@@ -1026,6 +1027,7 @@ func TestGobin_PrintBinaryInfo(t *testing.T) {
 	unmanaged.IsManaged, unmanaged.IsPinned = false, false
 	unmanaged.PinnedVersion = ""
 	unmanaged.ModuleSum = ""
+	unmanaged.Tags = nil
 	unmanaged.CommitRevision, unmanaged.CommitTime = "dac745d", "2025-07-29T19:14:54Z"
 
 	cases := map[string]struct {
@@ -1051,6 +1053,7 @@ Module      example.com/org/tool@v0.1.0
 Module Sum  h1:sum=
 Go Version  go1.24.5
 Platform    darwin/arm64/v8.0
+Build Tags  sqlite,json
 Env Vars    CGO_ENABLED=1
             GOFLAGS=-trimpath
 `,
@@ -1096,6 +1099,10 @@ Env Vars    CGO_ENABLED=1
   "os": "darwin",
   "arch": "arm64",
   "feature": "v8.0",
+  "tags": [
+    "sqlite",
+    "json"
+  ],
   "envVars": [
     "CGO_ENABLED=1",
     "GOFLAGS=-trimpath"

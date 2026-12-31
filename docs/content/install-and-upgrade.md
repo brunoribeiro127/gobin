@@ -39,7 +39,8 @@ gobin install github.com/golang-migrate/migrate/v4/cmd/migrate --tags postgres,m
 ```
 
 Separate them with commas. They replace the ones in `GOFLAGS`. `gobin upgrade` and
-`gobin rebuild` keep the tags of each binary. To change them, install it again.
+`gobin rebuild` keep the tags of each binary. `gobin info` shows them. To
+change them, install the binary again.
 
 ### Two packages with the same name
 
