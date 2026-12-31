@@ -114,8 +114,20 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 	otherModule.GoVersion = oldGo.GoVersion
 	oldGo.IsRebuildable, newGo.IsRebuildable, otherModule.IsRebuildable = true, true, true
 
+	onProgress := mock.AnythingOfType("func(string)")
+	upgrade := model.BinaryUpgradeInfo{
+		BinaryInfo:         newBinaryInfo("tool1", "example.com/tool1", "v1.0.0"),
+		LatestModule:       model.NewModule("example.com/tool1", model.NewVersion("v1.1.0")),
+		IsUpgradeAvailable: true,
+	}
+	upgraded := model.BinaryDiagnostic{
+		Name: "tool1", Version: "v1.1.0", Vulnerabilities: allIssues.Vulnerabilities[:1],
+	}
+
 	cases := map[string]struct {
+		fix                     bool
 		asJSON                  bool
+		mockFix                 func(ctx context.Context, m *managermocks.BinaryManager)
 		mockListBinariesErr     error
 		callListBrokenLinks     bool
 		mockListBrokenLinks     []string
@@ -239,6 +251,104 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 ]
 `,
 		},
+		"success-fix": {
+			fix:                  true,
+			callListBrokenLinks:  true,
+			mockListBrokenLinks:  []string{filepath.Join(goBinPath, "broken")},
+			callGetSymlinkTarget: true,
+			mockDiagnostics: map[string]model.BinaryDiagnostic{
+				"tool1": allIssues,
+				"tool2": {Name: "tool2", IsNotManaged: true, GoVersion: oldGo.GoVersion, IsRebuildable: true},
+				"tool3": {Name: "tool3", IsNotManaged: true, IsOrphaned: true},
+				"tool4": {Name: "tool4", NotBuiltWithGoModules: true},
+			},
+			mockFix: func(ctx context.Context, m *managermocks.BinaryManager) {
+				tool1, tool2 := filepath.Join(goBinPath, "tool1"), filepath.Join(goBinPath, "tool2")
+				tool3 := filepath.Join(goBinPath, "tool3")
+				m.EXPECT().UninstallBinary(model.NewBinaryFromString("broken")).Return(model.Binary{}, nil).Once()
+				m.EXPECT().UpgradeBinary(ctx, tool1, false, onProgress).Return(upgrade, nil).Once()
+				m.EXPECT().DiagnoseBinary(ctx, tool1).Return(upgraded, nil).Once()
+				m.EXPECT().RebuildBinary(ctx, tool2, onProgress).Return(model.Binary{}, nil).Once()
+				m.EXPECT().DiagnoseBinary(ctx, tool2).Return(model.BinaryDiagnostic{Name: "tool2"}, nil).Once()
+				m.EXPECT().MigrateBinary(tool3, false).Return(model.Binary{}, nil).Once()
+				m.EXPECT().DiagnoseBinary(ctx, tool3).
+					Return(model.BinaryDiagnostic{Name: "tool3", IsOrphaned: true}, nil).
+					Once()
+			},
+			expectedStdOut: `✓ broken  broken link removed
+✓ tool1   v1.0.0 → v1.1.0
+✓ tool2   rebuilt
+✓ tool3   migrated
+4 changed
+
+✗ tool1  v1.1.0
+    vulnerable   1 known vulnerability
+                 GO-2025-3770
+✗ tool3
+    local build  likely built from local source code
+✗ tool4
+    no modules   built without Go modules (GO111MODULE=off)
+
+5 binaries checked, 3 with issues
+`,
+		},
+		"success-fix-json": {
+			fix:                 true,
+			asJSON:              true,
+			callListBrokenLinks: true,
+			mockDiagnostics: map[string]model.BinaryDiagnostic{
+				"tool1": {Name: "tool1", IsNotManaged: true},
+				"tool2": {Name: "tool2"},
+			},
+			mockFix: func(ctx context.Context, m *managermocks.BinaryManager) {
+				tool1 := filepath.Join(goBinPath, "tool1")
+				m.EXPECT().MigrateBinary(tool1, false).Return(model.Binary{}, nil).Once()
+				m.EXPECT().DiagnoseBinary(ctx, tool1).Return(model.BinaryDiagnostic{Name: "tool1"}, nil).Once()
+			},
+			expectedStdOut: `[
+  {
+    "name": "tool1",
+    "issues": [],
+    "applied": "gobin migrate tool1"
+  },
+  {
+    "name": "tool2",
+    "issues": []
+  }
+]
+`,
+		},
+		"success-fix-nothing": {
+			fix:                 true,
+			callListBrokenLinks: true,
+			mockDiagnostics:     map[string]model.BinaryDiagnostic{"tool1": {Name: "tool1"}},
+			expectedStdOut:      "1 binaries checked, 0 with issues\n",
+		},
+		"error-fix": {
+			fix:                 true,
+			callListBrokenLinks: true,
+			mockDiagnostics: map[string]model.BinaryDiagnostic{
+				"tool1": {Name: "tool1", IsNotManaged: true},
+				"tool2": {Name: "tool2", IsNotManaged: true},
+			},
+			mockFix: func(ctx context.Context, m *managermocks.BinaryManager) {
+				tool1, tool2 := filepath.Join(goBinPath, "tool1"), filepath.Join(goBinPath, "tool2")
+				m.EXPECT().MigrateBinary(tool1, false).Return(model.Binary{}, errUnexpected).Once()
+				m.EXPECT().MigrateBinary(tool2, false).Return(model.Binary{}, nil).Once()
+				m.EXPECT().DiagnoseBinary(ctx, tool2).Return(model.BinaryDiagnostic{}, errUnexpected).Once()
+			},
+			expectedErr: "error fixing binary \"tool1\": unexpected error\n" +
+				"error diagnosing binary \"tool2\": unexpected error",
+			expectedStdOut: `0 changed, 2 failed
+
+✗ tool1
+    not managed  gobin cannot switch its versions  gobin migrate tool1
+✗ tool2
+    not managed  gobin cannot switch its versions  gobin migrate tool2
+
+2 binaries checked, 2 with issues
+`,
+		},
 		"error-json-failed-check": {
 			asJSON:              true,
 			callListBrokenLinks: true,
@@ -333,9 +443,16 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 					Once()
 			}
 
+			// The results are printed in the order in which they finish.
+			parallelism := 2
+			if tc.mockFix != nil {
+				parallelism = 1
+				tc.mockFix(t.Context(), binaryManager)
+			}
+
 			var stdOut bytes.Buffer
 			gobin := gobin.NewGobin(binaryManager, fs, nil, writer(&stdOut, tc.writeErr), false, false, workspace)
-			assertError(t, tc.expectedErr, gobin.DiagnoseBinaries(t.Context(), tc.asJSON, 2))
+			assertError(t, tc.expectedErr, gobin.DiagnoseBinaries(t.Context(), tc.fix, tc.asJSON, parallelism))
 			assert.Equal(t, tc.expectedStdOut, stdOut.String())
 		})
 	}

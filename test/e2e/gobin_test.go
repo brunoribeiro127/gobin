@@ -711,6 +711,12 @@ func testDoctorVulnerable(t *testing.T, e *environment) {
 
 	link := vulnerabilityID + "  https://pkg.go.dev/vuln/" + vulnerabilityID
 	assert.Contains(t, e.mustRun(t, "doctor", "--verbose").stdout, link)
+
+	assert.Equal(t,
+		"✓ "+exe("tool")+"  v1.0.0 → v1.1.0\n1 changed\n\n2 binaries checked, 0 with issues\n",
+		e.mustRun(t, "doctor", "--fix").stdout,
+	)
+	assert.Equal(t, "v1.1.0", e.toolVersion(t))
 }
 
 func testDoctorOldModule(t *testing.T, e *environment) {
@@ -730,6 +736,11 @@ func testDoctorLocalBuild(t *testing.T, e *environment) {
 	report := e.mustRun(t, "doctor").stdout
 	assert.Regexp(t, `local build +likely built from local source code`, report)
 	assert.Regexp(t, `not managed .* gobin migrate local`, report)
+
+	report = e.mustRun(t, "doctor", "--fix", "--json").stdout
+	assert.Contains(t, report, `"applied": "gobin migrate `+exe("local")+`"`)
+	assert.Contains(t, report, "local-build")
+	assert.NotContains(t, report, "not-managed")
 }
 
 func testDoctorNotInPath(t *testing.T, e *environment) {
@@ -856,6 +867,10 @@ func testDoctorBrokenLink(t *testing.T, e *environment) {
 	report := e.mustRun(t, "doctor").stdout
 	assert.Contains(t, report, target+" does not exist")
 	assert.Contains(t, report, "2 binaries checked, 1 with issues")
+
+	report = e.mustRun(t, "doctor", "--fix").stdout
+	assert.Contains(t, report, "broken link removed\n1 changed\n\n2 binaries checked, 0 with issues\n")
+	assert.NotContains(t, e.links(t), "tool")
 }
 
 func testDoctorFailedCheck(t *testing.T, e *environment) {

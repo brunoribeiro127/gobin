@@ -45,6 +45,12 @@ const (
 
 	// notInPathIssue is the type of the issue for a binary that is not in PATH.
 	notInPathIssue = "not-in-path"
+
+	// The commands that may solve the issues found by doctor.
+	migrateAction   = "migrate"
+	rebuildAction   = "rebuild"
+	uninstallAction = "uninstall"
+	upgradeAction   = "upgrade"
 )
 
 // Gobin is an application that manages Go binaries.
@@ -85,59 +91,19 @@ func NewGobin(
 // binary directory, and the commands that may solve them. It returns an error if
 // the binaries cannot be listed, or if any check fails. The command runs in
 // parallel, launching go routines to diagnose binaries up to the given
-// parallelism. If asJSON is true, it prints all binaries as JSON instead.
-func (g *Gobin) DiagnoseBinaries(ctx context.Context, asJSON bool, parallelism int) error {
-	bins, err := g.fs.ListBinaries(g.workspace.GoBinPath())
-	if err != nil {
-		return err
+// parallelism. If fix is true, it runs those commands first, and the report has
+// the issues that remain. If asJSON is true, it prints all binaries as JSON instead.
+func (g *Gobin) DiagnoseBinaries(ctx context.Context, fix, asJSON bool, parallelism int) error {
+	reports, diagErr := g.diagnosticReports(ctx, parallelism)
+	if fix && ctx.Err() == nil {
+		diagErr = errors.Join(diagErr, g.fixBinaries(ctx, asJSON, parallelism, reports))
 	}
 
-	brokenLinks, err := g.fs.ListBrokenLinks(g.workspace.GoBinPath())
-	if err != nil {
-		return err
-	}
-
-	var (
-		mutex   sync.Mutex
-		reports = make([]model.DiagnosticReport, 0, len(bins)+len(brokenLinks))
-	)
-
-	for _, link := range brokenLinks {
-		target, linkErr := g.fs.SymlinkTarget(link)
-		if linkErr != nil {
-			return linkErr
-		}
-
-		reports = append(reports, newDiagnosticReport(
-			model.BinaryDiagnostic{Name: filepath.Base(link), BrokenLink: target},
-		))
-	}
-
-	diagErr := runWithProgress(ctx, g, parallelism, bins, filepath.Base, "", "",
-		func(bin string, onProgress func(string)) (result, error) {
-			onProgress("checking")
-
-			diag, binErr := g.binaryManager.DiagnoseBinary(ctx, bin)
-			if errors.Is(binErr, toolchain.ErrNotGoBinary) {
-				return result{}, nil
-			} else if binErr != nil {
-				return result{}, binaryError("diagnosing", filepath.Base(bin), binErr)
-			}
-
-			mutex.Lock()
-			defer mutex.Unlock()
-			reports = append(reports, newDiagnosticReport(diag))
-
-			return result{}, nil
-		},
-	)
-
-	if ctx.Err() != nil {
+	if reports == nil || ctx.Err() != nil {
 		return diagErr
 	}
 
-	slices.SortFunc(reports, func(a, b model.DiagnosticReport) int { return strings.Compare(a.Name, b.Name) })
-
+	var err error
 	if asJSON {
 		err = g.printJSON(reports)
 	} else {
@@ -701,6 +667,143 @@ func (g *Gobin) UpgradeBinaries(
 	)
 }
 
+// diagnosticReports diagnoses all binaries in the Go binary directory and returns
+// their reports, sorted by name. The reports are nil if the binaries cannot be
+// listed. If some of them cannot be diagnosed, it returns the reports of the others
+// and an error.
+func (g *Gobin) diagnosticReports(ctx context.Context, parallelism int) ([]model.DiagnosticReport, error) {
+	bins, err := g.fs.ListBinaries(g.workspace.GoBinPath())
+	if err != nil {
+		return nil, err
+	}
+
+	brokenLinks, err := g.fs.ListBrokenLinks(g.workspace.GoBinPath())
+	if err != nil {
+		return nil, err
+	}
+
+	var (
+		mutex   sync.Mutex
+		reports = make([]model.DiagnosticReport, 0, len(bins)+len(brokenLinks))
+	)
+
+	for _, link := range brokenLinks {
+		target, linkErr := g.fs.SymlinkTarget(link)
+		if linkErr != nil {
+			return nil, linkErr
+		}
+
+		reports = append(reports, newDiagnosticReport(
+			model.BinaryDiagnostic{Name: filepath.Base(link), BrokenLink: target},
+		))
+	}
+
+	err = runWithProgress(ctx, g, parallelism, bins, filepath.Base, "", "",
+		func(bin string, onProgress func(string)) (result, error) {
+			onProgress("checking")
+
+			diag, binErr := g.binaryManager.DiagnoseBinary(ctx, bin)
+			if errors.Is(binErr, toolchain.ErrNotGoBinary) {
+				return result{}, nil
+			} else if binErr != nil {
+				return result{}, binaryError("diagnosing", filepath.Base(bin), binErr)
+			}
+
+			mutex.Lock()
+			defer mutex.Unlock()
+			reports = append(reports, newDiagnosticReport(diag))
+
+			return result{}, nil
+		},
+	)
+
+	slices.SortFunc(reports, func(a, b model.DiagnosticReport) int { return strings.Compare(a.Name, b.Name) })
+
+	return reports, err
+}
+
+// fixBinaries runs the command that may solve the issues of each binary, if any,
+// and replaces its report with one of the issues that remain. If quiet is true, it
+// does not print what it does.
+func (g *Gobin) fixBinaries(
+	ctx context.Context,
+	quiet bool,
+	parallelism int,
+	reports []model.DiagnosticReport,
+) error {
+	var fixable []int
+	for i, report := range reports {
+		if fixAction(report) != "" {
+			fixable = append(fixable, i)
+		}
+	}
+
+	if len(fixable) == 0 {
+		return nil
+	}
+
+	printer := *g
+	if quiet {
+		printer.stdOut, printer.isTerminal = io.Discard, false
+	}
+
+	err := runWithProgress(ctx, &printer, parallelism, fixable,
+		func(i int) string { return reports[i].Name }, "changed", "",
+		func(i int, onProgress func(string)) (result, error) {
+			name, action := reports[i].Name, fixAction(reports[i])
+			path := filepath.Join(g.workspace.GoBinPath(), name)
+
+			text, err := g.fixBinary(ctx, path, action, onProgress)
+			if err != nil {
+				return result{}, binaryError("fixing", name, err)
+			}
+
+			report := model.DiagnosticReport{Name: name, Issues: []model.Issue{}}
+			if action != uninstallAction {
+				onProgress("checking")
+
+				diag, diagErr := g.binaryManager.DiagnoseBinary(ctx, path)
+				if diagErr != nil {
+					return result{}, binaryError("diagnosing", name, diagErr)
+				}
+				report = newDiagnosticReport(diag)
+			}
+
+			report.Applied = "gobin " + action + " " + name
+			reports[i] = report
+
+			return result{text: text}, nil
+		},
+	)
+
+	// Separates the changes from the report.
+	fmt.Fprintln(printer.stdOut)
+
+	return err
+}
+
+// fixBinary runs an action on a binary and returns what changed.
+func (g *Gobin) fixBinary(
+	ctx context.Context,
+	path, action string,
+	onProgress func(status string),
+) (string, error) {
+	switch action {
+	case upgradeAction:
+		info, err := g.binaryManager.UpgradeBinary(ctx, path, false, onProgress)
+		return info.VersionChange(), err
+	case rebuildAction:
+		_, err := g.binaryManager.RebuildBinary(ctx, path, onProgress)
+		return "rebuilt", err
+	case migrateAction:
+		_, err := g.binaryManager.MigrateBinary(path, false)
+		return "migrated", err
+	default:
+		_, err := g.binaryManager.UninstallBinary(model.NewBinaryFromString(filepath.Base(path)))
+		return "broken link removed", err
+	}
+}
+
 // prunablePaths returns the paths of the given managed binaries, or of all of
 // them if none is given, except the pinned ones.
 func (g *Gobin) prunablePaths(bins []model.Binary) ([]string, error) {
@@ -1122,34 +1225,48 @@ func parseExportedJSON(content []byte) ([]model.ExportedBinary, error) {
 	return binaries, nil
 }
 
+// fixAction returns the action that may solve most issues of a binary, or empty if
+// there is none. One is enough: an upgrade also builds with the current version of
+// Go, and both an upgrade and a rebuild make the binary managed.
+func fixAction(report model.DiagnosticReport) string {
+	for _, action := range []string{uninstallAction, upgradeAction, rebuildAction, migrateAction} {
+		if slices.ContainsFunc(report.Issues, func(i model.Issue) bool { return i.Action == action }) {
+			return action
+		}
+	}
+
+	return ""
+}
+
 // newDiagnosticReport creates the report for the diagnostic of a binary. Each
 // issue has the command that may solve it, if any.
 func newDiagnosticReport(diag model.BinaryDiagnostic) model.DiagnosticReport {
 	issues := []model.Issue{}
-	add := func(found bool, issueType, details, command string) {
+	add := func(found bool, issueType, details, action string) {
 		if !found {
 			return
 		}
 
-		if command != "" {
-			command = "gobin " + command + " " + diag.Name
+		issue := model.Issue{Type: issueType, Details: details, Action: action}
+		if action != "" {
+			issue.Command = "gobin " + action + " " + diag.Name
 		}
-		issues = append(issues, model.Issue{Type: issueType, Details: details, Command: command})
+		issues = append(issues, issue)
 	}
 
 	var rebuild, rebuildOldGo, upgrade string
 	if diag.IsRebuildable {
-		rebuild = "rebuild"
+		rebuild = rebuildAction
 		// With a newer version of Go, the module may need it, so nothing would change.
 		if version.Compare(diag.GoVersion.Actual, diag.GoVersion.Expected) < 0 {
 			rebuildOldGo = rebuild
 		}
 	}
 	if diag.HasUpgrade {
-		upgrade = "upgrade"
+		upgrade = upgradeAction
 	}
 
-	add(diag.BrokenLink != "", "broken-link", diag.BrokenLink+" does not exist", "uninstall")
+	add(diag.BrokenLink != "", "broken-link", diag.BrokenLink+" does not exist", uninstallAction)
 	add(diag.NotInPath, notInPathIssue, "its directory is not in PATH", "")
 	if len(diag.DuplicatesInPath) > 0 {
 		issues = append(issues, model.Issue{
@@ -1158,7 +1275,7 @@ func newDiagnosticReport(diag model.BinaryDiagnostic) model.DiagnosticReport {
 			Paths:   diag.DuplicatesInPath,
 		})
 	}
-	add(diag.IsNotManaged, "not-managed", "gobin cannot switch its versions", "migrate")
+	add(diag.IsNotManaged, "not-managed", "gobin cannot switch its versions", migrateAction)
 	add(diag.IsPseudoVersion, "pseudo-version", "built from a commit, not from a release", "")
 	add(diag.NotBuiltWithGoModules, "no-modules", "built without Go modules (GO111MODULE=off)", "")
 	add(diag.IsOrphaned, "local-build", "likely built from local source code", "")
@@ -1176,13 +1293,13 @@ func newDiagnosticReport(diag model.BinaryDiagnostic) model.DiagnosticReport {
 		}
 
 		// An upgrade also builds with the current Go version.
-		command := upgrade
+		action := upgrade
 		inStdlib := slices.ContainsFunc(diag.Vulnerabilities, func(v model.Vulnerability) bool { return v.InStdlib })
-		if command == "" && inStdlib {
-			command = rebuildOldGo
+		if action == "" && inStdlib {
+			action = rebuildOldGo
 		}
 
-		add(true, "vulnerable", details, command)
+		add(true, "vulnerable", details, action)
 		issues[len(issues)-1].Vulnerabilities = diag.Vulnerabilities
 	}
 

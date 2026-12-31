@@ -34,18 +34,23 @@ type BinaryDiagnostic struct {
 
 // DiagnosticReport is what the doctor command shows about a binary.
 type DiagnosticReport struct {
-	Name         string   `json:"name"`
-	Version      string   `json:"version,omitempty"`
-	Issues       []Issue  `json:"issues"`
+	Name    string  `json:"name"`
+	Version string  `json:"version,omitempty"`
+	Issues  []Issue `json:"issues"`
+	// Applied is the command that was run to fix the issues, if any. The issues are
+	// the ones that remain after it.
+	Applied      string   `json:"applied,omitempty"`
 	FailedChecks []string `json:"failedChecks,omitempty"`
 }
 
 // Issue is a problem found in a binary. Scripts depend on the types, and on the
 // names of the JSON fields.
 type Issue struct {
-	Type            string          `json:"type"`
-	Details         string          `json:"details"`
-	Command         string          `json:"command,omitempty"`
+	Type    string `json:"type"`
+	Details string `json:"details"`
+	Command string `json:"command,omitempty"`
+	// Action is the name of the command, such as upgrade.
+	Action          string          `json:"-"`
 	Paths           []string        `json:"paths,omitempty"`
 	Vulnerabilities []Vulnerability `json:"vulnerabilities,omitempty"`
 }

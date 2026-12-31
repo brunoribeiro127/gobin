@@ -265,7 +265,7 @@ func usageError(cmd *cobra.Command, err error) error {
 // newDoctorCmd creates a doctor command to diagnose issues with installed
 // binaries.
 func newDoctorCmd(gobin *gobin.Gobin) *cobra.Command {
-	var asJSON bool
+	var fix, asJSON bool
 
 	cmd := &cobra.Command{
 		Use:   "doctor",
@@ -286,15 +286,20 @@ Checks for:
 
 Set the GOVULNDB environment variable to use another vulnerability database.
 
+With --fix, it runs the suggested commands and shows the issues that remain. It never upgrades to a new major version.
+
 Run this command regularly to make sure everything is ok with your installed binaries.`,
+		Example: `  gobin doctor        # Show the issues, and the commands that may solve them
+  gobin doctor --fix  # Run those commands`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			parallelism, _ := cmd.Flags().GetInt("parallelism")
 
-			return gobin.DiagnoseBinaries(cmd.Context(), asJSON, parallelism)
+			return gobin.DiagnoseBinaries(cmd.Context(), fix, asJSON, parallelism)
 		},
 	}
 
+	cmd.Flags().BoolVar(&fix, "fix", false, "runs the commands that may solve the issues")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "prints the result as JSON")
 
 	return cmd

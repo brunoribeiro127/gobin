@@ -34,6 +34,34 @@ $ gobin doctor
 | `deprecated` | The authors no longer recommend the module. |
 | `vulnerable` | It has known vulnerabilities. |
 
+## Fix the issues
+
+`gobin doctor --fix` runs the suggested commands, and then shows the issues that
+remain:
+
+```console
+$ gobin doctor --fix
+✓ goimports  migrated
+✓ hey        v0.1.4 → v0.1.5
+2 changed
+
+✗ hey  v0.1.5
+    vulnerable  8 known vulnerabilities
+                GO-2026-4918, GO-2026-5026, GO-2026-6603 and 5 more (see all with --verbose)
+
+3 binaries checked, 1 with issues
+```
+
+Run `gobin doctor` first to see what it would do. If a binary has several
+commands, it only runs one, which is enough: `upgrade`, then `rebuild`, then
+`migrate`. It never upgrades to a new major version, and the only thing it removes
+is broken links.
+
+`upgrade` and `rebuild` keep the build tags of a binary, but
+[not other build flags](install-and-upgrade.md#rebuild).
+
+With `--json`, each binary that changed has the command in `applied`.
+
 ## Vulnerabilities
 
 The suggested command depends on what may remove the vulnerabilities:
