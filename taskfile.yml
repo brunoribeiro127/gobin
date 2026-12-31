@@ -34,7 +34,7 @@ tasks:
 
   build:
     desc: Build gobin into ./bin
-    cmd: go build {{.BUILD_FLAGS}} -o ./bin/gobin{{exeExt}} {{.MAIN}}
+    cmd: go build -C {{.SOURCE | default "."}} {{.BUILD_FLAGS}} -o ./bin/gobin{{exeExt}} {{.MAIN}}
 
   clean:
     desc: Remove the build output
@@ -57,10 +57,13 @@ tasks:
   docs:
     desc: Generate the command reference and build the docs site into ./bin/docs
     vars:
-      GOBIN: ./bin/gobin{{exeExt}}
-      URL: https://brunoribeiro127.github.io/gobin/{{.DOCS_VERSION | default "main"}}/
+      SOURCE: '{{.SOURCE | default "."}}'
+      OUTPUT: '{{.OUTPUT | default "./bin/docs"}}'
+      GOBIN: "{{.SOURCE}}/bin/gobin{{exeExt}}"
+      URL: https://brunoribeiro127.github.io/gobin/{{.VERSION | default "main"}}/
     cmds:
       - task: build
+        vars: { SOURCE: "{{.SOURCE}}" }
       - |
         {
           printf '%s\n' ---
@@ -71,9 +74,9 @@ tasks:
               printf '\n## gobin %s\n\n```text\n%s\n```\n' "$name" "$({{.GOBIN}} help "$name")"
             fi
           done
-        } > docs/content/commands.md
-      - rm -rf bin/docs
-      - "{{.HUGO}} --baseURL {{.URL}} --destination ../bin/docs --panicOnWarning --quiet"
+        } > {{.SOURCE}}/docs/content/commands.md
+      - rm -rf {{.OUTPUT}}
+      - "{{.HUGO}} --baseURL {{.URL}} --contentDir ../{{.SOURCE}}/docs/content --destination ../{{.OUTPUT}} --panicOnWarning --quiet"
 
   docs-serve:
     desc: Open the docs site on this computer, and update it on every change
@@ -81,29 +84,28 @@ tasks:
       - task: docs
       - "{{.HUGO}} server --openBrowser --renderToMemory"
 
-  docs-pack:
-    desc: Pack the docs of a release, such as `task docs-pack -- v1.2.3`
-    cmds:
-      - task: docs
-        vars: { DOCS_VERSION: "{{.CLI_ARGS}}" }
-      - tar -czf bin/gobin-docs.tar.gz -C bin/docs .
-
   docs-site:
-    desc: Build the published site, with main and the given releases, such as `task docs-site -- v1.2.3`
+    desc: Build the published site, with the docs of main and of each release
     vars:
       SITE: ./bin/docs-site
-      # The newest release first.
+      SOURCES: ./bin/docs-sources
+      # The newest release first. The ones before v0.4.0 have no docs.
       RELEASES:
-        sh: printf '%s\n' {{.CLI_ARGS}} | sort -rV | xargs
+        sh: |
+          for tag in $(git tag --list "v*" --sort=-version:refname); do
+            if git cat-file -e "$tag:docs/content" 2>/dev/null; then echo "$tag"; fi
+          done
     cmds:
+      - rm -rf {{.SITE}} {{.SOURCES}}
       - task: docs
-      - rm -rf {{.SITE}}
-      - mkdir -p {{.SITE}}
-      - cp -R bin/docs {{.SITE}}/main
+        vars: { OUTPUT: "{{.SITE}}/main" }
+      # Only the text and the commands come from the release. The layout is the current
+      # one, so that a fix in it reaches all versions.
       - for: { var: RELEASES }
-        cmd: |
-          mkdir {{.SITE}}/{{.ITEM}}
-          gh release download {{.ITEM}} --pattern gobin-docs.tar.gz --output - | tar -xz -C {{.SITE}}/{{.ITEM}}
+        cmd: mkdir -p {{.SOURCES}}/{{.ITEM}} && git archive {{.ITEM}} | tar -x -C {{.SOURCES}}/{{.ITEM}}
+      - for: { var: RELEASES }
+        task: docs
+        vars: { VERSION: "{{.ITEM}}", SOURCE: "{{.SOURCES}}/{{.ITEM}}", OUTPUT: "{{.SITE}}/{{.ITEM}}" }
       # The address of the site opens the latest release, or main before the first.
       - |
         versions=({{.RELEASES}} main)

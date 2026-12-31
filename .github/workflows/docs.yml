@@ -1,7 +1,6 @@
 name: Docs
 
-# Publishes the docs site to GitHub Pages. Only the docs of main are built here:
-# the ones of each release are downloaded from it.
+# Publishes the docs site to GitHub Pages, with the docs of main and of each release.
 on:
   push:
     branches: [main]
@@ -33,6 +32,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The docs of each release are built from its tag.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -41,17 +42,7 @@ jobs:
       - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
         with:
           version: 3.x
-      - name: Build the docs of main and download the ones of each release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          # Releases before v0.4.0 have no docs.
-          QUERY: >-
-            .[] | select((.draft or .prerelease) | not)
-            | select(any(.assets[]; .name == "gobin-docs.tar.gz")) | .tag_name
-        run: |
-          tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq "$QUERY" | xargs)"
-          # shellcheck disable=SC2086 # One argument per tag.
-          task docs-site -- $tags
+      - run: task docs-site
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: bin/docs-site
