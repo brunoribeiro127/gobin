@@ -431,8 +431,8 @@ func (_c *BinaryManager_DiagnoseBinary_Call) RunAndReturn(run func(ctx context.C
 }
 
 // InstallPackage provides a mock function for the type BinaryManager
-func (_mock *BinaryManager) InstallPackage(ctx context.Context, pkg model.Package, name string, kind model.Kind, onProgress func(status string)) (model.Binary, error) {
-	ret := _mock.Called(ctx, pkg, name, kind, onProgress)
+func (_mock *BinaryManager) InstallPackage(ctx context.Context, pkg model.Package, name string, kind model.Kind, tags model.Tags, onProgress func(status string)) (model.Binary, error) {
+	ret := _mock.Called(ctx, pkg, name, kind, tags, onProgress)
 
 	if len(ret) == 0 {
 		panic("no return value specified for InstallPackage")
@@ -440,16 +440,16 @@ func (_mock *BinaryManager) InstallPackage(ctx context.Context, pkg model.Packag
 
 	var r0 model.Binary
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, model.Package, string, model.Kind, func(status string)) (model.Binary, error)); ok {
-		return returnFunc(ctx, pkg, name, kind, onProgress)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, model.Package, string, model.Kind, model.Tags, func(status string)) (model.Binary, error)); ok {
+		return returnFunc(ctx, pkg, name, kind, tags, onProgress)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, model.Package, string, model.Kind, func(status string)) model.Binary); ok {
-		r0 = returnFunc(ctx, pkg, name, kind, onProgress)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, model.Package, string, model.Kind, model.Tags, func(status string)) model.Binary); ok {
+		r0 = returnFunc(ctx, pkg, name, kind, tags, onProgress)
 	} else {
 		r0 = ret.Get(0).(model.Binary)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, model.Package, string, model.Kind, func(status string)) error); ok {
-		r1 = returnFunc(ctx, pkg, name, kind, onProgress)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, model.Package, string, model.Kind, model.Tags, func(status string)) error); ok {
+		r1 = returnFunc(ctx, pkg, name, kind, tags, onProgress)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -466,12 +466,13 @@ type BinaryManager_InstallPackage_Call struct {
 //   - pkg model.Package
 //   - name string
 //   - kind model.Kind
+//   - tags model.Tags
 //   - onProgress func(status string)
-func (_e *BinaryManager_Expecter) InstallPackage(ctx any, pkg any, name any, kind any, onProgress any) *BinaryManager_InstallPackage_Call {
-	return &BinaryManager_InstallPackage_Call{Call: _e.mock.On("InstallPackage", ctx, pkg, name, kind, onProgress)}
+func (_e *BinaryManager_Expecter) InstallPackage(ctx any, pkg any, name any, kind any, tags any, onProgress any) *BinaryManager_InstallPackage_Call {
+	return &BinaryManager_InstallPackage_Call{Call: _e.mock.On("InstallPackage", ctx, pkg, name, kind, tags, onProgress)}
 }
 
-func (_c *BinaryManager_InstallPackage_Call) Run(run func(ctx context.Context, pkg model.Package, name string, kind model.Kind, onProgress func(status string))) *BinaryManager_InstallPackage_Call {
+func (_c *BinaryManager_InstallPackage_Call) Run(run func(ctx context.Context, pkg model.Package, name string, kind model.Kind, tags model.Tags, onProgress func(status string))) *BinaryManager_InstallPackage_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -489,9 +490,13 @@ func (_c *BinaryManager_InstallPackage_Call) Run(run func(ctx context.Context, p
 		if args[3] != nil {
 			arg3 = args[3].(model.Kind)
 		}
-		var arg4 func(status string)
+		var arg4 model.Tags
 		if args[4] != nil {
-			arg4 = args[4].(func(status string))
+			arg4 = args[4].(model.Tags)
+		}
+		var arg5 func(status string)
+		if args[5] != nil {
+			arg5 = args[5].(func(status string))
 		}
 		run(
 			arg0,
@@ -499,6 +504,7 @@ func (_c *BinaryManager_InstallPackage_Call) Run(run func(ctx context.Context, p
 			arg2,
 			arg3,
 			arg4,
+			arg5,
 		)
 	})
 	return _c
@@ -509,7 +515,7 @@ func (_c *BinaryManager_InstallPackage_Call) Return(binary model.Binary, err err
 	return _c
 }
 
-func (_c *BinaryManager_InstallPackage_Call) RunAndReturn(run func(ctx context.Context, pkg model.Package, name string, kind model.Kind, onProgress func(status string)) (model.Binary, error)) *BinaryManager_InstallPackage_Call {
+func (_c *BinaryManager_InstallPackage_Call) RunAndReturn(run func(ctx context.Context, pkg model.Package, name string, kind model.Kind, tags model.Tags, onProgress func(status string)) (model.Binary, error)) *BinaryManager_InstallPackage_Call {
 	_c.Call.Return(run)
 	return _c
 }

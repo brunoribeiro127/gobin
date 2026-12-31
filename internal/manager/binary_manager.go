@@ -77,6 +77,7 @@ type BinaryManager interface {
 		pkg model.Package,
 		name string,
 		kind model.Kind,
+		tags model.Tags,
 		onProgress func(status string),
 	) (model.Binary, error)
 	// MigrateBinary migrates a binary to be managed internally, and returns the
@@ -406,15 +407,17 @@ func (m *GoBinaryManager) PrunablePaths(bin model.Binary) ([]string, error) {
 // InstallPackage installs a package leveraging the toolchain. The binary gets
 // the given name, or the default name of the package if the name is empty. If
 // kind is major or minor, it pins the binary to the Go binary directory with the
-// given kind. It fails if the name is already used by another package.
+// given kind. It is built with the given tags, or with the ones in GOFLAGS if they
+// are empty. It fails if the name is already used by another package.
 func (m *GoBinaryManager) InstallPackage(
 	ctx context.Context,
 	pkg model.Package,
 	name string,
 	kind model.Kind,
+	tags model.Tags,
 	onProgress func(status string),
 ) (model.Binary, error) {
-	return m.buildAndInstall(ctx, pkg, name, kind, false, onProgress)
+	return m.buildAndInstall(ctx, pkg, name, kind, tags, false, onProgress)
 }
 
 // MigrateBinary migrates a binary to be managed internally. It gets the binary
@@ -568,7 +571,7 @@ func (m *GoBinaryManager) RebuildBinary(
 	name, kind, _ := info.Pin()
 	pkg := model.NewPackageWithVersion(info.PackagePath, info.Module.Version)
 
-	return m.buildAndInstall(ctx, pkg, name, kind, true, onProgress)
+	return m.buildAndInstall(ctx, pkg, name, kind, nil, true, onProgress)
 }
 
 // UninstallBinary uninstalls a binary by removing the binary file. It removes
@@ -622,7 +625,7 @@ func (m *GoBinaryManager) UpgradeBinary(
 	versions := upgradeInfo.VersionChange()
 
 	// The new version has another package path if the module moved.
-	_, err = m.buildAndInstall(ctx, upgradeInfo.UpgradePackage(), name, kind, false, func(status string) {
+	_, err = m.buildAndInstall(ctx, upgradeInfo.UpgradePackage(), name, kind, nil, false, func(status string) {
 		onProgress(versions + "  " + status)
 	}, info)
 
@@ -688,6 +691,7 @@ func (m *GoBinaryManager) buildAndInstall(
 	pkg model.Package,
 	name string,
 	kind model.Kind,
+	tags model.Tags,
 	rebuild bool,
 	onProgress func(status string),
 	replaced ...model.BinaryInfo,
@@ -708,7 +712,7 @@ func (m *GoBinaryManager) buildAndInstall(
 		}
 	}()
 
-	if err = m.toolchain.Install(ctx, binTempDir, pkg, rebuild, onProgress); err != nil {
+	if err = m.toolchain.Install(ctx, binTempDir, pkg, tags, rebuild, onProgress); err != nil {
 		return model.Binary{}, err
 	}
 

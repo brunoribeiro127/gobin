@@ -60,6 +60,7 @@ type Toolchain interface {
 		ctx context.Context,
 		path string,
 		pkg model.Package,
+		tags model.Tags,
 		rebuild bool,
 		onProgress func(status string),
 	) error
@@ -198,14 +199,16 @@ func (t *GoToolchain) ModuleInfo(
 
 // Install installs a package and its dependencies for the specified version in
 // the target path. It uses the go install command to install the package and
-// its dependencies. If the rebuild flag is true, it uses the -a option to force
-// the rebuild of the package and its dependencies. It calls onProgress with each
-// download and compiled package. If the go install command fails, the error
-// includes the rest of its output.
+// its dependencies. The build tags replace the ones in GOFLAGS, unless they are
+// empty. If the rebuild flag is true, it uses the -a option to force the rebuild of
+// the package and its dependencies. It calls onProgress with each download and
+// compiled package. If the go install command fails, the error includes the rest of
+// its output.
 func (t *GoToolchain) Install(
 	ctx context.Context,
 	path string,
 	pkg model.Package,
+	tags model.Tags,
 	rebuild bool,
 	onProgress func(status string),
 ) error {
@@ -216,6 +219,9 @@ func (t *GoToolchain) Install(
 	args := []string{"install", "-v"}
 	if rebuild {
 		args = append(args, "-a")
+	}
+	if len(tags) > 0 {
+		args = append(args, "-tags="+tags.String())
 	}
 	args = append(args, pkg.String())
 

@@ -674,7 +674,7 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 		"error-link-used-by-same-command": {
 			prepare: func(f *fixture) {
 				pkg := model.NewPackage(projPackage + "@v1.0.0")
-				_, err := f.manager.InstallPackage(f.t.Context(), pkg, "", model.KindLatest, ignoreProgress)
+				_, err := f.manager.InstallPackage(f.t.Context(), pkg, "", model.KindLatest, nil, ignoreProgress)
 				require.NoError(f.t, err)
 			},
 			pkg:  projPackage,
@@ -725,7 +725,14 @@ func TestGoBinaryManager_InstallPackage(t *testing.T) {
 				tc.prepare(f)
 			}
 
-			_, err := f.manager.InstallPackage(t.Context(), model.NewPackage(tc.pkg), tc.name, tc.kind, ignoreProgress)
+			_, err := f.manager.InstallPackage(
+				t.Context(),
+				model.NewPackage(tc.pkg),
+				tc.name,
+				tc.kind,
+				nil,
+				ignoreProgress,
+			)
 			tc.expectedErr(t, err)
 
 			f.assertLinks(tc.expectedLinks)
@@ -752,7 +759,7 @@ func TestGoBinaryManager_InstallPackage_Concurrent(t *testing.T) {
 			process := f.newProcess()
 			group.Go(func() {
 				_, errs[i] = process.InstallPackage(
-					t.Context(), model.NewPackage(pkg), "", model.KindLatest, ignoreProgress,
+					t.Context(), model.NewPackage(pkg), "", model.KindLatest, nil, ignoreProgress,
 				)
 			})
 		}
@@ -774,7 +781,7 @@ func TestGoBinaryManager_Lock(t *testing.T) {
 	cases := map[string]func(f *fixture) error{
 		"install": func(f *fixture) error {
 			_, err := f.manager.InstallPackage(
-				f.t.Context(), model.NewPackage(projPackage), "", model.KindLatest, ignoreProgress,
+				f.t.Context(), model.NewPackage(projPackage), "", model.KindLatest, nil, ignoreProgress,
 			)
 			return err
 		},
@@ -1467,7 +1474,7 @@ func (f *fakeToolchain) LatestModuleVersion(_ context.Context, mod model.Module)
 }
 
 func (f *fakeToolchain) Install(
-	_ context.Context, path string, pkg model.Package, _ bool, _ func(string),
+	_ context.Context, path string, pkg model.Package, _ model.Tags, _ bool, _ func(string),
 ) error {
 	if f.installErr != nil {
 		return f.installErr
@@ -1600,7 +1607,7 @@ func (f *fixture) newProcess() *manager.GoBinaryManager {
 func (f *fixture) install(pkg, name string, kind model.Kind) {
 	f.t.Helper()
 
-	_, err := f.newManager().InstallPackage(f.t.Context(), model.NewPackage(pkg), name, kind, ignoreProgress)
+	_, err := f.newManager().InstallPackage(f.t.Context(), model.NewPackage(pkg), name, kind, nil, ignoreProgress)
 	require.NoError(f.t, err)
 	f.toolchain.installs = nil
 }

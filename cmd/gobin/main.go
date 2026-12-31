@@ -390,6 +390,7 @@ func newInfoCmd(
 func newInstallCmd(gobin *gobin.Gobin) *cobra.Command {
 	kind := model.KindLatest
 	var name string
+	var tags model.Tags
 
 	cmd := &cobra.Command{
 		Use:   "install [packages]",
@@ -399,7 +400,7 @@ func newInstallCmd(gobin *gobin.Gobin) *cobra.Command {
 
 The package version is optional, defaults to "latest". It can also be a branch or a commit, to install changes that are
 not released yet. The upgrade command only replaces them with a newer release.
-The GOFLAGS environment variable can be used to define build flags.`,
+The GOFLAGS environment variable can be used to define other build flags.`,
 		Example: `  gobin install github.com/go-delve/delve/cmd/dlv                        # Install latest version (dlv)
   gobin install github.com/go-delve/delve/cmd/dlv@latest                 # Install latest version (dlv)
   gobin install github.com/go-delve/delve/cmd/dlv@v1                     # Install latest v1 minor version (dlv)
@@ -409,7 +410,8 @@ The GOFLAGS environment variable can be used to define build flags.`,
   gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1 --kind latest  # Install and pin latest version (dlv)
   gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1 --kind major   # Install and pin major version (dlv-v1)
   gobin install github.com/go-delve/delve/cmd/dlv@v1.25.1 --kind minor   # Install and pin minor version (dlv-v1.25)
-  gobin install github.com/go-delve/delve/cmd/dlv --name debugger        # Install with another name (debugger)`,
+  gobin install github.com/go-delve/delve/cmd/dlv --name debugger        # Install with another name (debugger)
+  gobin install github.com/golang-migrate/migrate/v4/cmd/migrate --tags postgres,mysql  # Install with build tags`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			parallelism, _ := cmd.Flags().GetInt("parallelism")
@@ -430,7 +432,7 @@ The GOFLAGS environment variable can be used to define build flags.`,
 				packages[i] = pkg
 			}
 
-			return gobin.InstallPackages(cmd.Context(), parallelism, name, kind, packages...)
+			return gobin.InstallPackages(cmd.Context(), parallelism, name, kind, tags, packages...)
 		},
 	}
 
@@ -447,6 +449,8 @@ The GOFLAGS environment variable can be used to define build flags.`,
 		"",
 		"binary name, instead of the default one (only for a single package)",
 	)
+
+	cmd.Flags().Var(&tags, "tags", "build tags, separated by commas, instead of the ones in GOFLAGS")
 
 	return cmd
 }

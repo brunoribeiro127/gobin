@@ -30,6 +30,16 @@ gobin install golang.org/x/tools/cmd/stringer@master
 It does not follow the branch: `gobin upgrade` only replaces it with a newer
 release.
 
+### Build tags
+
+Some packages have optional features that need build tags:
+
+```sh
+gobin install github.com/golang-migrate/migrate/v4/cmd/migrate --tags postgres,mysql
+```
+
+Separate them with commas. They replace the ones in `GOFLAGS`.
+
 ### Two packages with the same name
 
 A name belongs to a single package, so gobin never replaces a binary with one

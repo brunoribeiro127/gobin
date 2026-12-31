@@ -518,7 +518,7 @@ func TestGobin_ImportBinaries(t *testing.T) {
 			}
 			if bin := tc.expectedInstall; bin != nil {
 				binaryManager.EXPECT().
-					InstallPackage(t.Context(), bin.Package, bin.Name, bin.Kind, mock.AnythingOfType("func(string)")).
+					InstallPackage(t.Context(), bin.Package, bin.Name, bin.Kind, model.Tags(nil), mock.AnythingOfType("func(string)")).
 					Return(model.NewBinary("tool", bin.Package.Version, ""), tc.mockInstallErr).
 					Once()
 			}
@@ -628,7 +628,7 @@ func TestGobin_InstallPackages(t *testing.T) {
 			binaryManager := managermocks.NewBinaryManager(t)
 			for _, pkg := range tc.expectedInstalls {
 				binaryManager.EXPECT().
-					InstallPackage(t.Context(), model.NewPackage(pkg), "", tc.kind, mock.AnythingOfType("func(string)")).
+					InstallPackage(t.Context(), model.NewPackage(pkg), "", tc.kind, model.Tags{"json"}, mock.AnythingOfType("func(string)")).
 					Return(model.NewBinaryFromString("tool@v1.0.0"), tc.mockInstallErr).
 					Once()
 			}
@@ -639,7 +639,11 @@ func TestGobin_InstallPackages(t *testing.T) {
 			}
 
 			gobin := gobin.NewGobin(binaryManager, nil, nil, io.Discard, false, false, nil)
-			assertError(t, tc.expectedErr, gobin.InstallPackages(t.Context(), 2, "", tc.kind, packages...))
+			assertError(
+				t,
+				tc.expectedErr,
+				gobin.InstallPackages(t.Context(), 2, "", tc.kind, model.Tags{"json"}, packages...),
+			)
 		})
 	}
 }

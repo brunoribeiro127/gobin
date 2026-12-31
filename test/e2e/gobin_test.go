@@ -37,6 +37,7 @@ func TestGobin(t *testing.T) {
 		"install rejects a name used by another file":       testInstallNameTakenByFile,
 		"install rejects two modules with the same name":    testInstallSameNameTogether,
 		"install with a custom name":                        testInstallCustomName,
+		"install with build tags":                           testInstallTags,
 		"install fails if it builds several binaries":       testInstallSeveralBinaries,
 		"install rejects invalid custom names":              testInstallInvalidName,
 		"install rejects a name used in the same module":    testInstallNameTakenSameModule,
@@ -163,6 +164,16 @@ func testInstallMultiple(t *testing.T, e *environment) {
 		"tool":  "tool@v1.1.0",
 		"other": "other@v1.0.0",
 	}, e.links(t))
+}
+
+func testInstallTags(t *testing.T, e *environment) {
+	e.withVars("GOFLAGS=-modcacherw -tags=env").
+		mustRun(t, "install", toolPackage, otherPackage, "--tags", "sqlite,json")
+
+	for _, name := range []string{"tool", "other"} {
+		res := e.exec(t, "go", "version", "-m", filepath.Join(e.goBin, exe(name)))
+		assert.Contains(t, res.stdout, "-tags=sqlite,json\n")
+	}
 }
 
 func testInstallSeveralBinaries(t *testing.T, e *environment) {

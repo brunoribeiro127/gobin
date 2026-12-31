@@ -271,6 +271,7 @@ func TestGoToolchain_Install(t *testing.T) {
 	cases := map[string]struct {
 		path             string
 		pkg              model.Package
+		tags             model.Tags
 		rebuild          bool
 		mockExecCmdArgs  []string
 		mockExecCmdErr   error
@@ -304,6 +305,12 @@ func TestGoToolchain_Install(t *testing.T) {
 				"-a",
 				"example.com/mockorg/mockproj/cmd/mockproj@v0.1.0",
 			},
+		},
+		"success-tags": {
+			path:            "/tmp/proj",
+			pkg:             model.NewPackage("example.com/proj@v0.1.0"),
+			tags:            model.Tags{"sqlite", "json"},
+			mockExecCmdArgs: []string{"install", "-v", "-tags=sqlite,json", "example.com/proj@v0.1.0"},
 		},
 		"success-progress": {
 			path:            "/tmp/proj",
@@ -364,7 +371,7 @@ func TestGoToolchain_Install(t *testing.T) {
 
 			toolchain := toolchain.NewGoToolchain(nil, exec, nil)
 			var statuses []string
-			err := toolchain.Install(t.Context(), tc.path, tc.pkg, tc.rebuild, func(status string) {
+			err := toolchain.Install(t.Context(), tc.path, tc.pkg, tc.tags, tc.rebuild, func(status string) {
 				statuses = append(statuses, status)
 			})
 			assert.Equal(t, append([]string{"preparing"}, tc.expectedStatuses...), statuses)

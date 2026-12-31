@@ -220,7 +220,7 @@ func (g *Gobin) ImportBinaries(ctx context.Context, parallelism int, file io.Rea
 				return result{unchanged: true}, nil
 			}
 
-			newBin, installErr := g.binaryManager.InstallPackage(ctx, bin.Package, bin.Name, bin.Kind, onProgress)
+			newBin, installErr := g.binaryManager.InstallPackage(ctx, bin.Package, bin.Name, bin.Kind, nil, onProgress)
 			return result{text: newBin.Version.String()}, installError(bin.Package, installErr)
 		},
 	)
@@ -228,14 +228,16 @@ func (g *Gobin) ImportBinaries(ctx context.Context, parallelism int, file io.Rea
 
 // InstallPackages installs the given packages. If name is not empty, the binary
 // gets that name instead of the default one, which only works for a single
-// package. It returns an error if any of the packages cannot be installed, or if
-// two of them need the same link. The command runs in parallel, launching go
-// routines to install the packages up to the given parallelism.
+// package. All of them are built with the given tags, if any. It returns an error if
+// any of the packages cannot be installed, or if two of them need the same link. The
+// command runs in parallel, launching go routines to install the packages up to the
+// given parallelism.
 func (g *Gobin) InstallPackages(
 	ctx context.Context,
 	parallelism int,
 	name string,
 	kind model.Kind,
+	tags model.Tags,
 	packages ...model.Package,
 ) error {
 	packages = slices.Clone(packages)
@@ -256,7 +258,7 @@ func (g *Gobin) InstallPackages(
 
 	return runWithProgress(ctx, g, parallelism, packages, getName, "installed", "",
 		func(pkg model.Package, onProgress func(string)) (result, error) {
-			bin, err := g.binaryManager.InstallPackage(ctx, pkg, name, kind, onProgress)
+			bin, err := g.binaryManager.InstallPackage(ctx, pkg, name, kind, tags, onProgress)
 			return result{text: bin.Version.String()}, installError(pkg, err)
 		},
 	)
