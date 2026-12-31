@@ -39,48 +39,82 @@ func TestNewExportedBinary(t *testing.T) {
 				Module:      model.NewModule(pkg, model.NewVersion("v1.2.3")),
 			})
 			assert.Equal(t, tc.expected, bin.String())
-
-			link, known := bin.LinkName()
-			assert.True(t, known)
-			assert.Equal(t, tc.name, link)
-
-			parsed, err := model.ParseExportedBinary(bin.String())
-			require.NoError(t, err)
-			assert.Equal(t, bin, parsed)
 		})
 	}
 }
 
-func TestParseExportedBinary_Errors(t *testing.T) {
+func TestParseExportedBinary(t *testing.T) {
 	t.Parallel()
 
-	cases := map[string]struct{ line, expectedErr string }{
-		"empty":           {"", "missing package"},
-		"flag-first":      {"--kind major", "invalid package: --kind"},
-		"invalid-package": {"example.com/tool@", "invalid package: example.com/tool@"},
-		"two-packages":    {"example.com/tool example.com/other", `unexpected "example.com/other"`},
-		"unknown-flag":    {"example.com/tool --all", "flag provided but not defined: -all"},
-		"invalid-kind":    {"example.com/tool --kind patch", `invalid kind "patch"`},
-		"invalid-name":    {"example.com/tool --name a/b", "invalid name"},
+	pkg := model.NewPackage("example.com/tool@v1.2.3")
+
+	cases := map[string]struct {
+		line        string
+		expected    model.ExportedBinary
+		expectedErr string
+	}{
+		"success-default": {
+			line:     "example.com/tool@v1.2.3",
+			expected: model.ExportedBinary{Package: pkg, Kind: model.KindLatest},
+		},
+		"success-name-and-kind": {
+			line:     "example.com/tool@v1.2.3 --name mytool --kind minor",
+			expected: model.ExportedBinary{Package: pkg, Name: "mytool", Kind: model.KindMinor},
+		},
+		"error-empty":           {line: "", expectedErr: "missing package"},
+		"error-flag-first":      {line: "--kind major", expectedErr: "invalid package: --kind"},
+		"error-invalid-package": {line: "example.com/tool@", expectedErr: "invalid package: example.com/tool@"},
+		"error-two-packages": {
+			line: "example.com/tool example.com/other", expectedErr: `unexpected "example.com/other"`,
+		},
+		"error-unknown-flag": {
+			line: "example.com/tool --all", expectedErr: "flag provided but not defined: -all",
+		},
+		"error-invalid-kind": {line: "example.com/tool --kind patch", expectedErr: `invalid kind "patch"`},
+		"error-invalid-name": {line: "example.com/tool --name a/b", expectedErr: "invalid name"},
 	}
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := model.ParseExportedBinary(tc.line)
-			assert.ErrorContains(t, err, tc.expectedErr)
+			bin, err := model.ParseExportedBinary(tc.line)
+			if tc.expectedErr != "" {
+				require.ErrorContains(t, err, tc.expectedErr)
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, bin)
+			assert.Equal(t, tc.line, bin.String())
 		})
 	}
 }
 
-func TestExportedBinary_LinkName_NotKnownYet(t *testing.T) {
+func TestExportedBinary_LinkName(t *testing.T) {
 	t.Parallel()
 
-	bin, err := model.ParseExportedBinary("example.com/org/tool --kind major")
-	require.NoError(t, err)
+	cases := map[string]struct {
+		pkg      string
+		name     string
+		kind     model.Kind
+		expected string
+		known    bool
+	}{
+		"default":           {"example.com/tool@v1.2.3", "", model.KindLatest, "tool", true},
+		"major":             {"example.com/tool@v1.2.3", "", model.KindMajor, "tool-v1", true},
+		"custom-name-minor": {"example.com/tool@v1.2.3", "mytool", model.KindMinor, "mytool-v1.2", true},
+		"version-not-known": {"example.com/tool", "", model.KindMajor, "tool", false},
+	}
 
-	link, known := bin.LinkName()
-	assert.False(t, known)
-	assert.Equal(t, "tool", link)
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			bin := model.ExportedBinary{Package: model.NewPackage(tc.pkg), Name: tc.name, Kind: tc.kind}
+			link, known := bin.LinkName()
+			assert.Equal(t, tc.expected, link)
+			assert.Equal(t, tc.known, known)
+		})
+	}
 }
