@@ -92,7 +92,8 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 			{ID: "GO-2025-3772", URL: "https://pkg.go.dev/vuln/GO-2025-3772"},
 			{ID: "GO-2025-3773", URL: "https://pkg.go.dev/vuln/GO-2025-3773"},
 		},
-		HasUpgrade: true,
+		HasUpgrade:    true,
+		IsRebuildable: true,
 	}
 	allIssues.GoVersion.Actual, allIssues.GoVersion.Expected = "go1.24.5", "go1.23.11"
 	allIssues.Platform.Actual, allIssues.Platform.Expected = "darwin/arm64", "linux/amd64"
@@ -111,6 +112,7 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 	newGo.GoVersion.Actual, newGo.GoVersion.Expected = "go1.27.5", "go1.27.5"
 	otherModule := model.BinaryDiagnostic{Name: "tool3", Vulnerabilities: allIssues.Vulnerabilities[:1]}
 	otherModule.GoVersion = oldGo.GoVersion
+	oldGo.IsRebuildable, newGo.IsRebuildable, otherModule.IsRebuildable = true, true, true
 
 	cases := map[string]struct {
 		asJSON                  bool
@@ -155,7 +157,7 @@ func TestGobin_DiagnoseBinaries(t *testing.T) {
 ✗ tool2
     no modules      built without Go modules (GO111MODULE=off)
 ✗ tool3
-    local build     unknown source, likely built locally
+    local build     likely built from local source code
     go version      built with go1.24.5, not go1.23.11
     vulnerable      1 known vulnerability
                     GO-2025-3770
@@ -348,7 +350,7 @@ func TestGobin_ExportBinaries(t *testing.T) {
 	commit.PackagePath = "example.com/commit"
 
 	local := newBinaryInfo("local", "example.com/local", "(devel)")
-	const warnings = "- local  binary built from local source code, skipped\n"
+	const warnings = "- local  built from local source code, skipped\n"
 
 	cases := map[string]struct {
 		asJSON           bool
@@ -1323,6 +1325,12 @@ func TestGobin_RebuildBinaries(t *testing.T) {
 			callRebuildBinary: true,
 			mockRebuildErr:    manager.ErrLocalBuild,
 			expectedStdOut:    "- tool  built from local source code, skipped\n0 rebuilt, 1 skipped\n",
+		},
+		"success-skip-unavailable-commit": {
+			callRebuildBinary: true,
+			mockRebuildErr:    manager.ErrCommitNotAvailable,
+			expectedStdOut: "- tool  commit not pushed, or no network to check it, skipped\n" +
+				"0 rebuilt, 1 skipped\n",
 		},
 		"error-list-binaries": {
 			mockListBinariesErr: errUnexpected,

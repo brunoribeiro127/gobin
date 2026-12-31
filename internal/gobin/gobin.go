@@ -586,10 +586,10 @@ func (g *Gobin) PruneBinaries(ctx context.Context, stdIn io.Reader, dryRun bool,
 }
 
 // RebuildBinaries builds the installed version of the given binaries, or of all
-// binaries in the Go binary directory, again. It skips binaries built from local
-// source code. It returns an error if any of the binaries cannot be rebuilt. The
-// command runs in parallel, launching go routines to rebuild the binaries up to
-// the given parallelism.
+// binaries in the Go binary directory, again. It skips binaries whose source code
+// cannot be downloaded. It returns an error if any of the binaries cannot be
+// rebuilt. The command runs in parallel, launching go routines to rebuild the
+// binaries up to the given parallelism.
 func (g *Gobin) RebuildBinaries(ctx context.Context, parallelism int, bins ...model.Binary) error {
 	binPaths, err := g.binaryPaths(bins)
 	if err != nil {
@@ -599,8 +599,8 @@ func (g *Gobin) RebuildBinaries(ctx context.Context, parallelism int, bins ...mo
 	return runWithProgress(ctx, g, parallelism, binPaths, filepath.Base, "rebuilt", "skipped",
 		func(path string, onProgress func(string)) (result, error) {
 			bin, rebuildErr := g.binaryManager.RebuildBinary(ctx, path, onProgress)
-			if errors.Is(rebuildErr, manager.ErrLocalBuild) {
-				return result{text: "built from local source code, skipped", unchanged: true}, nil
+			if errors.Is(rebuildErr, manager.ErrLocalBuild) || errors.Is(rebuildErr, manager.ErrCommitNotAvailable) {
+				return result{text: rebuildErr.Error() + ", skipped", unchanged: true}, nil
 			}
 
 			return result{text: bin.Version.String()}, binaryError("rebuilding", filepath.Base(path), rebuildErr)
@@ -1102,8 +1102,7 @@ func newDiagnosticReport(diag model.BinaryDiagnostic) model.DiagnosticReport {
 	}
 
 	var rebuild, upgrade string
-	if !diag.IsOrphaned {
-		// Binaries built from local source code cannot be downloaded again.
+	if diag.IsRebuildable {
 		rebuild = "rebuild"
 	}
 	if diag.HasUpgrade {
@@ -1122,7 +1121,7 @@ func newDiagnosticReport(diag model.BinaryDiagnostic) model.DiagnosticReport {
 	add(diag.IsNotManaged, "not-managed", "gobin cannot switch its versions", "migrate")
 	add(diag.IsPseudoVersion, "pseudo-version", "built from a commit, not from a release", "")
 	add(diag.NotBuiltWithGoModules, "no-modules", "built without Go modules (GO111MODULE=off)", "")
-	add(diag.IsOrphaned, "local-build", "unknown source, likely built locally", "")
+	add(diag.IsOrphaned, "local-build", "likely built from local source code", "")
 	add(diag.GoVersion.Actual != diag.GoVersion.Expected, "go-version",
 		"built with "+diag.GoVersion.Actual+", not "+diag.GoVersion.Expected, rebuild)
 	add(diag.Platform.Actual != diag.Platform.Expected, "platform",

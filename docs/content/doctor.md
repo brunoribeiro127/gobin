@@ -27,7 +27,7 @@ $ gobin doctor
 | `not managed` | It was not installed by gobin. [Migrate it](install-and-upgrade.md#binaries-installed-with-go-install) to switch between versions. |
 | `pseudo version` | It was built from a commit, not from a release. |
 | `no modules` | It was built without Go modules. |
-| `local build` | Its source is unknown. It was likely built on this computer. |
+| `local build` | It was likely built from source code on this computer. |
 | `go version` | It was built with another version of Go. |
 | `platform` | It was built for another system or architecture. |
 | `retracted` | The authors withdrew this version. |

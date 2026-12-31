@@ -10,7 +10,9 @@ type BinaryDiagnostic struct {
 	IsPseudoVersion       bool
 	NotBuiltWithGoModules bool
 	IsOrphaned            bool
-	GoVersion             struct {
+	// IsRebuildable is true if the binary can be downloaded and built again.
+	IsRebuildable bool
+	GoVersion     struct {
 		Actual   string
 		Expected string
 	}

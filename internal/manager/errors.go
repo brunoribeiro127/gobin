@@ -19,7 +19,7 @@ var (
 
 	// ErrLocalBuild is returned when a binary cannot be built again because it was
 	// built from local source code.
-	ErrLocalBuild = errors.New("binary built from local source code")
+	ErrLocalBuild = errors.New("built from local source code")
 
 	// ErrNotSinglePackage is returned when a package pattern, such as "./...",
 	// does not build exactly one binary.

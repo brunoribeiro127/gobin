@@ -186,7 +186,9 @@ func (m *GoBinaryManager) DiagnoseBinary(
 	}
 	diagnostic.NotInPath = len(locations) == 0
 
-	diagnostic.IsNotManaged = !m.isManaged(path)
+	info := m.newBinaryInfo(path, buildInfo)
+	diagnostic.IsNotManaged = !info.IsManaged
+	diagnostic.IsRebuildable = m.CheckDownloadable(ctx, info) == nil
 
 	if buildInfo.Main.Sum != "" {
 		modInfo, modErr := m.toolchain.ModuleInfo(
@@ -210,12 +212,13 @@ func (m *GoBinaryManager) DiagnoseBinary(
 	}
 
 	if !diagnostic.IsOrphaned && (diagnostic.Retracted != "" || len(diagnostic.Vulnerabilities) > 0) {
-		diagnostic.HasUpgrade, err = m.hasUpgrade(ctx, path)
-		if err != nil {
+		upgrade, upgradeErr := m.BinaryUpgradeInfo(ctx, info, false)
+		if upgradeErr != nil {
 			diagnostic.FailedChecks = append(
-				diagnostic.FailedChecks, fmt.Errorf("could not check for a newer version: %w", err),
+				diagnostic.FailedChecks, fmt.Errorf("could not check for a newer version: %w", upgradeErr),
 			)
 		}
+		diagnostic.HasUpgrade = upgrade.IsUpgradeAvailable
 	}
 
 	return diagnostic, ctx.Err()
@@ -272,54 +275,7 @@ func (m *GoBinaryManager) BinaryInfo(path string) (model.BinaryInfo, error) {
 		return model.BinaryInfo{}, err
 	}
 
-	installPath := path
-	target, err := m.fs.SymlinkTarget(path)
-	if err == nil {
-		installPath = target
-	}
-
-	binInfo := model.BinaryInfo{
-		Binary:      model.NewBinaryFromString(filepath.Base(path)),
-		FullPath:    path,
-		InstallPath: installPath,
-		PackagePath: info.Path,
-		Module:      model.NewModule(info.Main.Path, model.NewVersion(info.Main.Version)),
-		ModuleSum:   info.Main.Sum,
-		GoVersion:   info.GoVersion,
-		IsManaged:   m.isManaged(path),
-	}
-
-	for _, s := range info.Settings {
-		switch s.Key {
-		case "vcs.revision":
-			binInfo.CommitRevision = s.Value
-		case "vcs.time":
-			binInfo.CommitTime = s.Value
-		case GOOSEnvVar:
-			binInfo.OS = s.Value
-		case GOARCHEnvVar:
-			binInfo.Arch = s.Value
-		default:
-			if strings.HasPrefix(s.Key, "GO") {
-				binInfo.Feature = s.Value
-			}
-			if strings.HasPrefix(s.Key, "CGO_") && s.Value != "" {
-				binInfo.EnvVars = append(binInfo.EnvVars, s.Key+"="+s.Value)
-			}
-		}
-	}
-
-	binInfo.HasReplacedModules = slices.ContainsFunc(info.Deps, func(dep *debug.Module) bool {
-		return dep.Replace != nil || dep.Version == develVersion
-	})
-
-	// A managed binary is pinned by a link to it.
-	if binInfo.IsManaged && installPath != path {
-		binInfo.IsPinned = true
-		_, _, binInfo.PinnedVersion = binInfo.Pin()
-	}
-
-	return binInfo, nil
+	return m.newBinaryInfo(path, info), nil
 }
 
 // BinaryRepository returns the repository URL for a binary leveraging the
@@ -593,8 +549,8 @@ func (m *GoBinaryManager) PruneBinary(path string) error {
 }
 
 // RebuildBinary builds the installed version of a binary and its dependencies
-// again, with the same name and pin kind. It returns [ErrLocalBuild] if the
-// binary was built from local source code, which cannot be downloaded.
+// again, with the same name and pin kind. It returns the error of
+// [GoBinaryManager.CheckDownloadable] if the source code cannot be downloaded.
 func (m *GoBinaryManager) RebuildBinary(
 	ctx context.Context,
 	binFullPath string,
@@ -605,8 +561,8 @@ func (m *GoBinaryManager) RebuildBinary(
 		return model.Binary{}, err
 	}
 
-	if info.IsLocalBuild() {
-		return model.Binary{}, ErrLocalBuild
+	if err = m.CheckDownloadable(ctx, info); err != nil {
+		return model.Binary{}, err
 	}
 
 	name, kind, _ := info.Pin()
@@ -673,17 +629,56 @@ func (m *GoBinaryManager) UpgradeBinary(
 	return upgradeInfo, err
 }
 
-// hasUpgrade checks if the upgrade command would install a newer version of a
-// binary.
-func (m *GoBinaryManager) hasUpgrade(ctx context.Context, path string) (bool, error) {
-	info, err := m.BinaryInfo(path)
-	if err != nil {
-		return false, err
+// newBinaryInfo creates the binary info for a given path from its build info.
+func (m *GoBinaryManager) newBinaryInfo(path string, info *buildinfo.BuildInfo) model.BinaryInfo {
+	installPath := path
+	target, err := m.fs.SymlinkTarget(path)
+	if err == nil {
+		installPath = target
 	}
 
-	upgrade, err := m.BinaryUpgradeInfo(ctx, info, false)
+	binInfo := model.BinaryInfo{
+		Binary:      model.NewBinaryFromString(filepath.Base(path)),
+		FullPath:    path,
+		InstallPath: installPath,
+		PackagePath: info.Path,
+		Module:      model.NewModule(info.Main.Path, model.NewVersion(info.Main.Version)),
+		ModuleSum:   info.Main.Sum,
+		GoVersion:   info.GoVersion,
+		IsManaged:   m.isManaged(path),
+	}
 
-	return upgrade.IsUpgradeAvailable, err
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			binInfo.CommitRevision = s.Value
+		case "vcs.time":
+			binInfo.CommitTime = s.Value
+		case GOOSEnvVar:
+			binInfo.OS = s.Value
+		case GOARCHEnvVar:
+			binInfo.Arch = s.Value
+		default:
+			if strings.HasPrefix(s.Key, "GO") {
+				binInfo.Feature = s.Value
+			}
+			if strings.HasPrefix(s.Key, "CGO_") && s.Value != "" {
+				binInfo.EnvVars = append(binInfo.EnvVars, s.Key+"="+s.Value)
+			}
+		}
+	}
+
+	binInfo.HasReplacedModules = slices.ContainsFunc(info.Deps, func(dep *debug.Module) bool {
+		return dep.Replace != nil || dep.Version == develVersion
+	})
+
+	// A managed binary is pinned by a link to it.
+	if binInfo.IsManaged && installPath != path {
+		binInfo.IsPinned = true
+		_, _, binInfo.PinnedVersion = binInfo.Pin()
+	}
+
+	return binInfo
 }
 
 // buildAndInstall is like InstallPackage, but the name can also be used by the

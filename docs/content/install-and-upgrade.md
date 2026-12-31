@@ -56,8 +56,16 @@ can break what you use, so they are only included with `--major`.
 ## Rebuild
 
 `gobin rebuild` builds the installed version again, for example after updating
-Go. It skips binaries built from local source code, because it cannot download
-them.
+Go. It does not keep build flags: set them again with the `GOFLAGS` environment
+variable.
+
+### Local builds
+
+A binary built from local source code can only be rebuilt or
+[exported](#use-the-same-binaries-on-another-computer) if all its code was
+committed and pushed, which needs the network to check. The others are skipped,
+such as the ones with a `replace` line in `go.mod`, or built in a workspace with
+other modules.
 
 ## Binaries installed with go install
 
@@ -113,10 +121,8 @@ golang.org/x/tools/cmd/goimports@v0.54.0 --kind minor
 
 `gobin import` also reads the JSON of `gobin export --json`.
 
-A binary built from local source code is only exported if all its code was
-committed and pushed, which needs the network to check. `gobin export` shows a
-warning for the others, such as the ones with a `replace` line in `go.mod`, or
-built in a workspace with other modules.
+`gobin export` shows a warning for the [local builds](#local-builds) that it cannot
+include.
 
 ## See changes first
 

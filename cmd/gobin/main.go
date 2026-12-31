@@ -706,7 +706,8 @@ func newRebuildCmd(
 		Use:   "rebuild [binaries]",
 		Short: "Rebuild specific binaries or all with --all",
 		Long: `Rebuild binaries and their dependencies with the current Go version. It always builds the installed version again,
-even if there is a newer one. Binaries built from local source code are skipped.`,
+even if there is a newer one. Binaries built from local source code are skipped, unless all their code was committed and
+pushed. Build flags are not kept: set them again with the GOFLAGS environment variable.`,
 		Example: `  gobin rebuild dlv                        # Rebuild specific binary
   gobin rebuild dlv-v1                     # Rebuild specific pinned binary
   gobin rebuild dlv golangci-lint mockery  # Rebuild multiple binaries

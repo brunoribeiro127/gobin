@@ -62,10 +62,11 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 				f.fs.locations = paths[:1]
 			},
 			expected: model.BinaryDiagnostic{
-				Version:   "v1.0.0",
-				Name:      exe("proj"),
-				GoVersion: versions{"go1.27.0", "go1.27.0"},
-				Platform:  versions{"linux/amd64", "linux/amd64"},
+				IsRebuildable: true,
+				Version:       "v1.0.0",
+				Name:          exe("proj"),
+				GoVersion:     versions{"go1.27.0", "go1.27.0"},
+				Platform:      versions{"linux/amd64", "linux/amd64"},
 			},
 		},
 		"success-has-issues": {
@@ -83,6 +84,7 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 				}
 			},
 			expected: model.BinaryDiagnostic{
+				IsRebuildable:    true,
 				Version:          pseudoVersion,
 				Name:             exe("proj"),
 				DuplicatesInPath: paths,
@@ -106,6 +108,7 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 				}
 			},
 			expected: model.BinaryDiagnostic{
+				IsRebuildable:   true,
 				Version:         "v1.0.0",
 				Name:            exe("proj"),
 				IsNotManaged:    true,
@@ -122,6 +125,7 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 				f.toolchain.latestErrs = map[string]error{projModule + "@latest": errToolchain}
 			},
 			expected: model.BinaryDiagnostic{
+				IsRebuildable:   true,
 				Version:         "v1.0.0",
 				Name:            exe("proj"),
 				IsNotManaged:    true,
@@ -145,6 +149,25 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 				Platform:     versions{"linux/amd64", "linux/amd64"},
 			},
 		},
+		"success-local-build-pushed": {
+			prepare: func(f *fixture) {
+				f.writeFile(f.linkPath("proj"), binaryContent(projPackage, pseudoVersion, ""))
+				f.fs.locations = paths[:1]
+				f.toolchain.latest = map[string]model.Module{
+					projModule + "@" + pseudoVersion: model.NewModule(projModule, pseudoVersion),
+				}
+			},
+			expected: model.BinaryDiagnostic{
+				Version:         pseudoVersion,
+				Name:            exe("proj"),
+				IsNotManaged:    true,
+				IsPseudoVersion: true,
+				IsOrphaned:      true,
+				IsRebuildable:   true,
+				GoVersion:       versions{"go1.27.0", "go1.27.0"},
+				Platform:        versions{"linux/amd64", "linux/amd64"},
+			},
+		},
 		"success-built-without-go-modules": {
 			prepare:  func(f *fixture) { f.writeFile(f.linkPath("proj"), "MZ") },
 			expected: model.BinaryDiagnostic{Name: exe("proj"), NotBuiltWithGoModules: true},
@@ -156,11 +179,12 @@ func TestGoBinaryManager_DiagnoseBinary(t *testing.T) {
 				f.toolchain.moduleErr, f.toolchain.vulnErr = errToolchain, errToolchain
 			},
 			expected: model.BinaryDiagnostic{
-				Version:      "v1.0.0",
-				Name:         exe("proj"),
-				IsNotManaged: true,
-				GoVersion:    versions{"go1.27.0", "go1.27.0"},
-				Platform:     versions{"linux/amd64", "linux/amd64"},
+				IsRebuildable: true,
+				Version:       "v1.0.0",
+				Name:          exe("proj"),
+				IsNotManaged:  true,
+				GoVersion:     versions{"go1.27.0", "go1.27.0"},
+				Platform:      versions{"linux/amd64", "linux/amd64"},
 				FailedChecks: []error{
 					fmt.Errorf("could not check retractions and deprecations: %w", errToolchain),
 					fmt.Errorf("could not check vulnerabilities: %w", errToolchain),
@@ -1140,6 +1164,17 @@ func TestGoBinaryManager_RebuildBinary(t *testing.T) {
 		},
 		"success-unmanaged": {
 			prepare:          func(f *fixture) { f.addUnmanaged("proj", projPackage, "v1.0.0") },
+			link:             "proj",
+			expectedInstalls: []string{projPackage + "@v1.0.0"},
+			expectedLinks:    map[string]string{"proj": "proj@v1.0.0"},
+		},
+		"success-local-build-pushed": {
+			prepare: func(f *fixture) {
+				f.writeFile(f.linkPath("proj"), binaryContent(projPackage, "v1.0.0", ""))
+				f.toolchain.latest = map[string]model.Module{
+					projModule + "@v1.0.0": model.NewModule(projModule, "v1.0.0"),
+				}
+			},
 			link:             "proj",
 			expectedInstalls: []string{projPackage + "@v1.0.0"},
 			expectedLinks:    map[string]string{"proj": "proj@v1.0.0"},

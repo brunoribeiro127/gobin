@@ -278,7 +278,7 @@ func testExportImport(t *testing.T, e *environment) {
 	installLocal(t, e, "example.com/org/script")
 
 	exported := e.mustRun(t, "export")
-	assert.Contains(t, exported.stderr, "- script  binary built from local source code, skipped\n")
+	assert.Contains(t, exported.stderr, "- script  built from local source code, skipped\n")
 	assert.Contains(t, exported.stdout, toolPackage+"@v1.0.0 --name mytool --kind minor\n")
 
 	other := e.suite.newEnvironment(t)
@@ -679,7 +679,7 @@ func testDoctorLocalBuild(t *testing.T, e *environment) {
 	installLocal(t, e, "example.com/local")
 
 	report := e.mustRun(t, "doctor").stdout
-	assert.Regexp(t, `local build +unknown source, likely built locally`, report)
+	assert.Regexp(t, `local build +likely built from local source code`, report)
 	assert.Regexp(t, `not managed .* gobin migrate local`, report)
 }
 
