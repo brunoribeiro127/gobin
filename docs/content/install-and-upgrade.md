@@ -113,9 +113,10 @@ golang.org/x/tools/cmd/goimports@v0.54.0 --kind minor
 
 `gobin import` also reads the JSON of `gobin export --json`.
 
-A binary built from local source code is only exported if all the changes were
+A binary built from local source code is only exported if all its code was
 committed and pushed, which needs the network to check. `gobin export` shows a
-warning for the others.
+warning for the others, such as the ones with a `replace` line in `go.mod`, or
+built in a workspace with other modules.
 
 ## See changes first
 

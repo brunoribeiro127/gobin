@@ -273,9 +273,11 @@ func TestGoBinaryManager_BinaryInfo(t *testing.T) {
 
 	cases := map[string]struct {
 		prepare     func(f *fixture)
+		dep         debug.Module
 		installPath func(f *fixture) string
 		isManaged   bool
 		pinned      model.Version
+		isReplaced  bool
 		expectedErr error
 	}{
 		"success-unmanaged": {
@@ -287,6 +289,18 @@ func TestGoBinaryManager_BinaryInfo(t *testing.T) {
 			installPath: func(f *fixture) string { return f.managedPath("proj@v1.0.0") },
 			isManaged:   true,
 			pinned:      model.NewLatestVersion(),
+		},
+		"success-replaced-module": {
+			prepare:     func(f *fixture) { f.addUnmanaged("proj", projPackage, "v1.0.0") },
+			dep:         debug.Module{Version: "v1.0.0", Replace: &debug.Module{Path: "../lib"}},
+			installPath: func(f *fixture) string { return f.linkPath("proj") },
+			isReplaced:  true,
+		},
+		"success-workspace-module": {
+			prepare:     func(f *fixture) { f.addUnmanaged("proj", projPackage, "v1.0.0") },
+			dep:         debug.Module{Version: "(devel)"},
+			installPath: func(f *fixture) string { return f.linkPath("proj") },
+			isReplaced:  true,
 		},
 		"error-not-found": {
 			prepare:     func(*fixture) {},
@@ -300,6 +314,7 @@ func TestGoBinaryManager_BinaryInfo(t *testing.T) {
 
 			f := newFixture(t)
 			f.toolchain.settings = settings
+			f.toolchain.deps = []*debug.Module{&tc.dep}
 			tc.prepare(f)
 
 			info, err := f.manager.BinaryInfo(f.linkPath("proj"))
@@ -325,6 +340,8 @@ func TestGoBinaryManager_BinaryInfo(t *testing.T) {
 				IsManaged:      tc.isManaged,
 				IsPinned:       tc.isManaged,
 				PinnedVersion:  tc.pinned,
+
+				HasReplacedModules: tc.isReplaced,
 			}, info)
 		})
 	}
@@ -1060,6 +1077,7 @@ func TestGoBinaryManager_CheckDownloadable(t *testing.T) {
 		version     string
 		sum         string
 		pushed      bool
+		replaced    bool
 		expectedErr error
 	}{
 		"success-released":      {version: "v1.0.0", sum: "h1:sum"},
@@ -1069,7 +1087,8 @@ func TestGoBinaryManager_CheckDownloadable(t *testing.T) {
 		"error-dirty-incompatible": {
 			version: "v2.0.0+incompatible.dirty", pushed: true, expectedErr: manager.ErrLocalBuild,
 		},
-		"error-unknown-commit": {version: "(devel)", pushed: true, expectedErr: manager.ErrLocalBuild},
+		"error-unknown-commit":   {version: "(devel)", pushed: true, expectedErr: manager.ErrLocalBuild},
+		"error-replaced-modules": {version: commit, pushed: true, replaced: true, expectedErr: manager.ErrLocalBuild},
 	}
 
 	for name, tc := range cases {
@@ -1083,7 +1102,9 @@ func TestGoBinaryManager_CheckDownloadable(t *testing.T) {
 				f.toolchain.latest[module.String()] = module
 			}
 
-			err := f.manager.CheckDownloadable(t.Context(), model.BinaryInfo{Module: module, ModuleSum: tc.sum})
+			err := f.manager.CheckDownloadable(t.Context(), model.BinaryInfo{
+				Module: module, ModuleSum: tc.sum, HasReplacedModules: tc.replaced,
+			})
 			assert.ErrorIs(t, err, tc.expectedErr)
 		})
 	}
@@ -1360,6 +1381,8 @@ type fakeToolchain struct {
 	installErr error
 	// settings holds the build settings of all binaries.
 	settings []debug.BuildSetting
+	// deps holds the dependencies of all binaries.
+	deps []*debug.Module
 	// latestErrs holds the errors of module queries.
 	latestErrs map[string]error
 	moduleInfo model.ModuleInfo
@@ -1386,6 +1409,7 @@ func (f *fakeToolchain) BuildInfo(path string) (*buildinfo.BuildInfo, error) {
 		Path:      fields[1],
 		Main:      debug.Module{Path: fields[2], Version: fields[3]},
 		Settings:  f.settings,
+		Deps:      f.deps,
 	}
 	if len(fields) > 4 {
 		info.Main.Sum = fields[4]

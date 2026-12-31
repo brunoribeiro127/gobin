@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -27,6 +28,9 @@ const (
 	// GOOSEnvVar is the environment variable for the Go runtime operating
 	// system.
 	GOOSEnvVar = "GOOS"
+
+	// develVersion is the version of the modules that Go builds from a directory.
+	develVersion = "(devel)"
 )
 
 // BinaryManager is an interface for a binary manager.
@@ -305,6 +309,10 @@ func (m *GoBinaryManager) BinaryInfo(path string) (model.BinaryInfo, error) {
 		}
 	}
 
+	binInfo.HasReplacedModules = slices.ContainsFunc(info.Deps, func(dep *debug.Module) bool {
+		return dep.Replace != nil || dep.Version == develVersion
+	})
+
 	// A managed binary is pinned by a link to it.
 	if binInfo.IsManaged && installPath != path {
 		binInfo.IsPinned = true
@@ -383,15 +391,15 @@ func (m *GoBinaryManager) BinaryUpgradeInfo(
 // CheckDownloadable checks if the source code of a binary can be downloaded, which
 // needs the network only for local builds. Go gives them a version if it knows the
 // commit, and marks it as dirty if there were other changes. It returns
-// [ErrLocalBuild] without a clean commit, or [ErrCommitNotAvailable] if the commit
-// cannot be downloaded.
+// [ErrLocalBuild] if the commit does not have all the source code, or
+// [ErrCommitNotAvailable] if the commit cannot be downloaded.
 func (m *GoBinaryManager) CheckDownloadable(ctx context.Context, info model.BinaryInfo) error {
 	if !info.IsLocalBuild() {
 		return nil
 	}
 
 	version := info.Module.Version
-	if !version.IsValid() || strings.HasSuffix(version.String(), "dirty") {
+	if !version.IsValid() || strings.HasSuffix(version.String(), "dirty") || info.HasReplacedModules {
 		return ErrLocalBuild
 	}
 

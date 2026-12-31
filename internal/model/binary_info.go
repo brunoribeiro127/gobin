@@ -29,6 +29,10 @@ type BinaryInfo struct {
 	Arch           string   `json:"arch"`
 	Feature        string   `json:"feature,omitempty"`
 	EnvVars        []string `json:"envVars,omitempty"`
+
+	// HasReplacedModules is true if any dependency was replaced, or comes from a
+	// workspace. The same version of the module does not build the same binary.
+	HasReplacedModules bool `json:"-"`
 }
 
 // Pin returns the name that the binary was installed with, and the kind and

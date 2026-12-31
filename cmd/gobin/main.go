@@ -310,7 +310,7 @@ func newExportCmd(gobin *gobin.Gobin) *cobra.Command {
 		Short: "Print the installed binaries, to import them later",
 		Long: `Print the package and version of each binary in the Go binary path, with its name and pin kind if they are not the
 default ones. The import command installs them again, for example on another computer.
-Binaries built from local source code are only included if all the changes were committed and pushed.`,
+Binaries built from local source code are only included if all their code was committed and pushed.`,
 		Example: `  gobin export > binaries.txt          # Save the installed binaries to a file
   gobin export --json > binaries.json  # Save them as JSON`,
 		Args: cobra.NoArgs,
