@@ -1169,6 +1169,15 @@ func TestGoBinaryManager_RebuildBinary(t *testing.T) {
 			expectedInstalls: []string{projPackage + "@v1.0.0"},
 			expectedLinks:    map[string]string{"custom-v1": "custom@v1.0.0"},
 		},
+		"success-build-tags": {
+			prepare: func(f *fixture) {
+				f.install(projPackage+"@v1.0.0", "", model.KindLatest)
+				f.toolchain.settings = []debug.BuildSetting{{Key: "-tags", Value: "sqlite,json"}}
+			},
+			link:             "proj",
+			expectedInstalls: []string{projPackage + "@v1.0.0 -tags=sqlite,json"},
+			expectedLinks:    map[string]string{"proj": "proj@v1.0.0"},
+		},
 		"success-unmanaged": {
 			prepare:          func(f *fixture) { f.addUnmanaged("proj", projPackage, "v1.0.0") },
 			link:             "proj",
@@ -1338,6 +1347,16 @@ func TestGoBinaryManager_UpgradeBinary(t *testing.T) {
 			expectedInstalls: []string{projPackage + "@v1.2.0"},
 			expectedLinks:    map[string]string{"custom-v1": "custom@v1.2.0"},
 		},
+		"success-build-tags": {
+			prepare: func(f *fixture) {
+				f.install(projPackage+"@v1.0.0", "", model.KindLatest)
+				f.toolchain.settings = []debug.BuildSetting{{Key: "-tags", Value: "sqlite,json"}}
+			},
+			link:             "proj",
+			expectedErr:      require.NoError,
+			expectedInstalls: []string{projPackage + "@v1.2.0 -tags=sqlite,json"},
+			expectedLinks:    map[string]string{"proj": "proj@v1.2.0"},
+		},
 		"success-moved-module": {
 			prepare:          func(f *fixture) { f.install(movedPackage+"@v1.0.0", "", model.KindLatest) },
 			link:             "moved",
@@ -1418,7 +1437,7 @@ type fakeToolchain struct {
 
 	// latest holds the module that each module query resolves to.
 	latest map[string]model.Module
-	// installs holds the packages installed so far.
+	// installs holds the packages installed so far, with their build tags.
 	installs   []string
 	installErr error
 	// settings holds the build settings of all binaries.
@@ -1474,13 +1493,17 @@ func (f *fakeToolchain) LatestModuleVersion(_ context.Context, mod model.Module)
 }
 
 func (f *fakeToolchain) Install(
-	_ context.Context, path string, pkg model.Package, _ model.Tags, _ bool, _ func(string),
+	_ context.Context, path string, pkg model.Package, tags model.Tags, _ bool, _ func(string),
 ) error {
 	if f.installErr != nil {
 		return f.installErr
 	}
 
-	f.installs = append(f.installs, pkg.String())
+	install := pkg.String()
+	if len(tags) > 0 {
+		install += " -tags=" + tags.String()
+	}
+	f.installs = append(f.installs, install)
 	version := pkg.Version.String()
 	if latest, ok := f.latest[moduleOf(pkg.Path)+"@"+version]; ok {
 		version = latest.Version.String()

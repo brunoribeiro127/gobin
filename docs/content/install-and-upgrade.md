@@ -38,7 +38,8 @@ Some packages have optional features that need build tags:
 gobin install github.com/golang-migrate/migrate/v4/cmd/migrate --tags postgres,mysql
 ```
 
-Separate them with commas. They replace the ones in `GOFLAGS`.
+Separate them with commas. They replace the ones in `GOFLAGS`. `gobin upgrade` and
+`gobin rebuild` keep the tags of each binary. To change them, install it again.
 
 ### Two packages with the same name
 
@@ -66,8 +67,8 @@ can break what you use, so they are only included with `--major`.
 ## Rebuild
 
 `gobin rebuild` builds the installed version again, for example after updating
-Go. It does not keep build flags: set them again with the `GOFLAGS` environment
-variable.
+Go. It keeps the [build tags](#build-tags), but not other build flags: set them
+again with the `GOFLAGS` environment variable.
 
 ### Local builds
 

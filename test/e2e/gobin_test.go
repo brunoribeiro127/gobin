@@ -70,6 +70,7 @@ func TestGobin(t *testing.T) {
 		"prune stops when the state is unreadable":          testPruneUnreadableState,
 		"prune fails when nothing matches":                  testPruneUnknown,
 		"rebuild keeps the installed version":               testRebuild,
+		"rebuild and upgrade keep build tags":               testKeepTags,
 		"rebuild skips local builds":                        testRebuildLocalBuild,
 		"doctor finds no issues":                            testDoctorHealthy,
 		"doctor reports vulnerabilities":                    testDoctorVulnerable,
@@ -667,6 +668,17 @@ func testRebuild(t *testing.T, e *environment) {
 	e.mustRun(t, "rebuild", "--all")
 	assert.NotEqual(t, newTime, modTime(t, newPath))
 	assert.Equal(t, links, e.links(t))
+}
+
+func testKeepTags(t *testing.T, e *environment) {
+	e.mustRun(t, "install", toolPackage+"@v1.0.0", "--tags", "sqlite,json")
+
+	for _, command := range []string{"rebuild", "upgrade"} {
+		e.mustRun(t, command, exe("tool"))
+
+		res := e.exec(t, "go", "version", "-m", filepath.Join(e.goBin, exe("tool")))
+		assert.Contains(t, res.stdout, "-tags=sqlite,json\n", command)
+	}
 }
 
 func testRebuildLocalBuild(t *testing.T, e *environment) {

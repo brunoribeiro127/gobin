@@ -33,6 +33,8 @@ type BinaryInfo struct {
 	// HasReplacedModules is true if any dependency was replaced, or comes from a
 	// workspace. The same version of the module does not build the same binary.
 	HasReplacedModules bool `json:"-"`
+	// Tags holds the build tags.
+	Tags Tags `json:"-"`
 }
 
 // Pin returns the name that the binary was installed with, and the kind and

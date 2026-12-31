@@ -552,7 +552,7 @@ func (m *GoBinaryManager) PruneBinary(path string) error {
 }
 
 // RebuildBinary builds the installed version of a binary and its dependencies
-// again, with the same name and pin kind. It returns the error of
+// again, with the same name, pin kind and build tags. It returns the error of
 // [GoBinaryManager.CheckDownloadable] if the source code cannot be downloaded.
 func (m *GoBinaryManager) RebuildBinary(
 	ctx context.Context,
@@ -571,7 +571,7 @@ func (m *GoBinaryManager) RebuildBinary(
 	name, kind, _ := info.Pin()
 	pkg := model.NewPackageWithVersion(info.PackagePath, info.Module.Version)
 
-	return m.buildAndInstall(ctx, pkg, name, kind, nil, true, onProgress)
+	return m.buildAndInstall(ctx, pkg, name, kind, info.Tags, true, onProgress)
 }
 
 // UninstallBinary uninstalls a binary by removing the binary file. It removes
@@ -601,8 +601,8 @@ func (m *GoBinaryManager) UninstallBinary(bin model.Binary) (model.Binary, error
 }
 
 // UpgradeBinary upgrades a binary leveraging the toolchain. It installs a newer
-// version if there is one, with the same name and pin kind. It returns the old
-// and new versions, and calls onProgress with each step.
+// version if there is one, with the same name, pin kind and build tags. It returns
+// the old and new versions, and calls onProgress with each step.
 func (m *GoBinaryManager) UpgradeBinary(
 	ctx context.Context,
 	binFullPath string,
@@ -625,7 +625,7 @@ func (m *GoBinaryManager) UpgradeBinary(
 	versions := upgradeInfo.VersionChange()
 
 	// The new version has another package path if the module moved.
-	_, err = m.buildAndInstall(ctx, upgradeInfo.UpgradePackage(), name, kind, nil, false, func(status string) {
+	_, err = m.buildAndInstall(ctx, upgradeInfo.UpgradePackage(), name, kind, info.Tags, false, func(status string) {
 		onProgress(versions + "  " + status)
 	}, info)
 
@@ -661,6 +661,8 @@ func (m *GoBinaryManager) newBinaryInfo(path string, info *buildinfo.BuildInfo) 
 			binInfo.OS = s.Value
 		case GOARCHEnvVar:
 			binInfo.Arch = s.Value
+		case "-tags":
+			binInfo.Tags = strings.Split(s.Value, ",")
 		default:
 			if strings.HasPrefix(s.Key, "GO") {
 				binInfo.Feature = s.Value
