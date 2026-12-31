@@ -353,7 +353,7 @@ func TestGoToolchain_Install(t *testing.T) {
 				tc.mockExecCmdArgs,
 			).Return(execRun).Once()
 
-			execRun.EXPECT().Run(mock.Anything).RunAndReturn(func(onOutput func(string)) error {
+			execRun.EXPECT().Run(mock.AnythingOfType("func(string)")).RunAndReturn(func(onOutput func(string)) error {
 				for _, line := range tc.mockOutput {
 					onOutput(line)
 				}

@@ -279,6 +279,14 @@ linters:
       # Default: false
       allow-empty-blank-assignments: true
 
+    forbidigo:
+      # List of identifiers to forbid.
+      # Default: ["^(fmt\\.Print(|f|ln)|print|println)$"]
+      forbid:
+        - pattern: ^(fmt\.Print(|f|ln)|print|println)$
+        - pattern: ^mock\.Anything$
+          msg: Use the expected value, or mock.AnythingOfType for a function.
+
     funcorder:
       # Checks if the exported methods of a structure are placed before the non-exported ones.
       # Default: true

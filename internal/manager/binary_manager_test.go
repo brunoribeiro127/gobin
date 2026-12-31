@@ -1549,7 +1549,7 @@ func newFixture(t *testing.T) *fixture {
 
 	home := t.TempDir()
 	env := systemmocks.NewEnvironment(t)
-	env.EXPECT().UserHomeDir().Return(home, nil)
+	env.EXPECT().UserHomeDir().Return(home, nil).Once()
 
 	fs := &failingFileSystem{FileSystem: system.NewFileSystem()}
 	workspace, err := system.NewWorkspace(env, system.GoEnv{}, fs, system.NewRuntime("go1.27.0"))

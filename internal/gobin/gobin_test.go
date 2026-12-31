@@ -517,7 +517,8 @@ func TestGobin_ImportBinaries(t *testing.T) {
 					Once()
 			}
 			if bin := tc.expectedInstall; bin != nil {
-				binaryManager.EXPECT().InstallPackage(t.Context(), bin.Package, bin.Name, bin.Kind, mock.Anything).
+				binaryManager.EXPECT().
+					InstallPackage(t.Context(), bin.Package, bin.Name, bin.Kind, mock.AnythingOfType("func(string)")).
 					Return(model.NewBinary("tool", bin.Package.Version, ""), tc.mockInstallErr).
 					Once()
 			}
@@ -626,7 +627,8 @@ func TestGobin_InstallPackages(t *testing.T) {
 
 			binaryManager := managermocks.NewBinaryManager(t)
 			for _, pkg := range tc.expectedInstalls {
-				binaryManager.EXPECT().InstallPackage(t.Context(), model.NewPackage(pkg), "", tc.kind, mock.Anything).
+				binaryManager.EXPECT().
+					InstallPackage(t.Context(), model.NewPackage(pkg), "", tc.kind, mock.AnythingOfType("func(string)")).
 					Return(model.NewBinaryFromString("tool@v1.0.0"), tc.mockInstallErr).
 					Once()
 			}
@@ -1176,42 +1178,49 @@ func TestGobin_PruneBinaries(t *testing.T) {
 		mockListBinariesErr error
 		mockPrunable        map[string][]string
 		mockGetPrunableErr  error
-		mockGetFileSizeErr  error
-		mockPruneErrs       map[string]error
-		expectedErr         string
-		expectedStdOut      string
+		// mockFileSizePaths has a path twice if its size is read to ask, and to delete.
+		mockFileSizePaths  []string
+		mockGetFileSizeErr error
+		mockPruneErrs      map[string]error
+		expectedErr        string
+		expectedStdOut     string
 	}{
 		"success-all-confirmed": {
-			stdIn:            strings.NewReader("Yes\n"),
-			callListBinaries: true,
-			mockPrunable:     allPrunable,
-			mockPruneErrs:    allPruned,
-			expectedStdOut:   question + results,
+			stdIn:             strings.NewReader("Yes\n"),
+			callListBinaries:  true,
+			mockPrunable:      allPrunable,
+			mockFileSizePaths: slices.Concat(allPaths, allPaths),
+			mockPruneErrs:     allPruned,
+			expectedStdOut:    question + results,
 		},
 		"success-all-rejected": {
-			stdIn:            strings.NewReader("\n"),
-			callListBinaries: true,
-			mockPrunable:     allPrunable,
-			expectedStdOut:   question + "Nothing deleted\n",
+			stdIn:             strings.NewReader("\n"),
+			callListBinaries:  true,
+			mockPrunable:      allPrunable,
+			mockFileSizePaths: allPaths,
+			expectedStdOut:    question + "Nothing deleted\n",
 		},
 		"success-all-one-confirmed": {
-			stdIn:            strings.NewReader("y\n"),
-			callListBinaries: true,
-			mockPrunable:     map[string][]string{"tool1": nil, "tool2": allPaths[2:]},
-			mockPruneErrs:    map[string]error{"tool2@v1.1.0": nil},
+			stdIn:             strings.NewReader("y\n"),
+			callListBinaries:  true,
+			mockPrunable:      map[string][]string{"tool1": nil, "tool2": allPaths[2:]},
+			mockFileSizePaths: slices.Concat(allPaths[2:], allPaths[2:]),
+			mockPruneErrs:     map[string]error{"tool2@v1.1.0": nil},
 			expectedStdOut: "These binaries will be deleted:\n  tool2  v1.1.0    3.4 MB\n" +
 				"\nDelete 1 binary (3.4 MB)? [y/N] ✓ tool2  v1.1.0\n1 pruned, 3.4 MB freed\n",
 		},
 		"success-all-without-asking": {
-			callListBinaries: true,
-			mockPrunable:     allPrunable,
-			mockPruneErrs:    allPruned,
-			expectedStdOut:   results,
+			callListBinaries:  true,
+			mockPrunable:      allPrunable,
+			mockFileSizePaths: allPaths,
+			mockPruneErrs:     allPruned,
+			expectedStdOut:    results,
 		},
 		"success-dry-run": {
-			dryRun:           true,
-			callListBinaries: true,
-			mockPrunable:     allPrunable,
+			dryRun:            true,
+			callListBinaries:  true,
+			mockPrunable:      allPrunable,
+			mockFileSizePaths: allPaths,
 			expectedStdOut: "- tool1  v1.0.0  3.4 MB\n- tool1  v2.0.0  3.4 MB\n- tool2  v1.1.0  3.4 MB\n" +
 				"3 to prune, 10.2 MB to free\n",
 		},
@@ -1222,18 +1231,20 @@ func TestGobin_PruneBinaries(t *testing.T) {
 			expectedStdOut:   "Nothing to prune\n",
 		},
 		"success-same-binary-twice": {
-			bins:           []string{"tool2", "tool2@v1"},
-			mockPrunable:   map[string][]string{"tool2": allPaths[2:], "tool2@v1": allPaths[2:]},
-			mockPruneErrs:  map[string]error{"tool2@v1.1.0": nil},
-			expectedStdOut: "✓ tool2  v1.1.0\n1 pruned, 3.4 MB freed\n",
+			bins:              []string{"tool2", "tool2@v1"},
+			mockPrunable:      map[string][]string{"tool2": allPaths[2:], "tool2@v1": allPaths[2:]},
+			mockFileSizePaths: allPaths[2:],
+			mockPruneErrs:     map[string]error{"tool2@v1.1.0": nil},
+			expectedStdOut:    "✓ tool2  v1.1.0\n1 pruned, 3.4 MB freed\n",
 		},
 		"error-canceled": {
-			stdIn:            blockingReader{},
-			canceled:         true,
-			callListBinaries: true,
-			mockPrunable:     allPrunable,
-			expectedErr:      "context canceled",
-			expectedStdOut:   question,
+			stdIn:             blockingReader{},
+			canceled:          true,
+			callListBinaries:  true,
+			mockPrunable:      allPrunable,
+			mockFileSizePaths: allPaths,
+			expectedErr:       "context canceled",
+			expectedStdOut:    question,
 		},
 		"error-list-binaries": {
 			callListBinaries:    true,
@@ -1250,23 +1261,26 @@ func TestGobin_PruneBinaries(t *testing.T) {
 			stdIn:              strings.NewReader("y\n"),
 			callListBinaries:   true,
 			mockPrunable:       allPrunable,
+			mockFileSizePaths:  allPaths[:1],
 			mockGetFileSizeErr: errUnexpected,
 			expectedErr:        "unexpected error",
 		},
 		"error-not-found": {
 			bins:               []string{"tool1"},
 			mockPrunable:       map[string][]string{"tool1": nil},
+			mockFileSizePaths:  []string{managedPath("tool1")},
 			mockGetPrunableErr: toolchain.ErrBinaryNotFound,
 			mockGetFileSizeErr: os.ErrNotExist,
 			expectedErr:        `binary "tool1" not found`,
 			expectedStdOut:     "0 pruned, 1 failed\n",
 		},
 		"error-prune-binary": {
-			bins:           []string{"tool1"},
-			mockPrunable:   map[string][]string{"tool1": allPaths[:2]},
-			mockPruneErrs:  map[string]error{"tool1@v1.0.0": errUnexpected, "tool1@v2.0.0": nil},
-			expectedErr:    `error pruning binary "tool1@v1.0.0": unexpected error`,
-			expectedStdOut: "✓ tool1  v2.0.0\n1 pruned, 1 failed, 3.4 MB freed\n",
+			bins:              []string{"tool1"},
+			mockPrunable:      map[string][]string{"tool1": allPaths[:2]},
+			mockFileSizePaths: allPaths[:2],
+			mockPruneErrs:     map[string]error{"tool1@v1.0.0": errUnexpected, "tool1@v2.0.0": nil},
+			expectedErr:       `error pruning binary "tool1@v1.0.0": unexpected error`,
+			expectedStdOut:    "✓ tool1  v2.0.0\n1 pruned, 1 failed, 3.4 MB freed\n",
 		},
 	}
 
@@ -1286,7 +1300,9 @@ func TestGobin_PruneBinaries(t *testing.T) {
 			if tc.callListBinaries {
 				fs.EXPECT().ListBinaries(workspace.InternalBinPath()).Return(allPaths, tc.mockListBinariesErr).Once()
 			}
-			fs.EXPECT().FileSize(mock.Anything).Return(3_400_000, tc.mockGetFileSizeErr).Maybe()
+			for _, path := range tc.mockFileSizePaths {
+				fs.EXPECT().FileSize(path).Return(3_400_000, tc.mockGetFileSizeErr).Once()
+			}
 			for bin, paths := range tc.mockPrunable {
 				binaryManager.EXPECT().PrunablePaths(model.NewBinaryFromString(bin)).
 					Return(paths, tc.mockGetPrunableErr).
@@ -1366,7 +1382,7 @@ func TestGobin_RebuildBinaries(t *testing.T) {
 				Return([]string{path}, tc.mockListBinariesErr).
 				Once()
 			if tc.callRebuildBinary {
-				binaryManager.EXPECT().RebuildBinary(t.Context(), path, mock.Anything).
+				binaryManager.EXPECT().RebuildBinary(t.Context(), path, mock.AnythingOfType("func(string)")).
 					Run(func(_ context.Context, _ string, onProgress func(string)) {
 						onProgress("installing")
 						if tc.isTerminal {
@@ -1550,7 +1566,7 @@ func TestGobin_UpgradeBinaries(t *testing.T) {
 					Once()
 			}
 			if tc.callUpgradeBinary {
-				binaryManager.EXPECT().UpgradeBinary(t.Context(), path, true, mock.Anything).
+				binaryManager.EXPECT().UpgradeBinary(t.Context(), path, true, mock.AnythingOfType("func(string)")).
 					Return(tc.mockUpgradeInfo, tc.mockUpgradeErr).
 					Once()
 			}
